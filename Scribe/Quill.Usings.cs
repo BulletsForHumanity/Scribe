@@ -95,6 +95,8 @@ public sealed partial class Quill
 
     // ── Global Reference Resolution ─────────────────────────────────────
 
+    private const string GlobalPrefix = "global::";
+
     /// <summary>
     ///     Replaces <c>global::Ns.Type</c> references in the body with short names
     ///     when <c>Ns</c> matches a namespace already registered via <see cref="Using"/>
@@ -102,13 +104,19 @@ public sealed partial class Quill
     ///     Registered namespaces are tried longest-first (by segment count) so that
     ///     <c>System.Text.Json</c> is preferred over <c>System.Text</c>.
     /// </summary>
+    /// <remarks>
+    ///     A using directive does not import child namespaces, so a reference is shortened only
+    ///     when the segment after <c>Ns</c> is a type. With just <c>System</c> registered,
+    ///     <c>global::System.Text.Json.JsonSerializer</c> stays qualified. See
+    ///     <see cref="IsTypeSegment"/> for how the two are told apart.
+    /// </remarks>
     private void ResolveGlobalReferences()
     {
         if (_usings.Count == 0)
             return;
 
         var body = _body.ToString();
-        if (body.IndexOf("global::", StringComparison.Ordinal) < 0)
+        if (body.IndexOf(GlobalPrefix, StringComparison.Ordinal) < 0)
             return;
 
         // Sort registered namespaces longest-first by segment count, then by length,
@@ -131,16 +139,97 @@ public sealed partial class Quill
             return b.Length.CompareTo(a.Length);
         });
 
-        // For each registered namespace, find and replace "global::<ns>." with ""
-        // effectively leaving just the remainder (type name + any member access).
-        foreach (var ns in orderedNamespaces)
-        {
-            var token = "global::" + ns + ".";
-            body = body.Replace(token, "");
-        }
+        // Every path referenced in full, e.g. "Ns.Type" from "global::Ns.Type x".
+        var referencedPaths = new HashSet<string>(StringComparer.Ordinal);
+        for (var at = NextReference(body, 0); at >= 0; at = NextReference(body, at + GlobalPrefix.Length))
+            referencedPaths.Add(ReadPath(body, at + GlobalPrefix.Length));
 
         _body.Clear();
-        _body.Append(body);
+        var copied = 0;
+        for (var at = NextReference(body, 0); at >= 0; at = NextReference(body, copied))
+        {
+            _body.Append(body, copied, at - copied);
+
+            var pathStart = at + GlobalPrefix.Length;
+            var path = ReadPath(body, pathStart);
+            var covering = FindCoveringNamespace(path, orderedNamespaces, referencedPaths);
+            if (covering is null)
+                _body.Append(GlobalPrefix).Append(path);
+            else
+                _body.Append(path, covering.Length + 1, path.Length - covering.Length - 1);
+
+            copied = pathStart + path.Length;
+        }
+
+        _body.Append(body, copied, body.Length - copied);
+    }
+
+    private static int NextReference(string body, int from) =>
+        body.IndexOf(GlobalPrefix, from, StringComparison.Ordinal);
+
+    /// <summary>Reads the dotted identifier path at <paramref name="start"/>, without a trailing dot.</summary>
+    private static string ReadPath(string body, int start)
+    {
+        var end = start;
+        while (end < body.Length)
+        {
+            if (IsIdentifierChar(body[end]))
+                end++;
+            else if (body[end] == '.' && end > start && end + 1 < body.Length && IsIdentifierChar(body[end + 1]))
+                end += 2;
+            else
+                break;
+        }
+
+        return body.Substring(start, end - start);
+    }
+
+    private static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '@';
+
+    private string? FindCoveringNamespace(
+        string path, List<string> orderedNamespaces, HashSet<string> referencedPaths)
+    {
+        foreach (var ns in orderedNamespaces)
+        {
+            if (path.Length <= ns.Length + 1
+                || path[ns.Length] != '.'
+                || !path.StartsWith(ns, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // "Ns.Type" with nothing after it: the last segment is the type.
+            var segmentEnd = path.IndexOf('.', ns.Length + 1);
+            if (segmentEnd < 0 || IsTypeSegment(ns, path.Substring(0, segmentEnd), referencedPaths))
+                return ns;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Decides whether <paramref name="candidate"/> (<paramref name="ns"/> plus one segment) is a
+    ///     type, as in <c>global::System.Guid.Empty</c>, or a child namespace, as in
+    ///     <c>global::System.Text.StringBuilder</c>. When neither can be shown, the answer is
+    ///     <see langword="false"/>: a qualified reference always compiles.
+    /// </summary>
+    private bool IsTypeSegment(string ns, string candidate, HashSet<string> referencedPaths)
+    {
+        if (SystemNamespaces.Contains(candidate))
+            return false;
+
+        foreach (var registered in _usings)
+        {
+            if (registered.StartsWith(candidate, StringComparison.Ordinal)
+                && (registered.Length == candidate.Length || registered[candidate.Length] == '.'))
+            {
+                return false;
+            }
+        }
+
+        return ns == "System"
+            || ns.StartsWith("System.", StringComparison.Ordinal)
+            || referencedPaths.Contains(candidate);
     }
 
     private static int CountDots(string s)

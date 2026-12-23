@@ -204,7 +204,8 @@ public sealed partial class Quill()
     ///     <para>
     ///         As a post-processing step, every <c>global::Ns.Type</c> reference in the body whose
     ///         <c>Ns</c> was registered via <see cref="Using"/> or <see cref="Usings"/> is shortened
-    ///         (longest-prefix-first). Unregistered <c>global::</c> references are left verbatim —
+    ///         (longest-prefix-first). A reference into a child namespace of <c>Ns</c> is not covered
+    ///         by it and stays qualified. Unregistered <c>global::</c> references are left verbatim —
     ///         Quill does not auto-discover namespaces from the body. Disambiguation between two
     ///         types with the same short name requires explicit <see cref="Alias(string, string)"/>
     ///         calls; there is no automatic conflict detection.

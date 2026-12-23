@@ -1313,4 +1313,44 @@ public sealed class QuillTests
         var count = result.Split("#endregion").Length - 1;
         count.ShouldBe(2);
     }
+
+    [Theory]
+    [InlineData("System", "global::System.Text.Json.JsonSerializer.Serialize(x)")]
+    [InlineData("System.Text", "global::System.Text.Json.JsonSerializer.Serialize(x)")]
+    [InlineData("System", "global::System.Collections.Generic.List<int>")]
+    [InlineData("Things", "global::Things.Orders.Widget")]
+    public void Inscribe_ParentNamespaceRegistered_LeavesChildNamespaceReferenceQualified(string ns, string reference)
+    {
+        var q = new Quill();
+        q.Using(ns);
+        q.Line(reference + ";");
+
+        q.Inscribe().ShouldContain(reference + ";");
+    }
+
+    [Fact]
+    public void Inscribe_RegisteredSiblingNamespace_IsNotMistakenForAType()
+    {
+        var q = new Quill();
+        q.Usings("Things", "Things.Orders.Archive");
+        q.Line("global::Things.Orders.Widget w;");
+
+        q.Inscribe().ShouldContain("global::Things.Orders.Widget w;");
+    }
+
+    [Theory]
+    [InlineData("global::Things.Widget w; global::Things.Widget.Create();", "Widget w; Widget.Create();")]
+    [InlineData("global::Things.Widget<int>.Create();", "Widget<int>.Create();")]
+    [InlineData("global::System.Guid.NewGuid();", "Guid.NewGuid();")]
+    [InlineData("global::System.Environment.SpecialFolder.Desktop;", "Environment.SpecialFolder.Desktop;")]
+    public void Inscribe_MemberAccessOnKnownType_IsShortened(string line, string expected)
+    {
+        var q = new Quill();
+        q.Usings("System", "Things");
+        q.Line(line);
+
+        var result = q.Inscribe();
+        result.ShouldContain(expected);
+        result.ShouldNotContain("global::");
+    }
 }
