@@ -74,6 +74,47 @@ internal static class DeterministicLocations
         return best;
     }
 
+    /// <summary>
+    ///     Whether <paramref name="node"/> is the declaration that speaks for
+    ///     <paramref name="symbol"/>. A type split across partial declarations is visited once
+    ///     per declaration; keeping only the primary one yields a single row per type.
+    /// </summary>
+    public static bool IsPrimaryDeclaration(ISymbol symbol, SyntaxNode node)
+    {
+        var primary = PrimaryReference(symbol);
+        return primary is null || Refers(primary, node);
+    }
+
+    /// <summary>
+    ///     As <see cref="IsPrimaryDeclaration"/>, but considers only the declarations carrying
+    ///     <paramref name="attributeClass"/> — the others are never visited by
+    ///     <c>ForAttributeWithMetadataName</c>.
+    /// </summary>
+    public static bool IsPrimaryAttributedDeclaration(
+        ISymbol symbol, SyntaxNode node, INamedTypeSymbol attributeClass)
+    {
+        SyntaxReference? best = null;
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            if (attribute.ApplicationSyntaxReference is not { } application
+                || !SymbolEqualityComparer.Default.Equals(
+                    attribute.AttributeClass?.OriginalDefinition, attributeClass.OriginalDefinition))
+            {
+                continue;
+            }
+
+            if (best is null || CompareReferences(application, best) < 0)
+            {
+                best = application;
+            }
+        }
+
+        return best is null || (best.SyntaxTree == node.SyntaxTree && node.Span.Contains(best.Span));
+    }
+
+    private static bool Refers(SyntaxReference reference, SyntaxNode node) =>
+        reference.SyntaxTree == node.SyntaxTree && reference.Span == node.Span;
+
     private static int CompareReferences(SyntaxReference x, SyntaxReference y)
     {
         var fileCmp = string.CompareOrdinal(x.SyntaxTree.FilePath, y.SyntaxTree.FilePath);

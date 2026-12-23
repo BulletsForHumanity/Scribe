@@ -99,7 +99,8 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
     ///     Produce an <see cref="IncrementalValuesProvider{TValues}"/> of
     ///     <see cref="ShapedSymbol{TModel}"/> — one per type in the compilation that
     ///     matches the shape's kind filter and (if declared) carries the driving
-    ///     attribute. Violations of declared checks are carried on each result as
+    ///     attribute. A type split across partial declarations yields one result.
+    ///     Violations of declared checks are carried on each result as
     ///     <see cref="ShapedSymbol{TModel}.Violations"/>.
     /// </summary>
     public IncrementalValuesProvider<ShapedSymbol<TModel>> ToProvider(
@@ -132,6 +133,12 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
             return null;
         }
 
+        if (ctx.Attributes[0].AttributeClass is { } attributeClass
+            && !DeterministicLocations.IsPrimaryAttributedDeclaration(type, ctx.TargetNode, attributeClass))
+        {
+            return null;
+        }
+
         return BuildResult(type, ctx.SemanticModel, ct);
     }
 
@@ -139,7 +146,8 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
         GeneratorSyntaxContext ctx, CancellationToken ct)
     {
         var symbol = ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, ct);
-        if (symbol is not INamedTypeSymbol type)
+        if (symbol is not INamedTypeSymbol type
+            || !DeterministicLocations.IsPrimaryDeclaration(type, ctx.Node))
         {
             return null;
         }
