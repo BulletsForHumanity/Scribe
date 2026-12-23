@@ -117,6 +117,21 @@ If any answer is yes, make the doc change in the same commit. Not later. Now.
 
 ---
 
+## Build & Test
+
+```bash
+dotnet build Scribe.slnx
+dotnet test --solution Scribe.slnx
+dotnet test --solution Scribe.slnx --filter-class "*QuillTests"
+dotnet test --solution Scribe.slnx --filter-method "*QuillTests.MethodName"
+```
+
+Run these from the repository root. `global.json` there selects Microsoft.Testing.Platform, so the VSTest forms (`dotnet test Scribe.slnx`, `--filter "FullyQualifiedName~…"`) are rejected.
+
+**Tools:** `.mcp.json` provides `roslyn-codelens` (references, generated sources, diagnostics, API diffs). `.claude/settings.json` enables Microsoft's `dotnet-msbuild` plugin, which adds build skills and a binlog MCP server. Enabling does not install it; once per machine run `claude plugin install dotnet-msbuild@dotnet-agent-skills --scope project`.
+
+---
+
 ## Commit Conventions
 
 This repository uses [Conventional Commits](https://www.conventionalcommits.org/).
