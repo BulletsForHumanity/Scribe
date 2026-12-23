@@ -77,9 +77,8 @@ jobs:
         run: dotnet build Scribe.slnx --configuration Release --no-restore
 
       # Microsoft.Testing.Platform: tests are self-hosting executables driven by the MTP
-      # `dotnet test` (opted in via global.json `test.runner`). xUnit's built-in reporter
-      # emits CTRF test results (no extra package); the CodeCoverage extension emits
-      # Cobertura. Both are rendered below; the report steps run on always() so a test
+      # `dotnet test` (opted in via global.json `test.runner`). The CtrfReport
+      # extension emits CTRF test results; the CodeCoverage extension emits Cobertura. Both are rendered below; the report steps run on always() so a test
       # failure still publishes results while the Test step's exit code fails the job.
       - name: Test
         run: >-
