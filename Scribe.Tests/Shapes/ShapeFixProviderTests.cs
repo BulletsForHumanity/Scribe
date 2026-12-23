@@ -106,6 +106,85 @@ public sealed class MarkerAttribute : System.Attribute { }
         provider.FixableDiagnosticIds.ShouldBe(_allThreeIds);
     }
 
+    [Theory]
+    [InlineData("class Widget { }", "sealed class Widget { }")]
+    [InlineData("partial class Widget { }", "sealed partial class Widget { }")]
+    [InlineData("[System.Obsolete]\nclass Widget { }", "[System.Obsolete]\nsealed class Widget { }")]
+    public async Task AddModifier_keeps_doc_comment_above_the_declaration(string declaration, string expected)
+    {
+        const string Doc = "/// <summary>A widget.</summary>\n";
+        var shape = Stencil.ExposeClass()
+            .MustBeSealed()
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+
+        (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
+    }
+
+    [Theory]
+    [InlineData("sealed class Widget { }", "class Widget { }")]
+    [InlineData("static class Widget { }", "class Widget { }")]
+    [InlineData("abstract class Widget { }", "class Widget { }")]
+    [InlineData("partial class Widget { }", "class Widget { }")]
+    [InlineData("sealed partial class Widget { }", "partial class Widget { }")]
+    public async Task RemoveModifier_keeps_doc_comment(string declaration, string expected)
+    {
+        const string Doc = "/// <summary>A widget.</summary>\n";
+        var modifier = declaration.Substring(0, declaration.IndexOf(' ', StringComparison.Ordinal));
+        var shape = Stencil.ExposeClass();
+        shape = modifier switch
+        {
+            "sealed" => shape.MustNotBeSealed(),
+            "static" => shape.MustNotBeStatic(),
+            "abstract" => shape.MustNotBeAbstract(),
+            _ => shape.MustNotBePartial(),
+        };
+
+        var etched = shape.Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+        (await ApplyFirstFix(etched, Doc + declaration)).ShouldBe(Doc + expected);
+    }
+
+    [Theory]
+    [InlineData("class Widget { }", "public class Widget { }")]
+    [InlineData("sealed internal class Widget { }", "public sealed class Widget { }")]
+    [InlineData("[System.Obsolete]\nclass Widget { }", "[System.Obsolete]\npublic class Widget { }")]
+    public async Task SetVisibility_keeps_doc_comment_above_the_declaration(string declaration, string expected)
+    {
+        const string Doc = "/// <summary>A widget.</summary>\n";
+        var shape = Stencil.ExposeClass()
+            .MustBePublic()
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+
+        (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
+    }
+
+    [Fact]
+    public async Task AddAttribute_keeps_doc_comment_above_the_attribute()
+    {
+        const string Doc = "/// <summary>A widget.</summary>\n";
+        var shape = Stencil.ExposeRecord()
+            .Implementing("System.IDisposable")
+            .Check(
+                static (_, _, _) => false, "TEST001", "t", "m",
+                fix: FixKind.AddAttribute,
+                properties: static _ => ImmutableDictionary<string, string?>.Empty.Add("attribute", "System.ObsoleteAttribute"))
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+
+        var result = await ApplyFirstFix(shape, Doc + "record Widget : System.IDisposable { public void Dispose() { } }");
+        result.ShouldStartWith(Doc + "[System.Obsolete]");
+    }
+
+    [Fact]
+    public async Task RemoveAttribute_keeps_doc_comment()
+    {
+        const string Doc = "/// <summary>A widget.</summary>\n";
+        var shape = Stencil.ExposeClass()
+            .MustNotHaveAttribute("System.ObsoleteAttribute")
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+
+        (await ApplyFirstFix(shape, Doc + "[System.Obsolete]\nclass Widget { }"))
+            .ShouldBe(Doc + "class Widget { }");
+    }
+
     private static async Task<string> ApplyFirstFix<TModel>(Shape<TModel> shape, string source)
         where TModel : IEquatable<TModel>
     {

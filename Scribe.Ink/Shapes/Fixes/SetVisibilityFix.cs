@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,46 +48,11 @@ internal sealed class SetVisibilityFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var modifiers = typeDecl.Modifiers;
-
-        var kept = new List<SyntaxToken>(modifiers.Count);
-        var firstVisibilityTrivia = default(SyntaxTriviaList);
-        var replaced = false;
-        foreach (var token in modifiers)
-        {
-            if (IsVisibilityKind(token.Kind()))
-            {
-                if (!replaced)
-                {
-                    firstVisibilityTrivia = token.LeadingTrivia;
-                    replaced = true;
-                }
-                continue;
-            }
-            kept.Add(token);
-        }
-
-        var newToken = SyntaxFactory.Token(targetKind)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-
-        if (replaced)
-        {
-            newToken = newToken.WithLeadingTrivia(firstVisibilityTrivia);
-            kept.Insert(0, newToken);
-        }
-        else
-        {
-            var existingLeading = typeDecl.GetLeadingTrivia();
-            newToken = newToken.WithLeadingTrivia(existingLeading);
-            var newTypeDecl = typeDecl
-                .WithoutLeadingTrivia()
-                .WithModifiers(modifiers.Insert(0, newToken));
-            return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
-        }
-
-        var newModifiers = SyntaxFactory.TokenList(kept);
-        var updated = typeDecl.WithModifiers(newModifiers);
-        return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, updated)).Project.Solution;
+        var newTypeDecl = typeDecl.EditModifiers(modifiers => SyntaxFactory.TokenList(
+            modifiers
+                .Where(m => !IsVisibilityKind(m.Kind()))
+                .Prepend(ModifierEditing.Create(targetKind))));
+        return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 
     private static bool IsVisibilityKind(SyntaxKind kind)

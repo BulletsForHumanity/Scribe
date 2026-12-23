@@ -27,21 +27,7 @@ internal sealed class AddAbstractModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var abstractToken = SyntaxFactory.Token(SyntaxKind.AbstractKeyword)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-
-        var modifiers = typeDecl.Modifiers;
-        var insertAt = modifiers.Count;
-        for (var i = 0; i < modifiers.Count; i++)
-        {
-            if (modifiers[i].IsKind(SyntaxKind.PartialKeyword))
-            {
-                insertAt = i;
-                break;
-            }
-        }
-
-        var newTypeDecl = typeDecl.WithModifiers(modifiers.Insert(insertAt, abstractToken));
+        var newTypeDecl = typeDecl.AddModifier(SyntaxKind.AbstractKeyword, SyntaxKind.PartialKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

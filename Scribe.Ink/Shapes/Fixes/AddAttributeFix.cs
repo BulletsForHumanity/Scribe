@@ -35,7 +35,14 @@ internal sealed class AddAttributeFix : IShapeFix
         var attr = SyntaxFactory.Attribute(SyntaxFactory.ParseName(Shorten(attributeName)));
         var attrList = SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attr));
 
-        var newTypeDecl = typeDecl.WithAttributeLists(typeDecl.AttributeLists.Add(attrList));
+        // The first attribute list becomes the declaration's first token, so it takes over
+        // the doc comment.
+        var leading = typeDecl.GetLeadingTrivia();
+        var newTypeDecl = typeDecl.AttributeLists.Count > 0
+            ? typeDecl.WithAttributeLists(typeDecl.AttributeLists.Add(attrList))
+            : typeDecl.WithoutLeadingTrivia()
+                .WithAttributeLists(SyntaxFactory.SingletonList(attrList))
+                .WithLeadingTrivia(leading);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 

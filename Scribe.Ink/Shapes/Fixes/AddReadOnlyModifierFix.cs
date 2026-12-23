@@ -27,24 +27,9 @@ internal sealed class AddReadOnlyModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var readOnlyToken = SyntaxFactory.Token(SyntaxKind.ReadOnlyKeyword)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-
         // Insert 'readonly' before 'partial' / 'ref' / type keyword for idiomatic ordering
         // (mirrors AddSealedModifierFix).
-        var modifiers = typeDecl.Modifiers;
-        var insertAt = modifiers.Count;
-        for (var i = 0; i < modifiers.Count; i++)
-        {
-            if (modifiers[i].IsKind(SyntaxKind.PartialKeyword)
-                || modifiers[i].IsKind(SyntaxKind.RefKeyword))
-            {
-                insertAt = i;
-                break;
-            }
-        }
-
-        var newTypeDecl = typeDecl.WithModifiers(modifiers.Insert(insertAt, readOnlyToken));
+        var newTypeDecl = typeDecl.AddModifier(SyntaxKind.ReadOnlyKeyword, SyntaxKind.PartialKeyword, SyntaxKind.RefKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }
