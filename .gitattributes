@@ -3,8 +3,8 @@
 # Ensure hooks are executable on checkout
 .githooks/* eol=lf
 
-# Normalize line endings
-* text=auto
+# Normalize line endings: store as LF and check out as LF on every platform.
+* text=auto eol=lf
 *.cs text diff=csharp
 *.csproj text
 *.slnx text
