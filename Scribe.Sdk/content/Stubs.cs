@@ -1,4 +1,4 @@
-﻿// Polyfill stubs for modern C# language features on netstandard2.0.
+// Polyfill stubs for modern C# language features on netstandard2.0.
 //
 // These types are recognised by the compiler by their well-known fully-qualified names.
 // Marking them internal prevents conflicts with the real BCL types when the binary is
