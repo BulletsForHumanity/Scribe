@@ -237,4 +237,28 @@ public class ShapeToProviderTests
         result.Exception.ShouldBeNull();
         result.GeneratedSources.Select(s => s.HintName).ShouldBe(["Alpha.g.cs"]);
     }
+
+    [Fact]
+    public void ToModelProvider_TypeMovesWithinFile_KeepsOutputCached()
+    {
+        var shape = Stencil.ExposeClass()
+            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+
+        static int Runs(Func<IncrementalGeneratorInitializationContext, Action<Action>> register)
+        {
+            var runs = 0;
+            var generator = new InlineGenerator(ctx => register(ctx)(() => runs++));
+            var tree = Tree("a.cs", "public class Alpha {}");
+            var compilation = MakeCompilation("").AddSyntaxTrees(tree);
+            var driver = CSharpGeneratorDriver.Create(generator)
+                .RunGenerators(compilation, TestContext.Current.CancellationToken);
+            driver.RunGenerators(
+                compilation.ReplaceSyntaxTree(tree, Tree("a.cs", "// moved down\npublic class Alpha {}")),
+                TestContext.Current.CancellationToken);
+            return runs;
+        }
+
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToModelProvider(ctx), (_, _) => ran())).ShouldBe(1);
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToProvider(ctx), (_, _) => ran())).ShouldBe(2);
+    }
 }

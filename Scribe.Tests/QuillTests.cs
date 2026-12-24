@@ -1353,4 +1353,96 @@ public sealed class QuillTests
         result.ShouldContain(expected);
         result.ShouldNotContain("global::");
     }
+
+    [Fact]
+    public void Inscribe_SameShortNameInTwoNamespaces_LeavesBothQualified()
+    {
+        var q = new Quill();
+        q.Usings("Things", "Orders");
+        q.Line("global::Things.Widget a; global::Orders.Widget b; global::Orders.Order c;");
+
+        q.Inscribe().ShouldContain("global::Things.Widget a; global::Orders.Widget b; Order c;");
+    }
+
+    [Fact]
+    public void Inscribe_ShortNameTakenByAlias_LeavesReferenceQualified()
+    {
+        var q = new Quill();
+        q.Using("Things");
+        q.Alias("Orders", "Widget", "Widget");
+        q.Line("global::Things.Widget a;");
+
+        q.Inscribe().ShouldContain("global::Things.Widget a;");
+    }
+
+    [Theory]
+    [InlineData("""var s = "global::System.String";""")]
+    [InlineData("""var s = "a \" global::System.String";""")]
+    [InlineData("""var s = @"c:\"; var t = "global::System.String";""")]
+    [InlineData("""var s = @"say ""global::System.String"" twice";""")]
+    [InlineData("""var s = $"{d["x"]} global::System.String {{";""")]
+    [InlineData("""var s = '"'; var t = "global::System.String";""")]
+    [InlineData(""""var s = $$"""a "global::System.String" {{x}}""";"""")]
+    public void Inscribe_ReferenceInsideLiteral_IsNotChanged(string line)
+    {
+        var q = new Quill();
+        q.Using("System");
+        q.Line(line);
+
+        q.Inscribe().ShouldContain(line);
+    }
+
+    [Theory]
+    [InlineData("var s = \"x\"; global::System.Guid g;")]
+    [InlineData("// don't\nglobal::System.Guid g;")]
+    [InlineData("/* a \" quote */ global::System.Guid g;")]
+    [InlineData("#region it's\nglobal::System.Guid g;")]
+    [InlineData("var c = '\\''; global::System.Guid g;")]
+    [InlineData("var s = $\"{x}\"; global::System.Guid g;")]
+    [InlineData("var s = $\"a {global::System.Guid.Empty} b\"; Guid g;")]
+    [InlineData("var s = $\"{{{global::System.Guid.Empty}}}\"; Guid g;")]
+    [InlineData("var s = $@\"c:\\{global::System.Guid.Empty}\"; Guid g;")]
+    [InlineData("var s = $$\"\"\"{ {{global::System.Guid.Empty}} }\"\"\"; Guid g;")]
+    [InlineData("var s = $\"{F(\"}\", global::System.Guid.Empty)}\"; Guid g;")]
+    public void Inscribe_ReferenceOutsideLiteral_IsShortened(string text)
+    {
+        var q = new Quill();
+        q.Using("System");
+        q.AppendRaw(text);
+
+        var result = q.Inscribe();
+        result.ShouldContain("Guid g;");
+        result.ShouldNotContain("global::");
+    }
+
+    [Theory]
+    [InlineData("A List<int> of a & b.", "A List&lt;int&gt; of a &amp; b.")]
+    [InlineData("See <see cref=\"Widget\"/> or <c>null</c>.", "See <see cref=\"Widget\"/> or <c>null</c>.")]
+    [InlineData("Already &lt;safe&gt; &#64;.", "Already &lt;safe&gt; &#64;.")]
+    [InlineData("<see cref=\"Widget\"/> when a < b", "<see cref=\"Widget\"/> when a &lt; b")]
+    [InlineData("<code><![CDATA[a < b]]></code>", "<code><![CDATA[a < b]]></code>")]
+    public void XmlDocText_EscapesTextButKeepsMarkup(string text, string expected)
+    {
+        var q = new Quill();
+        q.Summary(text);
+        q.Returns(text);
+        using (q.Block("class A").Summary(text).Param("p", text))
+        {
+        }
+
+        var doc = string.Concat(q.Inscribe().Split('\n')
+            .Where(l => l.TrimStart().StartsWith("///", StringComparison.Ordinal))
+            .Select(l => l.TrimStart().Substring(3)));
+        doc.Split(expected).Length.ShouldBe(5);
+        Should.NotThrow(() => System.Xml.Linq.XElement.Parse("<r>" + doc + "</r>"));
+    }
+
+    [Fact]
+    public void Exception_GenericCref_UsesBraces()
+    {
+        var q = new Quill();
+        q.Exception("WidgetException<T>", "Bad widget.");
+
+        q.Inscribe().ShouldContain("cref=\"WidgetException{T}\"");
+    }
 }

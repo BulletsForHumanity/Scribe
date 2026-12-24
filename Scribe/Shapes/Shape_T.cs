@@ -125,6 +125,17 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
             .Select(static (s, _) => s!.Value);
     }
 
+    /// <summary>
+    ///     Produce only the models, without location or violations. Prefer this over
+    ///     <see cref="ToProvider"/> when the output depends on the model alone: a
+    ///     <see cref="ShapedSymbol{TModel}"/> carries its source position, so moving a type within
+    ///     its file re-runs everything downstream, while an unchanged model stays cached.
+    /// </summary>
+    /// <remarks>Types that violate a check are included, as they are in <see cref="ToProvider"/>.</remarks>
+    public IncrementalValuesProvider<TModel> ToModelProvider(
+        IncrementalGeneratorInitializationContext context) =>
+        ToProvider(context).Select(static (shaped, _) => shaped.Model);
+
     private ShapedSymbol<TModel>? TransformWithAttribute(
         GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
     {

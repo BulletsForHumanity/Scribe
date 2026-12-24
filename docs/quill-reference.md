@@ -71,7 +71,9 @@ q.Line("global::Foo.Bar.Widget w = default;");
 // After Inscribe():  global::Foo.Bar.Widget w = default;
 ```
 
-**Same-short-name disambiguation requires explicit `Alias`.** When two types share the same short name, register each with [`Alias`](#aliasstring-ns-string-typename) — Quill emits the `using AliasName = Ns.Type;` directives and substitutes the alias name. There is no automatic conflict detection.
+**Same short name:** when a file refers to `global::Things.Widget` and `global::Orders.Widget` and both namespaces are registered, Quill leaves both qualified. For shorter output, register each with [`Alias`](#aliasstring-ns-string-typename). Quill can only see the references in the file. If it refers to just one of them, the compiler can still report an ambiguous name.
+
+**String literals:** Quill doesn't change text inside string and character literals. Code inside the holes of an interpolated string is resolved like any other code.
 
 **Static member access:** resolution treats the last dotted segment as the type name. For patterns like `StringComparer.Ordinal`, register the parent namespace and use the short name directly:
 
@@ -320,6 +322,8 @@ q.Summary("""
     spans multiple lines.
     """);
 ```
+
+**Escaping:** documentation tags such as `<see cref="..."/>` and `<c>` are kept as written. Any other `<`, `>` or `&` is escaped, so `List<int>` becomes `List&lt;int&gt;`. A `cref` argument with a generic type is written with braces, as in `List{T}`. This applies to every XML doc method.
 
 ### `Remarks(string text)`
 
