@@ -1,6 +1,6 @@
 # Quill Feature Reference
 
-Complete API reference for the `Quill` fluent source builder. Quill manages indentation, using directives, namespace declarations, XML documentation, attributes, and `global::` type reference resolution.
+Complete API reference for the `Quill` fluent source builder. Quill manages indentation, using directives, namespace declarations, XML documentation, attributes, and type references.
 
 For usage patterns and architecture guidance, see [Writing Generators with Quill](writing-generators.md).
 
@@ -16,7 +16,7 @@ q.Using("System.Linq");       //    (usings can be added at any point)
 string source = q.Inscribe(); // 4. Finalize (one-shot)
 ```
 
-`Inscribe()` can only be called once. It resolves all `global::` references, prepends the file header, sorted usings, and namespace, then returns the complete source string.
+`Inscribe()` can only be called once. It shortens the marked type references, prepends the file header, sorted usings, and namespace, then returns the complete source string.
 
 ---
 
@@ -34,7 +34,7 @@ Sets the file-scoped namespace (`namespace MyApp.Generated;`). Call at most once
 
 ### `Using(string ns)`
 
-Add a single using directive. Duplicates are ignored. Returns `Quill` for fluent chaining.
+Add a single using directive. Duplicates are ignored. Returns `Quill` for fluent chaining. You need this for extension methods and for names you write without a namespace. [Marked type references](#type-references) add their own.
 
 ```csharp
 q.Using("System.Linq");
@@ -49,52 +49,32 @@ Add multiple using directives at once.
 q.Usings("System", "System.Linq", "System.Collections.Generic");
 ```
 
-### `global::` Resolution
+### Type References
 
-At `Inscribe()` time, Quill walks the body and shortens every `global::Ns.Type` reference whose `Ns` was registered via [`Using`](#usingstring-ns) or [`Usings`](#usingsparams-string-namespaces). Unregistered references are left verbatim — Quill does not auto-discover namespaces from the body. Registered namespaces are tried longest-prefix-first.
-
-As in C#, registering a namespace does not cover its child namespaces. With only `System` registered, `global::System.Guid.Empty` becomes `Guid.Empty`, but `global::System.Text.Json.JsonSerializer` stays qualified until you register `System.Text.Json`. Quill works on text, so for `global::Ns.A.B` it has to decide whether `A` is a type or a namespace:
-
-- Below `System`, it uses a built-in list of namespaces.
-- Elsewhere, `A` counts as a type when the same file also refers to `global::Ns.A` on its own. Otherwise the reference stays qualified, which always compiles.
+Write a type with its full name, and put an `@` before the type:
 
 ```csharp
-q.Using("System");
-q.Line("var x = new global::System.ArgumentException(\"bad\");");
-// After Inscribe():  var x = new ArgumentException("bad");
-//                    using System;        ← from the explicit q.Using("System")
+q.Line("throw new global::System.@ArgumentException(\"bad\");");
+// After Inscribe():  throw new ArgumentException("bad");
+//                    using System;        ← added by Quill
 ```
 
-```csharp
-// No q.Using("Foo.Bar") — Quill leaves the reference as-is.
-q.Line("global::Foo.Bar.Widget w = default;");
-// After Inscribe():  global::Foo.Bar.Widget w = default;
-```
+`Inscribe()` shortens each marked reference and adds the using it needs. The marker goes on the type itself, so members and nested types follow it: `global::System.@Guid.Empty`, `global::System.@Environment.SpecialFolder`. When the type name is interpolated, write `global::Things.@{name}`.
 
-**Same short name:** when a file refers to `global::Things.Widget` and `global::Orders.Widget` and both namespaces are registered, Quill leaves both qualified. For shorter output, register each with [`Alias`](#aliasstring-ns-string-typename). Quill can only see the references in the file. If it refers to just one of them, the compiler can still report an ambiguous name.
+A reference without a marker is never changed. That suits type names that come from the consumer's code, such as `SymbolDisplayFormat.FullyQualifiedFormat` output: fully qualified, they can't clash with anything.
 
-**String literals:** Quill doesn't change text inside string and character literals. Code inside the holes of an interpolated string is resolved like any other code.
+**When a marked reference stays qualified.** Quill removes the marker but keeps the full name when the short one could mean something else in the file:
 
-**Static member access:** resolution treats the last dotted segment as the type name. For patterns like `StringComparer.Ordinal`, register the parent namespace and use the short name directly:
+- two marked types share the name, as in `global::Things.@Widget` and `global::Orders.@Widget`
+- the name is also an [alias](#aliasstring-ns-string-typename)
+- the file declares a type with that name
+- the name is a segment of the file's namespace
 
-```csharp
-q.Using("System");
-q.Line("var cmp = StringComparer.Ordinal;");
-```
+Quill only sees the file it writes. A type in the consumer's project can still hide a short name when it is in the same namespace as the generated file, and a `global using` in that project can make one ambiguous. Leave a reference unmarked if its name is likely to clash.
 
-The [`SCRIBE300`](#tooling--scribe300) analyzer catches forgotten `Using` registrations at edit time.
+**Literals and keywords.** Inside a string literal, a reference only loses its marker. Code in the holes of an interpolated string is shortened like any other code. Before a C# keyword, `@` is an ordinary escape: `global::Things.@event` is left alone.
 
-### Tooling — SCRIBE300
-
-`Scribe.Ink` ships an analyzer (`SCRIBE300`, severity `Info`) that flags `global::Ns.Type` references emitted into a Quill builder when no `Using(...)` registration on the same containing type covers `Ns`. It scans every string-accepting Quill content method (`Line`, `Lines`, `AppendRaw`, `Comment`, `Header`, `Block`, `SwitchExpr`, `Case`, `Region`, `ListInit`, `Summary`, `Remarks`, `Param`, `Returns`) and the `BlockScope` post-decoration methods (`Attribute`, `Exception`, `SeeAlso`, etc.).
-
-Scope is per containing `INamedTypeSymbol` — a Quill that flows from a `new Quill()` site through helper methods on the same type is fully covered. Types that only receive a Quill from outside (no local construction site) are skipped to avoid false positives. A code fix is offered when an existing `Using(...)` / `Usings(...)` call site exists in the same type; it inserts a sibling `q.Using("...")` statement next to it.
-
-```csharp
-var q = new Quill();
-q.Using("System.Text");
-q.Line("var x = global::Foo.Bar.Baz();");   // SCRIBE300: 'global::Foo.Bar.Baz' is not covered — add q.Using("Foo.Bar")
-```
+**Don't compare marked names.** `"global::System.@Guid"` doesn't equal the name that Roslyn reports for the type. Use unmarked names, such as the `WellKnownFqns` constants, for comparisons.
 
 ### `Alias(string ns, string typeName)`
 
@@ -459,7 +439,7 @@ string source = q.Inscribe();
 Finalizes and returns the complete source text. Can only be called once. Performs these steps:
 
 1. Registers all `Alias()` entries as `using` directives
-2. Scans the body for `global::` references and shortens those covered by a registered namespace
+2. Shortens the [marked type references](#type-references) and adds their usings
 3. Prepends the `// <auto-generated/>` marker
 4. Renders the page header (if `ScribeHeaderAttribute` is present) or a minimal Scribe attribution
 5. Emits `#nullable enable`

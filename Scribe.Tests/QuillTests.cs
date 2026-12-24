@@ -559,283 +559,6 @@ public sealed class QuillTests
         returned.ShouldBeSameAs(q);
     }
 
-    // ── Global Reference Resolution ────────────────────────────────────
-    //
-    // ResolveGlobalReferences only shortens global:: references whose namespace
-    // is already registered via Using()/Usings(). Unregistered global:: refs
-    // stay as-is — the generator author must register the namespaces they need.
-
-    [Fact]
-    public void Global_ResolvesGlobalRefs_ToShortNames()
-    {
-        var q = new Quill();
-        q.Using("System.Collections.Generic");
-        q.Line("var x = new global::System.Collections.Generic.List<int>();");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System.Collections.Generic;");
-        result.ShouldContain("var x = new List<int>();");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_ResolvesMultipleDistinctRefs()
-    {
-        var q = new Quill();
-        q.Usings("System", "System.Text.Json");
-        q.Line("global::System.Guid id = default;");
-        q.Line("global::System.Text.Json.JsonSerializer.Serialize(id);");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("using System.Text.Json;");
-        result.ShouldContain("Guid id = default;");
-        result.ShouldContain("JsonSerializer.Serialize(id);");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_UnregisteredNamespace_StaysAsIs()
-    {
-        var q = new Quill();
-        // No Using() call — global:: should stay
-        q.Line("global::Foo.Bar.Widget w = default;");
-        var result = q.Inscribe();
-
-        result.ShouldContain("global::Foo.Bar.Widget w = default;");
-    }
-
-    [Fact]
-    public void Global_DeduplicatesSameTypeUsedMultipleTimes()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("global::System.Guid a = default;");
-        q.Line("global::System.Guid b = default;");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        var count = result.Split("using System;").Length - 1;
-        count.ShouldBe(1);
-        result.ShouldContain("Guid a = default;");
-        result.ShouldContain("Guid b = default;");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_PreservesManualUsings_AlongsideResolved()
-    {
-        var q = new Quill();
-        q.Usings("System", "System.Linq");
-        q.Line("global::System.Guid id = default;");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("using System.Linq;");
-        result.ShouldContain("Guid id = default;");
-    }
-
-    [Fact]
-    public void Global_NoGlobalRefs_DoesNotAddUsings()
-    {
-        var q = new Quill();
-        q.Line("var x = 42;");
-        var result = q.Inscribe();
-
-        result.ShouldNotContain("using System;");
-        result.ShouldContain("var x = 42;");
-    }
-
-    [Fact]
-    public void Global_MemberAccess_ResolvedCorrectlyWithUsing()
-    {
-        // global::System.Globalization.CultureInfo.InvariantCulture — CultureInfo is a type,
-        // InvariantCulture is a static property. With "System.Globalization" registered,
-        // the global:: prefix is stripped and the remainder is CultureInfo.InvariantCulture.
-        var q = new Quill();
-        q.Using("System.Globalization");
-        q.Line("var c = global::System.Globalization.CultureInfo.InvariantCulture;");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System.Globalization;");
-        result.ShouldContain("var c = CultureInfo.InvariantCulture;");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_MemberAccess_WithoutUsing_StaysAsIs()
-    {
-        // Without a registered using, global:: stays — no guessing.
-        var q = new Quill();
-        q.Line("var c = global::System.Globalization.CultureInfo.InvariantCulture;");
-        var result = q.Inscribe();
-
-        result.ShouldContain("global::System.Globalization.CultureInfo.InvariantCulture");
-    }
-
-    [Fact]
-    public void Global_InGenericTypeArgument_ResolvesCorrectly()
-    {
-        var q = new Quill();
-        q.Usings("System", "System.Collections.Generic");
-        q.Line("var items = new global::System.Collections.Generic.List<global::System.Guid>();");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("using System.Collections.Generic;");
-        result.ShouldContain("var items = new List<Guid>();");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_InNestedGenerics_ResolvesAll()
-    {
-        var q = new Quill();
-        q.Using("System.Collections.Generic");
-        q.Line("var x = new global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<int>>();");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System.Collections.Generic;");
-        result.ShouldContain("var x = new Dictionary<string, List<int>>();");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_InInterfaceList_ResolvesCorrectly()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("public partial record Amount : global::System.IParsable<Amount>, global::System.IComparable<Amount>");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain(
-            "public partial record Amount : IParsable<Amount>, IComparable<Amount>"
-        );
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_NullableType_ResolvesCorrectly()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("public static bool TryParse(string? s, global::System.IFormatProvider? provider, out Amount result)");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("IFormatProvider? provider");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_InConstructor_ResolvesCorrectly()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("throw new global::System.ArgumentException(\"bad\", nameof(value));");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("throw new ArgumentException(\"bad\", nameof(value));");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_InTypeof_ResolvesCorrectly()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("if (type == typeof(global::System.Guid))");
-        var result = q.Inscribe();
-
-        result.ShouldContain("if (type == typeof(Guid))");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_SameNamespaceMultipleTypes_SingleUsing()
-    {
-        var q = new Quill();
-        q.Using("System");
-        q.Line("global::System.Guid id = default;");
-        q.Line("throw new global::System.ArgumentException(\"bad\");");
-        q.Line("global::System.IntPtr ptr = default;");
-        var result = q.Inscribe();
-
-        // Should only have one "using System;" even though 3 types use it
-        var count = result.Split("using System;").Length - 1;
-        count.ShouldBe(1);
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_LongestNamespaceMatchWins()
-    {
-        // When both "System" and "System.Text.Json" are registered,
-        // "global::System.Text.Json.JsonSerializer" should match the longer namespace.
-        var q = new Quill();
-        q.Usings("System", "System.Text.Json");
-        q.Line("global::System.Text.Json.JsonSerializer.Serialize(id);");
-        var result = q.Inscribe();
-
-        result.ShouldContain("JsonSerializer.Serialize(id);");
-        // Should NOT produce "Text.Json.JsonSerializer" from matching "System" only
-        result.ShouldNotContain("Text.Json.JsonSerializer");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_InMultiLineBlock_ResolvesAcrossLines()
-    {
-        var q = new Quill();
-        q.Usings("System.Threading", "System.Threading.Tasks");
-        using (q.Block("public global::System.Threading.Tasks.Task RunAsync(global::System.Threading.CancellationToken cancellationToken)"))
-        {
-            q.Line("return Task.CompletedTask;");
-        }
-
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System.Threading;");
-        result.ShouldContain("using System.Threading.Tasks;");
-        result.ShouldContain("public Task RunAsync(CancellationToken cancellationToken)");
-        result.ShouldContain("    return Task.CompletedTask;");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_WithStaticPropertyAccess_ResolvesWithRegisteredUsing()
-    {
-        // With the namespace registered, global::System.StringComparison.Ordinal
-        // correctly becomes StringComparison.Ordinal.
-        var q = new Quill();
-        q.Using("System");
-        q.Line("string.Equals(a, b, global::System.StringComparison.Ordinal);");
-        var result = q.Inscribe();
-
-        result.ShouldContain("using System;");
-        result.ShouldContain("string.Equals(a, b, StringComparison.Ordinal);");
-        result.ShouldNotContain("global::");
-    }
-
-    [Fact]
-    public void Global_UsingsAreSorted()
-    {
-        var q = new Quill();
-        q.Usings("System", "System.Collections.Generic", "System.Threading.Tasks");
-        q.Line("global::System.Threading.Tasks.Task t = default;");
-        q.Line("global::System.Collections.Generic.List<int> l = default;");
-        q.Line("global::System.Guid g = default;");
-        var result = q.Inscribe();
-
-        var sysIdx = result.IndexOf("using System;", StringComparison.Ordinal);
-        var genIdx = result.IndexOf("using System.Collections.Generic;", StringComparison.Ordinal);
-        var taskIdx = result.IndexOf("using System.Threading.Tasks;", StringComparison.Ordinal);
-        sysIdx.ShouldBeLessThan(genIdx);
-        genIdx.ShouldBeLessThan(taskIdx);
-    }
-
     // ── Alias ───────────────────────────────────────────────────────────
 
     [Fact]
@@ -900,13 +623,13 @@ public sealed class QuillTests
     }
 
     [Fact]
-    public void Alias_CoexistsWithGlobalResolution()
+    public void Alias_CoexistsWithMarkedReferences()
     {
         var q = new Quill();
         q.Using("System");
         var w = q.Alias("Foo.Bar", "Widget", "FooWidget");
         q.Line($"{w} a = default;");
-        q.Line("global::System.Guid id = default;");
+        q.Line("global::System.@Guid id = default;");
         var result = q.Inscribe();
 
         result.ShouldContain("using FooWidget = Foo.Bar.Widget;");
@@ -925,7 +648,7 @@ public sealed class QuillTests
         q.Using("System");
         q.FileNamespace("TestDomain");
 
-        using (q.Block("public partial record Amount : global::System.IParsable<Amount>"))
+        using (q.Block("public partial record Amount : global::System.@IParsable<Amount>"))
         {
             using (
                 q.Block("public static Amount Create(decimal value)")
@@ -935,7 +658,7 @@ public sealed class QuillTests
                 q.Lines(
                     """
                     if (value == default)
-                        throw new global::System.ArgumentException("bad", nameof(value));
+                        throw new global::System.@ArgumentException("bad", nameof(value));
                     return new Amount(value);
                     """
                 );
@@ -1314,76 +1037,45 @@ public sealed class QuillTests
         count.ShouldBe(2);
     }
 
-    [Theory]
-    [InlineData("System", "global::System.Text.Json.JsonSerializer.Serialize(x)")]
-    [InlineData("System.Text", "global::System.Text.Json.JsonSerializer.Serialize(x)")]
-    [InlineData("System", "global::System.Collections.Generic.List<int>")]
-    [InlineData("Things", "global::Things.Orders.Widget")]
-    public void Inscribe_ParentNamespaceRegistered_LeavesChildNamespaceReferenceQualified(string ns, string reference)
-    {
-        var q = new Quill();
-        q.Using(ns);
-        q.Line(reference + ";");
-
-        q.Inscribe().ShouldContain(reference + ";");
-    }
-
-    [Fact]
-    public void Inscribe_RegisteredSiblingNamespace_IsNotMistakenForAType()
-    {
-        var q = new Quill();
-        q.Usings("Things", "Things.Orders.Archive");
-        q.Line("global::Things.Orders.Widget w;");
-
-        q.Inscribe().ShouldContain("global::Things.Orders.Widget w;");
-    }
+    // ── Type references ───────────────────────────────────────────────────
 
     [Theory]
-    [InlineData("global::Things.Widget w; global::Things.Widget.Create();", "Widget w; Widget.Create();")]
-    [InlineData("global::Things.Widget<int>.Create();", "Widget<int>.Create();")]
-    [InlineData("global::System.Guid.NewGuid();", "Guid.NewGuid();")]
-    [InlineData("global::System.Environment.SpecialFolder.Desktop;", "Environment.SpecialFolder.Desktop;")]
-    public void Inscribe_MemberAccessOnKnownType_IsShortened(string line, string expected)
+    [InlineData("global::System.@Guid id;", "Guid id;", "System")]
+    [InlineData("global::System.Text.Json.@JsonSerializer.Serialize(x);", "JsonSerializer.Serialize(x);", "System.Text.Json")]
+    [InlineData("global::System.@Environment.SpecialFolder.Desktop;", "Environment.SpecialFolder.Desktop;", "System")]
+    [InlineData("global::Things.@Widget<int>? w;", "Widget<int>? w;", "Things")]
+    [InlineData("/// <see cref=\"global::Things.@Widget\"/>", "/// <see cref=\"Widget\"/>", "Things")]
+    public void TypeReference_Marked_IsShortenedAndAddsUsing(string line, string expected, string ns)
     {
         var q = new Quill();
-        q.Usings("System", "Things");
         q.Line(line);
 
         var result = q.Inscribe();
-        result.ShouldContain(expected);
+        result.ShouldContain("\n" + expected);
+        result.ShouldContain($"using {ns};");
         result.ShouldNotContain("global::");
     }
 
     [Fact]
-    public void Inscribe_SameShortNameInTwoNamespaces_LeavesBothQualified()
+    public void TypeReference_NestedGenerics_AddsSortedUsingsOnce()
     {
         var q = new Quill();
-        q.Usings("Things", "Orders");
-        q.Line("global::Things.Widget a; global::Orders.Widget b; global::Orders.Order c;");
+        q.Using("System");
+        q.Line("global::System.Threading.Tasks.@Task<global::System.Collections.Generic.@List<global::System.@Guid>> t;");
+        q.Line("global::System.@Guid id;");
 
-        q.Inscribe().ShouldContain("global::Things.Widget a; global::Orders.Widget b; Order c;");
-    }
-
-    [Fact]
-    public void Inscribe_ShortNameTakenByAlias_LeavesReferenceQualified()
-    {
-        var q = new Quill();
-        q.Using("Things");
-        q.Alias("Orders", "Widget", "Widget");
-        q.Line("global::Things.Widget a;");
-
-        q.Inscribe().ShouldContain("global::Things.Widget a;");
+        var result = q.Inscribe();
+        result.ShouldContain("Task<List<Guid>> t;");
+        result.ShouldContain("using System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n\n");
     }
 
     [Theory]
-    [InlineData("""var s = "global::System.String";""")]
-    [InlineData("""var s = "a \" global::System.String";""")]
-    [InlineData("""var s = @"c:\"; var t = "global::System.String";""")]
-    [InlineData("""var s = @"say ""global::System.String"" twice";""")]
-    [InlineData("""var s = $"{d["x"]} global::System.String {{";""")]
-    [InlineData("""var s = '"'; var t = "global::System.String";""")]
-    [InlineData(""""var s = $$"""a "global::System.String" {{x}}""";"""")]
-    public void Inscribe_ReferenceInsideLiteral_IsNotChanged(string line)
+    [InlineData("global::System.Guid id;")]
+    [InlineData("global::System.Text.Json.JsonSerializer.Serialize(x);")]
+    [InlineData("global::System.@class c;")]
+    [InlineData("global::System.@record.Create();")]
+    [InlineData("global::@Widget w;")]
+    public void TypeReference_NotMarked_IsNotChanged(string line)
     {
         var q = new Quill();
         q.Using("System");
@@ -1392,22 +1084,96 @@ public sealed class QuillTests
         q.Inscribe().ShouldContain(line);
     }
 
-    [Theory]
-    [InlineData("var s = \"x\"; global::System.Guid g;")]
-    [InlineData("// don't\nglobal::System.Guid g;")]
-    [InlineData("/* a \" quote */ global::System.Guid g;")]
-    [InlineData("#region it's\nglobal::System.Guid g;")]
-    [InlineData("var c = '\\''; global::System.Guid g;")]
-    [InlineData("var s = $\"{x}\"; global::System.Guid g;")]
-    [InlineData("var s = $\"a {global::System.Guid.Empty} b\"; Guid g;")]
-    [InlineData("var s = $\"{{{global::System.Guid.Empty}}}\"; Guid g;")]
-    [InlineData("var s = $@\"c:\\{global::System.Guid.Empty}\"; Guid g;")]
-    [InlineData("var s = $$\"\"\"{ {{global::System.Guid.Empty}} }\"\"\"; Guid g;")]
-    [InlineData("var s = $\"{F(\"}\", global::System.Guid.Empty)}\"; Guid g;")]
-    public void Inscribe_ReferenceOutsideLiteral_IsShortened(string text)
+    [Fact]
+    public void TypeReference_KeywordInNamespace_KeepsItsEscape()
     {
         var q = new Quill();
-        q.Using("System");
+        q.Line("global::Things.@event.@Widget w;");
+
+        var result = q.Inscribe();
+        result.ShouldContain("using Things.@event;");
+        result.ShouldContain("\nWidget w;");
+    }
+
+    [Fact]
+    public void TypeReference_SameNameInTwoNamespaces_KeepsBothQualified()
+    {
+        var q = new Quill();
+        q.Line("global::Things.@Widget a; global::Orders.@Widget b; global::Sales.@Order c;");
+
+        var result = q.Inscribe();
+        result.ShouldContain("global::Things.Widget a; global::Orders.Widget b; Order c;");
+        result.ShouldContain("using Sales;");
+        result.ShouldNotContain("using Things;");
+    }
+
+    [Fact]
+    public void TypeReference_NameIsAlias_StaysQualified()
+    {
+        var q = new Quill();
+        q.Alias("Orders", "Widget", "Widget");
+        q.Line("global::Things.@Widget a;");
+
+        q.Inscribe().ShouldContain("global::Things.Widget a;");
+    }
+
+    [Theory]
+    [InlineData("partial class Widget;")]
+    [InlineData("partial record Widget;")]
+    [InlineData("readonly partial record struct Widget;")]
+    [InlineData("interface Widget;")]
+    public void TypeReference_NameDeclaredInFile_StaysQualified(string declaration)
+    {
+        var q = new Quill();
+        q.Line(declaration);
+        q.Line("global::Things.@Widget a;");
+
+        q.Inscribe().ShouldContain("global::Things.Widget a;");
+    }
+
+    [Fact]
+    public void TypeReference_NameIsSegmentOfFileNamespace_StaysQualified()
+    {
+        var q = new Quill();
+        q.FileNamespace("Things.Task.Internal");
+        q.Line("global::System.Threading.Tasks.@Task t;");
+
+        q.Inscribe().ShouldContain("global::System.Threading.Tasks.Task t;");
+    }
+
+    [Theory]
+    [InlineData("""var s = "global::System.@String";""")]
+    [InlineData("""var s = "a \" global::System.@String";""")]
+    [InlineData("""var s = @"c:\"; var t = "global::System.@String";""")]
+    [InlineData("""var s = @"say ""global::System.@String"" twice";""")]
+    [InlineData("""var s = $"{d["x"]} global::System.@String {{";""")]
+    [InlineData("""var s = '"'; var t = "global::System.@String";""")]
+    [InlineData(""""var s = $$"""a "global::System.@String" {{x}}""";"""")]
+    public void TypeReference_InsideLiteral_OnlyLosesItsMarker(string line)
+    {
+        var q = new Quill();
+        q.Line(line);
+
+        var result = q.Inscribe();
+        result.ShouldContain(line.Replace("System.@", "System."));
+        result.ShouldNotContain("using System;");
+    }
+
+    [Theory]
+    [InlineData("var s = \"x\"; global::System.@Guid g;")]
+    [InlineData("// don't\nglobal::System.@Guid g;")]
+    [InlineData("/* a \" quote */ global::System.@Guid g;")]
+    [InlineData("#region it's\nglobal::System.@Guid g;")]
+    [InlineData("var c = '\\''; global::System.@Guid g;")]
+    [InlineData("var s = $\"{x}\"; global::System.@Guid g;")]
+    [InlineData("var s = $\"a {global::System.@Guid.Empty} b\"; Guid g;")]
+    [InlineData("var s = $\"{{{global::System.@Guid.Empty}}}\"; Guid g;")]
+    [InlineData("var s = $@\"c:\\{global::System.@Guid.Empty}\"; Guid g;")]
+    [InlineData("var s = $$\"\"\"{ {{global::System.@Guid.Empty}} }\"\"\"; Guid g;")]
+    [InlineData("var s = $\"{F(\"}\", global::System.@Guid.Empty)}\"; Guid g;")]
+    public void TypeReference_OutsideLiteral_IsShortened(string text)
+    {
+        var q = new Quill();
         q.AppendRaw(text);
 
         var result = q.Inscribe();

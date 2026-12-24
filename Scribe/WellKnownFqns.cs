@@ -1,10 +1,13 @@
 namespace Scribe;
 
 /// <summary>
-///     Fully-qualified <c>global::</c> type names for well-known BCL and framework types
-///     used in generated source output. Reduces <c>global::System...</c> noise in generators
-///     and keeps the strings in one auditable location.
+///     Full names of well-known BCL and framework types, as Roslyn reports them with
+///     <c>SymbolDisplayFormat.FullyQualifiedFormat</c>. Use them to compare with symbols.
 /// </summary>
+/// <remarks>
+///     They have no <c>@</c> marker, so <see cref="Quill"/> leaves them qualified. To emit a short
+///     name, write the marked reference: <c>global::System.@Guid</c>.
+/// </remarks>
 public static class WellKnownFqns
 {
     // ── System ───────────────────────────────────────────────────────────

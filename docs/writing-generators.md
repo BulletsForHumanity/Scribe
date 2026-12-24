@@ -59,7 +59,7 @@ private static WidgetTarget? TransformWidget(GeneratorSyntaxContext ctx, Cancell
 **Key principles:**
 
 - Capture **emit flags** that encode what the user already defined — the renderer checks these to avoid generating duplicate members.
-- Use `SymbolDisplayFormat.FullyQualifiedFormat` for type names — they come out as `global::Namespace.Type`, which Quill shortens at `Inscribe()` time when the namespace is registered via `Using()` / `Usings()`.
+- Use `SymbolDisplayFormat.FullyQualifiedFormat` for type names — they come out as `global::Namespace.Type`, which always compiles in the generated file.
 - Return `null` for non-matching nodes — the pipeline's `.Where(t => t is not null)` filter handles it.
 
 ---
@@ -116,7 +116,7 @@ internal sealed class WidgetRenderer(WidgetTarget target)
 
         var interfaces = new List<string>();
         if (target.EmitParsable)
-            interfaces.Add($"global::System.IParsable<{target.Name}>");
+            interfaces.Add($"global::System.@IParsable<{target.Name}>");
 
         var declaration = interfaces.Count > 0
             ? $"public partial record {target.Name} : {string.Join(", ", interfaces)}"
@@ -141,7 +141,7 @@ internal sealed class WidgetRenderer(WidgetTarget target)
         {
             q.Lines($$"""
                 if (value == default)
-                    throw new global::System.ArgumentException("bad", nameof(value));
+                    throw new global::System.@ArgumentException("bad", nameof(value));
                 return new {{target.Name}}(value);
                 """);
         }
@@ -149,7 +149,7 @@ internal sealed class WidgetRenderer(WidgetTarget target)
 
     private void EmitParsable(Quill q)
     {
-        using (q.Block($"public static {target.Name} Parse(string s, global::System.IFormatProvider? provider)")
+        using (q.Block($"public static {target.Name} Parse(string s, global::System.@IFormatProvider? provider)")
                 .Summary("Parses a string into a widget value."))
         {
             q.Line($"return Create({target.UnderlyingFqn}.Parse(s, provider));");
@@ -161,7 +161,7 @@ internal sealed class WidgetRenderer(WidgetTarget target)
 **Key principles:**
 
 - Each concern gets its own `private void Emit*(Quill q)` method.
-- Use `global::` FQNs in string content — register their namespaces with `q.Using()` / `q.Usings()` so `Inscribe()` shortens them to plain names. The [`SCRIBE300`](quill-reference.md#tooling--scribe300) analyzer catches forgotten registrations.
+- Write types you emit as `global::Namespace.@Type`. `Inscribe()` shortens them and adds the usings. See [Type References](#type-references).
 - The renderer is easy to test: construct a target, call `Render()`, assert on the returned string.
 
 ---
@@ -170,18 +170,17 @@ internal sealed class WidgetRenderer(WidgetTarget target)
 
 ### Type References
 
-Write `global::Namespace.Type` directly in your strings, then register the namespace with `q.Using()` so `Inscribe()` shortens the reference:
+Write the full name and put an `@` before the type. `Inscribe()` shortens it and adds the using:
 
 ```csharp
-q.Using("System");
-q.Line($"throw new global::System.ArgumentException(\"bad\");");
+q.Line("throw new global::System.@ArgumentException(\"bad\");");
 // Output: throw new ArgumentException("bad");
-//         using System;     ← from the explicit q.Using("System")
+//         using System;
 ```
 
-Without a registered using the `global::` reference is left verbatim — Quill does not auto-discover namespaces from the body. The [`SCRIBE300`](quill-reference.md#tooling--scribe300) analyzer flags forgotten registrations at edit time.
+References without the marker stay as they are. Leave type names that come from the consumer's code unmarked, so that they can't clash.
 
-When two types share the same short name, register each with `q.Alias` to disambiguate:
+When two marked types share a short name, Quill leaves both qualified. For shorter output, register each with `q.Alias`:
 
 ```csharp
 var fw = q.Alias("Foo", "Widget");   // returns "FooWidget"
@@ -195,14 +194,7 @@ q.Line($"{bw} b = default;");
 // BarWidget b = default;
 ```
 
-For static member access (`StringComparer.Ordinal`), use `Using()` + short names instead — `global::` resolution treats the last dotted segment as the type name:
-
-```csharp
-q.Using("System");
-q.Line("var cmp = StringComparer.Ordinal;");
-```
-
-**Tooling.** Quill only shortens `global::` references whose namespace was explicitly registered. The `SCRIBE300` analyzer (in `Scribe.Ink`, severity `Info`) catches mismatches at edit time and offers a code fix to insert the missing `q.Using("...")`. See [Quill Reference — Tooling](quill-reference.md#tooling--scribe300).
+See [Quill Reference: Type References](quill-reference.md#type-references) for the details.
 
 ### XML Documentation
 

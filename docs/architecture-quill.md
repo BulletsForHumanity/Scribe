@@ -13,7 +13,7 @@ Quill is a `sealed partial class` split across five files:
 | File | Responsibility |
 | ------ | --------------- |
 | `Quill.cs` | Fields, constants, `FileNamespace()`, core content methods (`Line`, `Lines`, `LinesFor`, `AppendRaw`, `Comment`), `Inscribe()` |
-| `Quill.Usings.cs` | `Using()`, `Usings()`, `Alias()`, alias name generation, `ResolveGlobalReferences()`, `DisambiguateAliases()` |
+| `Quill.Usings.cs` | `Using()`, `Usings()`, `Alias()`, alias name generation, `ResolveTypeReferences()` |
 | `Quill.XmlDoc.cs` | Standalone XML doc methods (`Summary`, `Remarks`, `Param`, etc.), `Attribute()`, `BuildXmlDocString()` |
 | `Quill.Scoping.cs` | `Block`, `Scope`, `SwitchExpr`, `Case`, `Region`, `Indent`, `ListInit`, and all nested scope structs |
 | `Quill.Helpers.cs` | `EnsureBlankLineSeparation`, `NeedsBlankLineSeparationAt`, `DedentRawString`, `EmitDedentedLines`, `TrimTrailingBlankLines` |
@@ -32,7 +32,7 @@ private string? _namespace;                       // File-scoped namespace
 private bool _built;                              // Prevents double Inscribe()
 ```
 
-All content methods append to `_body`. The `_usings` set is populated explicitly, via `Using()` and `Usings()`. Indentation is tracked as a level count; each level emits 4 spaces.
+All content methods append to `_body`. The `_usings` set is populated by `Using()` and `Usings()`, and by marked type references in `Inscribe()`. Indentation is tracked as a level count; each level emits 4 spaces.
 
 ---
 
@@ -42,16 +42,11 @@ The most complex part of Quill. Runs as a post-processing step during `Inscribe(
 
 ### Algorithm
 
-1. **Order** the registered namespaces longest first, so `System.Text.Json` is tried before `System.Text`.
-2. **Scan** the body for `global::` and read the dotted path that follows, e.g. `System.Guid.Empty`.
-3. **Match** the path against each namespace. The segment after the namespace must be a type, because a using directive does not import child namespaces:
-   - If it is the last segment, it is the type.
-   - If it is a known namespace (`SystemNamespaces`, or a prefix of another registered namespace), there is no match.
-   - Below `System`, anything else is a type.
-   - Elsewhere, it is a type only if the body also refers to it on its own (`global::Ns.Type`).
-4. **Replace** `global::Ns.` with nothing for a match. Leave the reference qualified otherwise, which always compiles.
+1. **Find** each `global::` reference with a marked type name (`global::System.@Guid.Empty`) and note whether it is inside a literal. `CSharpLiterals` finds the literals. An `@` before a C# keyword is not a marker.
+2. **Collect** the short names that are safe to use. A name is not safe when it is marked in two namespaces, or when it is also an alias, a type the file declares, or a segment of the file's namespace.
+3. **Rewrite** the body. A safe reference outside a literal becomes the short name, and its namespace is added to `_usings`. Any other marked reference only loses its marker.
 
-There is no conflict detection between types that share a short name; use `Alias` for those.
+The marker tells Quill where the namespace ends. The text alone doesn't: in `global::A.B.C`, `B` can be a namespace or a type.
 
 ### Alias Disambiguation
 
@@ -65,7 +60,7 @@ When two types share a short name, the algorithm walks backwards through namespa
 
 `Alias(ns, typeName)` pre-registers an alias. The auto-generated name follows the same namespace-segment algorithm. `Alias(ns, typeName, aliasName)` uses the explicit name directly.
 
-All aliases are added as `using` directives (`using AliasName = Ns.Type;`) before `ResolveGlobalReferences()` runs, so they appear in the sorted output.
+All aliases are added as `using` directives (`using AliasName = Ns.Type;`) before `ResolveTypeReferences()` runs, so they appear in the sorted output.
 
 ---
 
