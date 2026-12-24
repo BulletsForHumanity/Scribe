@@ -93,6 +93,19 @@ public sealed class PackagingTests(SdkPackage sdk)
     }
 
     [Fact]
+    public async Task Polyfills_dont_clash_when_a_project_sees_the_internals_of_another()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Rules", "Analyzer", items: Roslyn + """<InternalsVisibleTo Include="Fixes" />""");
+        workspace.Project(
+            "Fixes", "Analyzer", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>",
+            Roslyn + """<ProjectReference Include="../Rules/Rules.csproj" />""",
+            "public static class Ends { public static string Trim(string text) => text[1..^1]; }");
+
+        (await workspace.RunAsync("build", "Fixes")).ShouldSucceed();
+    }
+
+    [Fact]
     public async Task Packaging_defaults_can_be_overridden()
     {
         using var workspace = sdk.CreateWorkspace();
