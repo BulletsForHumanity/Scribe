@@ -25,11 +25,11 @@
     <None Include="content\**" Exclude="content\scribe\.template.config\template.json" Pack="true" PackagePath="content\" />
   </ItemGroup>
 
-  <!-- A new project gets this version of Scribe, and the SDK that Scribe itself is built with.
+  <!-- A new project gets this version of Scribe, and the SDK version that the README names.
        template.json must not contain a backslash: MSBuild turns it into a slash on Linux. -->
   <Target Name="_AddTemplateConfigs" BeforeTargets="_GetPackageFiles" DependsOnTargets="GetBuildVersion">
     <PropertyGroup>
-      <TemplateSdkVersion Condition="'$(TemplateSdkVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../global.json')), '(?&lt;=Scribe\.Sdk": ")[^"]+'))</TemplateSdkVersion>
+      <TemplateSdkVersion Condition="'$(TemplateSdkVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../README.md')), '(?&lt;=Scribe\.Sdk": ")[^"]+'))</TemplateSdkVersion>
       <_ScribeTemplate>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)content/scribe/.template.config/template.json'))</_ScribeTemplate>
       <_ScribeTemplateFile>$(IntermediateOutputPath)template.json</_ScribeTemplateFile>
     </PropertyGroup>
