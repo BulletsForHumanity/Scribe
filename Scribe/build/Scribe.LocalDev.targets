@@ -4,8 +4,9 @@
 
       Producer responsibilities (when $(IsLocalProducer) is 'true'):
         1. Auto-pack via $(GeneratePackageOnBuild) set in Scribe.LocalDev.props.
-        2. Emit a version override file $(ScribesName).Directory.Packages.targets
-           listing locally-built package IDs at the timestamped dev version.
+        2. Emit a version override file $(PackageId).Directory.Packages.targets per
+           package, pinning it to the timestamped dev version.
+        3. Make dependencies between local packages ask for that same version.
 
       Producer cleanup (when $(IsLocalProducer) is 'false' but this project
       declares $(ScribesName)):
@@ -22,16 +23,8 @@
       Set this property in your Directory.Build.props BEFORE importing
       Scribe.LocalDev.props:
 
-        $(ScribesName)                   Producer project name. Used for:
-                                          • sentinel detection: '.$(ScribesName).scribe'
-                                          • auto-pack trigger: $(MSBuildProjectName) == $(ScribesName)
-                                          • override file name: $(ScribesName).Directory.Packages.targets
-                                         Example: Hermetic
-
-      The override file's <PackageVersion Update> entry is derived automatically
-      from the trigger project's $(PackageId). Under the Scribe.Sdk Library +
-      Companion model only the Library project produces a nupkg (companions are
-      embedded), so a single PackageId is sufficient.
+        $(ScribesName)                   Producer name, for sentinel detection:
+                                         '.$(ScribesName).scribe'. Example: Hermetic
   -->
 
   <!-- ── Import Guard ──────────────────────────────────────────────────── -->
@@ -47,7 +40,7 @@
   <!-- ── Import Version Override Files (consumer side) ──────────────────── -->
   <!--
       Each active producer (Scribe, Hermetic, ...) emits:
-        $(ScribeArtifactsDir)/$(ScribesName).Directory.Packages.targets
+        $(ScribeArtifactsDir)/$(PackageId).Directory.Packages.targets
       containing PackageVersion Update entries for locally-built packages.
       The wildcard import picks up files only from producers currently in
       producer mode (inactive producers clean up their own files).
@@ -133,6 +126,37 @@
     />
   </Target>
 
+  <!-- ── Dependency Versions Between Local Packages ───────────────────── -->
+  <!--
+      When a package is packed, NuGet asks each referenced project for its version through
+      _GetProjectVersion, in a separate project instance. That instance would stamp a version of
+      its own, and the dependency would name a package that was never packed. Answer with the
+      version from the override file instead: the referenced project wrote it when it was packed,
+      which happened before this build got here.
+  -->
+  <Target
+    Name="_ScribeLocalDevUsePackedVersion"
+    BeforeTargets="_GetProjectVersion"
+    Condition="'$(_ScribeAutoStampVersion)' == 'true'
+               and '$(IsPackable)' != 'false'
+               and '$(PackageId)' != ''
+               and '$(ScribeArtifactsDir)' != ''"
+  >
+    <PropertyGroup>
+      <_ScribePackedOverride>$([MSBuild]::NormalizePath('$(ScribeArtifactsDir)', '$(PackageId).Directory.Packages.targets'))</_ScribePackedOverride>
+    </PropertyGroup>
+    <XmlPeek
+      XmlInputPath="$(_ScribePackedOverride)"
+      Query="/Project/ItemGroup/PackageVersion[@Update='$(PackageId)']/@Version"
+      Condition="Exists('$(_ScribePackedOverride)')"
+    >
+      <Output TaskParameter="Result" PropertyName="_ScribePackedVersion" />
+    </XmlPeek>
+    <PropertyGroup Condition="'$(_ScribePackedVersion)' != ''">
+      <PackageVersion>$(_ScribePackedVersion)</PackageVersion>
+    </PropertyGroup>
+  </Target>
+
   <!-- ── Override File Generation (producer mode) ──────────────────────── -->
   <!--
       Runs after Pack on every packable project in the producer set. Each
@@ -181,51 +205,51 @@
   <!-- ── Cleanup When Sentinel Is Removed ───────────────────────────────── -->
   <!--
       When a project in the producer set builds WITHOUT its '.$(ScribesName).scribe'
-      sentinel, delete its own stale override file
-      and stale -dev.* packages. Runs per-project (each project cleans up its
-      own PackageId-keyed artifacts) so a newly-added project's artifacts get
-      cleaned once it too builds sentinel-less.
+      sentinel, delete its own stale override file and stale -dev.* packages. Runs
+      per-project (each project cleans up its own PackageId-keyed artifacts) so a
+      newly-added project's artifacts get cleaned once it too builds sentinel-less.
 
-      Safety: deletion is scoped to files matching this project's own
-      $(PackageId) with a '-dev.' version suffix. Other producers' artifacts
-      are untouched.
+      Works from $(ScribeRoot) when $(ScribeArtifactsDir) is empty, because that
+      property is only set while some sentinel is active.
+
+      Safety: deletion is scoped to '$(PackageId).{version}-dev.*'. A sibling whose
+      PackageId merely starts with this one is untouched. Meta projects are left
+      alone: they auto-pack without a sentinel, so their packages aren't stale.
+
+      No _ScribeLocalDevTargetsSkip check, for the same reason as above: the second
+      import replaces the first target, and it would carry the skip flag.
   -->
   <Target
     Name="_ScribeLocalDevCleanupStale"
     BeforeTargets="Build"
-    Condition="'$(_ScribeLocalDevTargetsSkip)' != 'true'
-               and '$(IsLocalProducer)' != 'true'
+    Condition="'$(IsLocalProducer)' != 'true'
+               and '$(_IsScribeMeta)' != 'true'
+               and '$(IsPackable)' != 'false'
                and '$(ScribesName)' != ''
                and '$(PackageId)' != ''
-               and '$(ScribeArtifactsDir)' != ''
-               and Exists('$(ScribeArtifactsDir)')"
+               and ('$(ScribeArtifactsDir)' != '' or '$(ScribeRoot)' != '')"
   >
     <PropertyGroup>
-      <_ScribeCleanupOverride>$(ScribeArtifactsDir)$(PackageId).Directory.Packages.targets</_ScribeCleanupOverride>
+      <_ScribeCleanupDir>$(ScribeArtifactsDir)</_ScribeCleanupDir>
+      <_ScribeCleanupDir Condition="'$(_ScribeCleanupDir)' == ''">$(ScribeRoot)\.artifacts\</_ScribeCleanupDir>
+      <!-- No backslashes: MSBuild turns them into slashes on Linux and macOS. -->
+      <_ScribeCleanupPattern>^$(PackageId.Replace('.', '[.]'))[.][0-9]+([.][0-9]+)+-dev[.]</_ScribeCleanupPattern>
     </PropertyGroup>
 
-    <!-- Stale override file. -->
-    <Delete
-      Files="$(_ScribeCleanupOverride)"
-      Condition="Exists('$(_ScribeCleanupOverride)')"
-    />
-    <Message
-      Text="[Scribe] Cleanup → removed stale override $(_ScribeCleanupOverride)"
-      Importance="high"
-      Condition="Exists('$(_ScribeCleanupOverride)')"
-    />
-
-    <!-- Stale -dev.* packages keyed to this producer's PackageId. -->
     <ItemGroup>
-      <_ScribeStalePackage Include="$(ScribePackagesDir)$(PackageId).*-dev.*.nupkg" />
-      <_ScribeStalePackage Include="$(ScribePackagesDir)$(PackageId).*-dev.*.snupkg" />
+      <_ScribeStaleCandidate Include="$(_ScribeCleanupDir)packages\$(PackageId).*-dev.*.nupkg" />
+      <_ScribeStaleCandidate Include="$(_ScribeCleanupDir)packages\$(PackageId).*-dev.*.snupkg" />
+      <_ScribeStaleFile Include="@(_ScribeStaleCandidate)"
+                        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_ScribeStaleCandidate.Filename)', '$(_ScribeCleanupPattern)', System.Text.RegularExpressions.RegexOptions.IgnoreCase))" />
+      <_ScribeStaleFile Include="$(_ScribeCleanupDir)$(PackageId).Directory.Packages.targets"
+                        Condition="Exists('$(_ScribeCleanupDir)$(PackageId).Directory.Packages.targets')" />
     </ItemGroup>
 
-    <Delete Files="@(_ScribeStalePackage)" Condition="'@(_ScribeStalePackage)' != ''" />
+    <Delete Files="@(_ScribeStaleFile)" Condition="'@(_ScribeStaleFile)' != ''" />
     <Message
-      Text="[Scribe] Cleanup → removed %(_ScribeStalePackage.Filename)%(_ScribeStalePackage.Extension)"
+      Text="[Scribe] Cleanup → removed %(_ScribeStaleFile.Filename)%(_ScribeStaleFile.Extension)"
       Importance="high"
-      Condition="'@(_ScribeStalePackage)' != ''"
+      Condition="'@(_ScribeStaleFile)' != ''"
     />
   </Target>
 </Project>

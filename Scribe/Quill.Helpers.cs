@@ -69,7 +69,7 @@ public sealed partial class Quill
     internal string BuildXmlDocString(string tag, string text, int indent)
     {
         var sb = new StringBuilder();
-        var lines = DedentRawString(text);
+        var lines = DedentRawString(XmlDocText.Escape(text));
         var prefix = new string(' ', indent * 4) + "/// ";
 
         if (lines.Length is 1)

@@ -37,6 +37,33 @@
     <NoWarn>$(NoWarn.Replace(';NU5128',''))</NoWarn>
   </PropertyGroup>
 
+  <!-- ── Companion Restore ───────────────────────────────────────────────── -->
+  <!--
+      Restoring a Library alone doesn't reach its companions: they aren't
+      ProjectReferences, so NuGet doesn't know about them, and packing would fail
+      with NETSDK1004. A solution restore covers them already and doesn't run
+      this target.
+
+      Libraries this one references may have companions too, so ask them as well.
+      The extra property gives the restore its own project instance, so the later
+      build doesn't reuse one evaluated before restore. One at a time, because
+      companions of the same Library all write its assets file.
+  -->
+  <Target Name="_ScribeSdkRestoreCompanions"
+          AfterTargets="Restore">
+    <MSBuild Projects="@(ProjectReference)"
+             Targets="_ScribeSdkRestoreCompanions"
+             Properties="_ScribeSdkRestoringCompanions=true"
+             SkipNonexistentTargets="true"
+             BuildInParallel="false"
+             Condition="'@(ProjectReference)' != ''" />
+    <MSBuild Projects="@(ScribeCompanion)"
+             Targets="Restore"
+             Properties="_ScribeSdkRestoringCompanions=true"
+             BuildInParallel="false"
+             Condition="'@(ScribeCompanion)' != ''" />
+  </Target>
+
   <!-- ── Companion Embedding ─────────────────────────────────────────────── -->
   <!--
       Runs before packing. For each <ScribeCompanion> item, invokes the

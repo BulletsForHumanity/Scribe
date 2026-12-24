@@ -210,6 +210,20 @@ public class AttributeSchemaTests
     }
 
     [Fact]
+    public void Named_TypeMismatch_ReturnsFallbackAndRecordsError()
+    {
+        var symbol = GetType("""
+            using System;
+            public sealed class FooAttribute : Attribute { public string? Max { get; set; } }
+            [Foo(Max = "many")] public class Target {}
+            """);
+
+        var reader = AttributeSchema.For(symbol, "FooAttribute");
+        reader.Named<int>("Max", 100).ShouldBe(100);
+        reader.DrainErrors().Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void Named_Missing_ReturnsFallback()
     {
         var symbol = GetType("""

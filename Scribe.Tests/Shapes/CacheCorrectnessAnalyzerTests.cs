@@ -181,6 +181,67 @@ public class Use
         diagnostics[0].Id.ShouldBe("SCRIBE200");
     }
 
+    [Theory]
+    [InlineData("ImmutableArray<ISymbol> Items")]
+    [InlineData("ImmutableArray<ImmutableArray<Location>> Items")]
+    [InlineData("ISymbol[] Items")]
+    [InlineData("Inner Nested")]
+    [InlineData("EquatableArray<Inner> Nested")]
+    public void Flags_roslyn_types_inside_containers_and_nested_models(string parameter)
+    {
+        var diagnostics = RunAnalyzer(ModelSource(parameter, "Stencil.ExposeClass()"));
+
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE200"]);
+    }
+
+    [Fact]
+    public void Flags_roslyn_types_on_OneOf_models()
+    {
+        var diagnostics = RunAnalyzer(ModelSource(
+            "ISymbol Symbol", "Stencil.OneOf(Stencil.ExposeClass(), Stencil.ExposeStruct())"));
+
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE200"]);
+    }
+
+    [Fact]
+    public void Flags_roslyn_types_on_query_syntax_models()
+    {
+        const string source = @"
+using Scribe.Shapes;
+using Microsoft.CodeAnalysis;
+public record struct Bad(ISymbol Symbol);
+public class Use
+{
+    public object M() => from t in Stencil.ExposeClass() select new Bad(t.Symbol);
+}
+";
+        RunAnalyzer(source).Select(d => d.Id).ShouldBe(["SCRIBE200"]);
+    }
+
+    [Fact]
+    public void Accepts_containers_and_recursive_models_without_roslyn_types()
+    {
+        RunAnalyzer(ModelSource("EquatableArray<string> Names, Tree Root", "Stencil.ExposeClass()"))
+            .ShouldBeEmpty();
+    }
+
+    private static string ModelSource(string parameters, string shape) => $@"
+using System.Collections.Immutable;
+using Scribe.Cache;
+using Scribe.Shapes;
+using Microsoft.CodeAnalysis;
+public sealed record Inner(ISymbol Symbol);
+public sealed record Tree(string Name, Tree? Child);
+public record struct Model({parameters});
+public class Use
+{{
+    public void M()
+    {{
+        var _ = {shape}.Etch<Model>((in ShapeEtchContext ctx) => default);
+    }}
+}}
+";
+
     private static ImmutableArray<Diagnostic> RunAnalyzer(string source)
     {
         var parseOptions = new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(

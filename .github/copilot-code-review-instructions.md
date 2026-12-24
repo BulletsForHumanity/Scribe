@@ -12,7 +12,7 @@ Every change should be evaluated against these principles:
 
 - Scribe targets `netstandard2.0` — this is a hard Roslyn compiler host requirement.
 - No APIs or language features that require newer TFMs unless properly polyfilled.
-- Polyfill stubs in `Stubs.cs` must be guarded by `#if !NET5_0_OR_GREATER`.
+- Polyfill stubs in `Stubs.cs` must each be guarded by the framework version that added the real type, such as `#if !NET7_0_OR_GREATER`.
 
 ### API Consistency
 

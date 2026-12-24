@@ -37,7 +37,7 @@ public sealed partial class Quill
             .Append("/// <param name=\"")
             .Append(name)
             .Append("\">")
-            .Append(text)
+            .Append(XmlDocText.Escape(text))
             .Append("</param>").Append(NewLine);
         return this;
     }
@@ -52,7 +52,7 @@ public sealed partial class Quill
         if (cref is null)
             _body.Append("/// <inheritdoc />").Append(NewLine);
         else
-            _body.Append("/// <inheritdoc cref=\"").Append(cref).Append("\" />").Append(NewLine);
+            _body.Append("/// <inheritdoc cref=\"").Append(XmlDocText.Cref(cref)).Append("\" />").Append(NewLine);
         return this;
     }
 
@@ -66,7 +66,7 @@ public sealed partial class Quill
             .Append("/// <typeparam name=\"")
             .Append(name)
             .Append("\">")
-            .Append(description)
+            .Append(XmlDocText.Escape(description))
             .Append("</typeparam>").Append(NewLine);
         return this;
     }
@@ -79,7 +79,7 @@ public sealed partial class Quill
         _body
             .Append(' ', _indent * 4)
             .Append("/// <returns>")
-            .Append(description)
+            .Append(XmlDocText.Escape(description))
             .Append("</returns>").Append(NewLine);
         return this;
     }
@@ -101,9 +101,9 @@ public sealed partial class Quill
         _body
             .Append(' ', _indent * 4)
             .Append("/// <exception cref=\"")
-            .Append(cref)
+            .Append(XmlDocText.Cref(cref))
             .Append("\">")
-            .Append(description)
+            .Append(XmlDocText.Escape(description))
             .Append("</exception>").Append(NewLine);
         return this;
     }
@@ -116,7 +116,7 @@ public sealed partial class Quill
         _body
             .Append(' ', _indent * 4)
             .Append("/// <seealso cref=\"")
-            .Append(cref)
+            .Append(XmlDocText.Cref(cref))
             .Append("\" />").Append(NewLine);
         return this;
     }

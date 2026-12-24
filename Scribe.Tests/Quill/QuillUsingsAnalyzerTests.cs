@@ -65,6 +65,29 @@ public class Use
     }
 
     [Fact]
+    public void Parent_namespace_using_does_not_cover_child_namespace()
+    {
+        const string source = @"
+using Scribe;
+
+public class Use
+{
+    public string Render()
+    {
+        var q = new Quill();
+        q.Using(""System"");
+        q.Line(""var x = new global::System.Collections.Generic.List<int>();"");
+        q.Line(""var y = global::System.DateTime.Now;"");
+        return q.Inscribe();
+    }
+}
+";
+        var diagnostic = RunAnalyzer(source).ShouldHaveSingleItem();
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("q.Using(\"System.Collections.Generic\")");
+    }
+
+    [Fact]
     public void Helper_method_on_same_type_inherits_usings()
     {
         const string source = @"
@@ -135,30 +158,6 @@ internal sealed class Renderer
     }
 }
 ";
-        RunAnalyzer(source).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void Shorter_using_prefix_still_covers_longer_global()
-    {
-        const string source = @"
-using Scribe;
-
-internal sealed class Renderer
-{
-    public string Render()
-    {
-        var q = new Quill();
-        q.Using(""System"");
-        q.Line(""var sb = new global::System.Text.StringBuilder();"");
-        return q.Inscribe();
-    }
-}
-";
-        // Only ""System"" is registered, but global::System.Text.StringBuilder still gets
-        // partly shortened by Quill (to Text.StringBuilder). The analyzer reports covered
-        // because some registered prefix matches; suggesting a longer ""System.Text"" is a
-        // different style concern, not a correctness one.
         RunAnalyzer(source).ShouldBeEmpty();
     }
 

@@ -30,12 +30,12 @@ public class PrismIncrementalityTests
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             var commandShape = Stencil.ExposeClass()
-                .MustHaveAttribute("CommandAttribute")
+                .WithAttribute("CommandAttribute")
                 .Etch<Command>((in ShapeEtchContext ctx) =>
                     new Command(ctx.Fqn, ctx.Attribute.Ctor<string>(0) ?? string.Empty));
 
             var eventShape = Stencil.ExposeClass()
-                .MustHaveAttribute("EventAttribute")
+                .WithAttribute("EventAttribute")
                 .Etch<Event>((in ShapeEtchContext ctx) =>
                     new Event(ctx.Fqn, ctx.Fqn));
 

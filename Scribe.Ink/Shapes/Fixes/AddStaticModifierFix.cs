@@ -27,21 +27,7 @@ internal sealed class AddStaticModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var staticToken = SyntaxFactory.Token(SyntaxKind.StaticKeyword)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-
-        var modifiers = typeDecl.Modifiers;
-        var insertAt = modifiers.Count;
-        for (var i = 0; i < modifiers.Count; i++)
-        {
-            if (modifiers[i].IsKind(SyntaxKind.PartialKeyword))
-            {
-                insertAt = i;
-                break;
-            }
-        }
-
-        var newTypeDecl = typeDecl.WithModifiers(modifiers.Insert(insertAt, staticToken));
+        var newTypeDecl = typeDecl.AddModifier(SyntaxKind.StaticKeyword, SyntaxKind.PartialKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

@@ -159,7 +159,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     public void MustNotExtend_emits_SCRIBE010_and_encodes_baseClass_for_fix()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("MarkerAttribute")
+            .WithAttribute("MarkerAttribute")
             .MustNotExtend("MyBase")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 
@@ -181,7 +181,7 @@ public class MyBase { }
     public async Task MustNotExtend_fix_removes_base_class_from_base_list()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("MarkerAttribute")
+            .WithAttribute("MarkerAttribute")
             .MustNotExtend("MyBase")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 

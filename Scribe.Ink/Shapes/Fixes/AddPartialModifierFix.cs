@@ -27,9 +27,7 @@ internal sealed class AddPartialModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var partialToken = SyntaxFactory.Token(SyntaxKind.PartialKeyword)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-        var newTypeDecl = typeDecl.WithModifiers(typeDecl.Modifiers.Add(partialToken));
+        var newTypeDecl = typeDecl.AddModifier(SyntaxKind.PartialKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

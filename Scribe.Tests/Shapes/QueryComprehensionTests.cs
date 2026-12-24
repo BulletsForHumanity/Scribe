@@ -60,7 +60,7 @@ public class QueryComprehensionTests
 
         var failing = RunAnalyzer(shape, "public class Gadget { }");
         failing.Length.ShouldBe(1);
-        failing[0].Id.ShouldBe("SCRIBE200");
+        failing[0].Id.ShouldBe("SCRIBE035");
     }
 
     [Fact]

@@ -46,7 +46,7 @@ internal static class BuiltinLenses
             }
 
             var displayed = cls.ToDisplayString();
-            if (!MatchesAttributeFqn(displayed, attributeFqn))
+            if (!MetadataName.Matches(cls, attributeFqn))
             {
                 continue;
             }
@@ -58,29 +58,13 @@ internal static class BuiltinLenses
 
             yield return new AttributeFocus(
                 data: attribute,
-                attributeFqn: InternPool.Intern(displayed),
+                attributeFqn: displayed,
                 ownerFqn: ownerFqn,
                 index: index,
                 origin: origin);
 
             index++;
         }
-    }
-
-    private static bool MatchesAttributeFqn(string displayed, string fqn)
-    {
-        if (string.Equals(displayed, fqn, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        var bracket = displayed.IndexOf('<');
-        if (bracket <= 0)
-        {
-            return false;
-        }
-
-        return string.Equals(displayed.Substring(0, bracket), fqn, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -129,7 +113,7 @@ internal static class BuiltinLenses
 
             yield return new MemberFocus(
                 symbol: member,
-                memberFqn: InternPool.Intern(member.ToDisplayString()),
+                memberFqn: member.ToDisplayString(),
                 ownerFqn: ownerFqn,
                 kind: member.Kind,
                 origin: origin);
@@ -159,7 +143,7 @@ internal static class BuiltinLenses
             var origin = FirstDeclarationOrigin(current);
             yield return new BaseTypeChainFocus(
                 symbol: current,
-                typeFqn: InternPool.Intern(current.ToDisplayString()),
+                typeFqn: current.ToDisplayString(),
                 depth: depth,
                 rootOrigin: rootOrigin,
                 origin: origin);
@@ -220,7 +204,7 @@ internal static class BuiltinLenses
         var arg = args[index];
         yield return new TypeArgFocus(
             symbol: arg,
-            typeFqn: InternPool.Intern(arg.ToDisplayString()),
+            typeFqn: arg.ToDisplayString(),
             index: index,
             parentOrigin: parent.Origin,
             origin: parent.Origin);
@@ -258,7 +242,7 @@ internal static class BuiltinLenses
             yield break;
         }
 
-        var ownerBreadcrumb = InternPool.Intern(parent.AttributeFqn + ">" + parent.OwnerFqn);
+        var ownerBreadcrumb = parent.AttributeFqn + ">" + parent.OwnerFqn;
         yield return new ConstructorArgFocus<T>(
             typedConstant: tc,
             value: value,
@@ -299,7 +283,7 @@ internal static class BuiltinLenses
                 yield break;
             }
 
-            var ownerBreadcrumb = InternPool.Intern(parent.AttributeFqn + ">" + parent.OwnerFqn);
+            var ownerBreadcrumb = parent.AttributeFqn + ">" + parent.OwnerFqn;
             yield return new NamedArgFocus<T>(
                 typedConstant: kvp.Value,
                 value: value,
@@ -330,7 +314,7 @@ internal static class BuiltinLenses
 
         yield return new TypeFocus(
             symbol: named,
-            fqn: InternPool.Intern(named.ToDisplayString()),
+            fqn: named.ToDisplayString(),
             origin: FirstDeclarationOrigin(named) ?? parent.Origin);
     }
 

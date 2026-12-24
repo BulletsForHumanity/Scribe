@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -17,8 +16,7 @@ internal sealed class RemovePartialModifierFix : IShapeFix
         Diagnostic _,
         CancellationToken ct)
     {
-        var token = typeDecl.Modifiers.FirstOrDefault(m => m.IsKind(SyntaxKind.PartialKeyword));
-        if (token == default)
+        if (!typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
             return document.Project.Solution;
         }
@@ -29,7 +27,7 @@ internal sealed class RemovePartialModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var newTypeDecl = typeDecl.WithModifiers(typeDecl.Modifiers.Remove(token));
+        var newTypeDecl = typeDecl.RemoveModifier(SyntaxKind.PartialKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

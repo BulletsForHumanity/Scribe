@@ -32,14 +32,14 @@ public class PrismTests
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             var commandShape = Stencil.ExposeClass()
-                .MustHaveAttribute("CommandAttribute")
+                .WithAttribute("CommandAttribute")
                 .Etch<Command>((in ShapeEtchContext ctx) =>
                     new Command(
                         Fqn: ctx.Fqn,
                         RaisesEventName: ctx.Attribute.Ctor<string>(0) ?? string.Empty));
 
             var eventShape = Stencil.ExposeClass()
-                .MustHaveAttribute("EventAttribute")
+                .WithAttribute("EventAttribute")
                 .Etch<Event>((in ShapeEtchContext ctx) =>
                     new Event(Fqn: ctx.Fqn, Name: ctx.Fqn));
 
@@ -162,11 +162,11 @@ public sealed class EventAttribute : Attribute {}
         var silentGen = new InlineGen((context) =>
         {
             var left = Stencil.ExposeClass()
-                .MustHaveAttribute("CommandAttribute")
+                .WithAttribute("CommandAttribute")
                 .Etch<Command>((in ShapeEtchContext ctx) =>
                     new Command(ctx.Fqn, ctx.Attribute.Ctor<string>(0) ?? string.Empty));
             var right = Stencil.ExposeClass()
-                .MustHaveAttribute("EventAttribute")
+                .WithAttribute("EventAttribute")
                 .Etch<Event>((in ShapeEtchContext ctx) => new Event(ctx.Fqn, ctx.Fqn));
 
             var prism = Prism.By(left.ToProvider(context), right.ToProvider(context),

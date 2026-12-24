@@ -1,0 +1,49 @@
+<Project>
+  <!--
+      Scribe.Sdk — Phase: Host packages
+
+      Packages the compiler host already provides. Analyzer, Companion and Meta leave their DLLs
+      out when they collect the private dependencies to ship next to the analyzer. Everything
+      named Microsoft.CodeAnalysis* is left out as well, by prefix.
+
+      ScribeSdkHostPackage holds packages that reach a project only through Roslyn in practice.
+
+      _ScribeSdkHostPackageVersion holds the general-purpose ones, such as System.Memory, with
+      the exact versions Roslyn 5 ships. Those are left out only at that version. When something
+      raises one above it, the compiler in Visual Studio can't provide it, so it's bundled.
+
+      A package the project references directly is bundled. The exceptions are
+      System.Collections.Immutable and System.Reflection.Metadata: they are part of
+      Roslyn's own API, so they must always come from the host.
+
+      Add to the list in a project with:
+        <ScribeSdkHostPackage Include="Some.Package" />
+  -->
+  <ItemGroup>
+    <ScribeSdkHostPackage Include="Humanizer.Core" />
+    <ScribeSdkHostPackage Include="System.Composition" />
+    <ScribeSdkHostPackage Include="System.Composition.AttributedModel" />
+    <ScribeSdkHostPackage Include="System.Composition.Convention" />
+    <ScribeSdkHostPackage Include="System.Composition.Hosting" />
+    <ScribeSdkHostPackage Include="System.Composition.Runtime" />
+    <ScribeSdkHostPackage Include="System.Composition.TypedParts" />
+    <ScribeSdkHostPackage Include="System.Text.Encoding.CodePages" />
+    <ScribeSdkHostPackage Include="System.Threading.Channels" />
+    <ScribeSdkHostPackage Remove="@(PackageReference)" />
+
+    <ScribeSdkHostPackage Include="System.Collections.Immutable" />
+    <ScribeSdkHostPackage Include="System.Reflection.Metadata" />
+
+    <!-- The metadata the collecting targets match on. -->
+    <_ScribeSdkHostPackage Include="@(ScribeSdkHostPackage)" NuGetPackageId="%(Identity)" />
+
+    <_ScribeSdkHostPackageVersion Include="Microsoft.Bcl.AsyncInterfaces" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Buffers" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.IO.Pipelines" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Memory" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Numerics.Vectors" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Runtime.CompilerServices.Unsafe" NuGetPackageVersion="6.1.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Threading.Tasks.Extensions" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Update="@(_ScribeSdkHostPackageVersion)" NuGetPackageId="%(Identity)" />
+  </ItemGroup>
+</Project>

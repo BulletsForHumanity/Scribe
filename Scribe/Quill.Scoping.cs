@@ -203,7 +203,7 @@ public sealed partial class Quill
         public BlockScope Param(string name, string description)
         {
             var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(prefix + "<param name=\"" + name + "\">" + description + "</param>" + NewLine);
+            InsertDoc(prefix + "<param name=\"" + name + "\">" + XmlDocText.Escape(description) + "</param>" + NewLine);
             return this;
         }
 
@@ -212,7 +212,7 @@ public sealed partial class Quill
         {
             var prefix = new string(' ', _headerIndent * 4) + "/// ";
             InsertDoc(
-                prefix + "<typeparam name=\"" + name + "\">" + description + "</typeparam>" + NewLine
+                prefix + "<typeparam name=\"" + name + "\">" + XmlDocText.Escape(description) + "</typeparam>" + NewLine
             );
             return this;
         }
@@ -221,7 +221,7 @@ public sealed partial class Quill
         public BlockScope Returns(string description)
         {
             var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(prefix + "<returns>" + description + "</returns>" + NewLine);
+            InsertDoc(prefix + "<returns>" + XmlDocText.Escape(description) + "</returns>" + NewLine);
             return this;
         }
 
@@ -232,7 +232,7 @@ public sealed partial class Quill
             if (cref is null)
                 InsertDoc(prefix + "<inheritdoc />" + NewLine);
             else
-                InsertDoc(prefix + "<inheritdoc cref=\"" + cref + "\" />" + NewLine);
+                InsertDoc(prefix + "<inheritdoc cref=\"" + XmlDocText.Cref(cref) + "\" />" + NewLine);
             return this;
         }
 
@@ -248,7 +248,7 @@ public sealed partial class Quill
         {
             var prefix = new string(' ', _headerIndent * 4) + "/// ";
             InsertDoc(
-                prefix + "<exception cref=\"" + cref + "\">" + description + "</exception>" + NewLine
+                prefix + "<exception cref=\"" + XmlDocText.Cref(cref) + "\">" + XmlDocText.Escape(description) + "</exception>" + NewLine
             );
             return this;
         }
@@ -257,7 +257,7 @@ public sealed partial class Quill
         public BlockScope SeeAlso(string cref)
         {
             var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(prefix + "<seealso cref=\"" + cref + "\" />" + NewLine);
+            InsertDoc(prefix + "<seealso cref=\"" + XmlDocText.Cref(cref) + "\" />" + NewLine);
             return this;
         }
 

@@ -1,14 +1,14 @@
 # Scribe
 
 [![NuGet](https://img.shields.io/nuget/v/BulletsForHumanity.Scribe)](https://www.nuget.org/packages/BulletsForHumanity.Scribe)
-[![Build & Test](https://github.com/BulletsForHumanity/Scribe/actions/workflows/build-test.yml/badge.svg)](https://github.com/BulletsForHumanity/Scribe/actions/workflows/build-test.yml)
+[![Build & Test](https://github.com/BulletsForHumanity/Scribe/actions/workflows/build-test-core.yml/badge.svg)](https://github.com/BulletsForHumanity/Scribe/actions/workflows/build-test-core.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A mini DSL and toolkit for building Roslyn incremental source generators, code fix providers, and analyzers — resolving many common pain points around both.
 
 > **Early development.** Scribe is under active development and not yet at 1.0. APIs may change or break between releases. Until 1.0, breaking changes bump the **minor** version and non-breaking changes bump the **patch** version.
 
-Scribe provides **Quill**, a fluent source builder that eliminates raw `StringBuilder` boilerplate, plus a set of utilities for naming, XML doc extraction, syntax predicates, namespace walking, and well-known type constants. It also ships build infrastructure for local multi-repo development workflows.
+Scribe has two main parts. **Quill** is a fluent source builder that replaces raw `StringBuilder` code. **Shapes** describe what a type must look like, and one Shape can drive an analyzer, a generator and code fixes. Around them is a set of utilities for naming, XML doc extraction, syntax predicates, namespace walking, and well-known type constants. It also ships build infrastructure for local multi-repo development workflows.
 
 ## Getting Started
 
@@ -19,7 +19,7 @@ Scribe provides **Quill**, a fluent source builder that eliminates raw `StringBu
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.3.0"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
   }
 }
 ```
@@ -28,6 +28,9 @@ Scribe provides **Quill**, a fluent source builder that eliminates raw `StringBu
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
+  <PropertyGroup>
+    <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
@@ -139,6 +142,27 @@ public partial record struct Amount : IParsable<Amount>
 
 Because `q.Using("System")` was registered, `Inscribe()` shortens `global::System.IParsable` and `global::System.ArgumentException` to their simple names. Quill only shortens references whose namespace was explicitly registered — the [`SCRIBE300`](docs/quill-reference.md#tooling--scribe300) analyzer catches forgotten registrations.
 
+### Shapes
+
+A Shape says which types you care about, what must be true of them, and what to read from them:
+
+```csharp
+public sealed record ThingModel(string Fqn);
+
+public static readonly Shape<ThingModel> ThingShape =
+    Stencil.ExposeAnyType()
+        .Implementing("MyApp.IThing")
+        .MustBePartial()
+        .MustBeSealed()
+        .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Fqn));
+```
+
+- `ThingShape.ToAnalyzer()` reports each type that breaks a rule.
+- `ThingShape.ToProvider(context)` feeds the matching types to a generator.
+- `ThingShape.ToInk()` offers code fixes, such as adding `partial`. It lives in Scribe.Ink.
+
+See [The Shape DSL](docs/dsl.md) for the full language and a complete example.
+
 ### ScribeHeader
 
 Annotate your generator assembly to brand all generated files with a decorative page header:
@@ -177,7 +201,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | Component | Purpose |
 | ----------- | --------- |
 | [**Scribe SDK**](docs/project-setup.md#scribe-sdk-recommended) | MSBuild SDK — zero-config project setup for analyzer/generator projects |
-| [**Solution-Local Analyzers**](docs/solution-local-analyzers.md) | Auto-pack intra-solution analyzers — no NuGet publishing needed |
+| [**Shapes**](docs/dsl.md) | Declarative type rules that drive analyzers, generators and code fixes |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` marker substitution for structural shells |
@@ -195,7 +219,8 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | ------- | --------------- |
 | [Writing Generators with Quill](docs/writing-generators.md) | How to structure a generator using the Transform → Register → Render pattern |
 | [Project Setup & Infrastructure](docs/project-setup.md) | .csproj configuration, packaging, LocalDev multi-repo workflow |
-| [Solution-Local Analyzers](docs/solution-local-analyzers.md) | Setup guide for intra-solution analyzers and generators |
+| [The Shape DSL](docs/dsl.md) | How to describe types once and use that in analyzers, generators and code fixes |
+| [Glossary](docs/glossary.md) | Definitions of the Shape and Quill terms |
 | [Quill Feature Reference](docs/quill-reference.md) | Complete API reference for every Quill method and scope type |
 | [How Quill Works](docs/architecture-quill.md) | Internal architecture — type resolution, indentation, XML doc insertion |
 | [How the Infrastructure Works](docs/architecture-infrastructure.md) | Build system internals — LocalDev props/targets, override file generation |

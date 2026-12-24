@@ -65,7 +65,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | **SyntaxPredicates** | Roslyn syntax node predicate helpers for incremental generators. |
 | **NamespaceWalker** | Utility for walking and resolving namespace hierarchies in syntax trees. |
 | **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. |
-| **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations) guarded by `#if !NET5_0_OR_GREATER`. |
+| **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations), each guarded by the framework version that added the real type. |
 | **LocalDev** | Build infrastructure (MSBuild props/targets) for multi-repo local NuGet package development. Auto-packs, generates version overrides, registers local package sources. |
 | **QuillUsingsAnalyzer** | `Scribe.Ink` analyzer (`SCRIBE300`, `Info`) that flags `global::Ns.Type` references emitted into a Quill when no `Using(Ns)` registration on the same containing type covers them. Includes a code fix that inserts a sibling `q.Using("...")` statement. See `docs/design-quill-using-analyzer.md`. |
 
@@ -84,7 +84,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 ### Scribe (Core Library)
 
 - The project targets `netstandard2.0` — this is a hard requirement from the Roslyn compiler host.
-- Code must compile on `netstandard2.0`. Polyfill stubs in `Stubs.cs` are guarded by `#if !NET5_0_OR_GREATER`.
+- Code must compile on `netstandard2.0`. Polyfill stubs in `Stubs.cs` are each guarded by the framework version that added the real type, such as `#if !NET7_0_OR_GREATER`.
 - `EnforceExtendedAnalyzerRules` is enabled — follow all analyzer/generator authoring rules.
 - `IncludeBuildOutput=false` — the DLL is bundled into consuming analyzer packages, not shipped standalone.
 - All public types should have XML doc comments.
@@ -95,6 +95,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 - xUnit v3, Shouldly for assertions, Bogus for data generation.
 - Test projects follow the pattern `Scribe.Tests`.
+- `Scribe.Sdk.Tests` packs the SDK and builds small projects with it. Change an SDK or LocalDev build file, add a test there.
 
 ---
 

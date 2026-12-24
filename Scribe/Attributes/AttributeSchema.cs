@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Scribe.Cache;
+using Scribe.Shapes;
 
 namespace Scribe.Attributes;
 
@@ -100,13 +101,16 @@ public static class AttributeSchema
                 continue;
             }
 
+            if (MetadataName.Matches(attribute.AttributeClass!, attributeFqn))
+            {
+                return attribute;
+            }
+
             // Generic attributes like [Foo<int>] produce a display string with type args;
             // strip them for the match so callers can pass the bare name.
             var fqnBase = StripTypeArgs(fqn);
 
-            if (string.Equals(fqn, attributeFqn, StringComparison.Ordinal)
-                || string.Equals(fqnBase, attributeFqn, StringComparison.Ordinal)
-                || string.Equals(Normalize(fqn), normalized, StringComparison.Ordinal)
+            if (string.Equals(Normalize(fqn), normalized, StringComparison.Ordinal)
                 || string.Equals(Normalize(fqnBase), normalized, StringComparison.Ordinal))
             {
                 return attribute;

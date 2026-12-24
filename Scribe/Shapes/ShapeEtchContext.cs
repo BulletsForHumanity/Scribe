@@ -7,7 +7,7 @@ namespace Scribe.Shapes;
 /// <summary>
 ///     Stack-only context passed to the user etch callback of
 ///     <see cref="TypeShape.Etch{TModel}"/>. Exposes the matched symbol and the
-///     attribute reader (if <see cref="TypeShape.MustHaveAttribute{T}"/> declared
+///     attribute reader (if <see cref="TypeShape.WithAttribute{T}"/> declared
 ///     the driving attribute).
 /// </summary>
 /// <remarks>
@@ -40,7 +40,7 @@ public readonly ref struct ShapeEtchContext
     /// <summary>The matched type symbol.</summary>
     public INamedTypeSymbol Symbol => _symbol;
 
-    /// <summary>Reader over the driving attribute, if <see cref="TypeShape.MustHaveAttribute{T}"/> was declared.</summary>
+    /// <summary>Reader over the driving attribute, if <see cref="TypeShape.WithAttribute{T}"/> was declared.</summary>
     public AttributeReader Attribute => _attribute;
 
     /// <summary>Semantic model of the declaration's syntax tree.</summary>

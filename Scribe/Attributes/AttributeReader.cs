@@ -114,8 +114,9 @@ public ref struct AttributeReader
                 continue;
             }
 
-            var coerced = Coerce<T>(pair.Value, name);
-            return coerced is null ? fallback : coerced;
+            return TryCoerce<T>(pair.Value, name, out var coerced) && coerced is not null
+                ? coerced
+                : fallback;
         }
 
         return fallback;
@@ -162,11 +163,16 @@ public ref struct AttributeReader
         return array;
     }
 
-    private T? Coerce<T>(TypedConstant value, string slotDescription)
+    private T? Coerce<T>(TypedConstant value, string slotDescription) =>
+        TryCoerce<T>(value, slotDescription, out var result) ? result : default;
+
+    /// <summary>Returns <see langword="false"/>, and records an error, when the value isn't a <typeparamref name="T"/>.</summary>
+    private bool TryCoerce<T>(TypedConstant value, string slotDescription, out T? result)
     {
+        result = default;
         if (value.IsNull)
         {
-            return default;
+            return true;
         }
 
         // Array values: project each element.
@@ -186,7 +192,8 @@ public ref struct AttributeReader
                     }
                 }
 
-                return (T)(object)array;
+                result = (T)(object)array;
+                return true;
             }
         }
 
@@ -195,13 +202,15 @@ public ref struct AttributeReader
         {
             if (value.Value is T typed)
             {
-                return typed;
+                result = typed;
+                return true;
             }
         }
 
         if (value.Value is T direct)
         {
-            return direct;
+            result = direct;
+            return true;
         }
 
         // Enums are boxed as their underlying integral value.
@@ -209,7 +218,8 @@ public ref struct AttributeReader
         {
             try
             {
-                return (T)value.Value;
+                result = (T)value.Value;
+                return true;
             }
             catch (InvalidCastException)
             {
@@ -221,7 +231,7 @@ public ref struct AttributeReader
             DiagnosticIds.AttributeValueMismatch,
             DiagnosticSeverity.Warning,
             EquatableArray.Create(slotDescription, typeof(T).Name));
-        return default;
+        return false;
     }
 
     private void PushError(string id, DiagnosticSeverity severity, EquatableArray<string> args)
@@ -254,11 +264,11 @@ public ref struct AttributeReader
 public static class DiagnosticIds
 {
     /// <summary>Constructor argument index out of range.</summary>
-    public const string AttributeCtorMissing = "SCRIBE100";
+    public const string AttributeCtorMissing = "SCRIBE040";
 
     /// <summary>Constructor / named argument value did not match the requested type.</summary>
-    public const string AttributeValueMismatch = "SCRIBE101";
+    public const string AttributeValueMismatch = "SCRIBE041";
 
     /// <summary>Generic type-argument index out of range on the attribute class.</summary>
-    public const string AttributeTypeArgMissing = "SCRIBE102";
+    public const string AttributeTypeArgMissing = "SCRIBE042";
 }

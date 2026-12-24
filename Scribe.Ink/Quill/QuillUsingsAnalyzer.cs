@@ -13,8 +13,8 @@ namespace Scribe.Ink;
 ///     SCRIBE300 — flags <c>global::Ns.Type</c> references emitted into a Quill
 ///     builder when no <c>Using(...)</c> registration on the same containing type
 ///     covers <c>Ns</c>. Quill's <c>ResolveGlobalReferences</c> only shortens
-///     prefixes that match a registered namespace; unmatched references survive
-///     verbatim into the generated output. This analyzer catches the oversight
+///     prefixes that match a registered namespace, and a namespace does not cover
+///     its child namespaces; unmatched references survive verbatim into the generated output. This analyzer catches the oversight
 ///     at edit time.
 ///     <para>
 ///         Scope is per containing <c>INamedTypeSymbol</c>: registered usings and
@@ -324,7 +324,7 @@ public sealed class QuillUsingsAnalyzer : DiagnosticAnalyzer
 
             foreach (var (path, location) in EmittedGlobals)
             {
-                if (IsCovered(path, sorted))
+                if (IsCovered(path, sorted, context.Compilation))
                 {
                     continue;
                 }
@@ -335,20 +335,44 @@ public sealed class QuillUsingsAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private static bool IsCovered(string path, List<string> sortedUsings)
+        private static bool IsCovered(string path, List<string> sortedUsings, Compilation compilation)
         {
             foreach (var reg in sortedUsings)
             {
-                // Quill matches "global::<reg>." against the body — i.e. <reg> must be a
-                // strict namespace prefix of the captured path with a trailing dot. This
-                // mirrors the Replace("global::" + ns + ".", "") at Quill.Usings.cs:139.
-                if (path.StartsWith(reg + ".", StringComparison.Ordinal))
+                // <reg> must be a strict namespace prefix of the captured path. As in Quill, a
+                // using does not cover child namespaces: 'System' covers 'System.Guid.Empty'
+                // but not 'System.Text.StringBuilder'.
+                if (!path.StartsWith(reg + ".", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var segmentEnd = path.IndexOf('.', reg.Length + 1);
+                if (segmentEnd < 0 || !IsNamespace(path.Substring(0, segmentEnd), compilation))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static bool IsNamespace(string name, Compilation compilation)
+        {
+            var current = compilation.GlobalNamespace;
+            foreach (var segment in name.Split('.'))
+            {
+                var child = current.GetNamespaceMembers()
+                    .FirstOrDefault(n => string.Equals(n.Name, segment, StringComparison.Ordinal));
+                if (child is null)
+                {
+                    return false;
+                }
+
+                current = child;
+            }
+
+            return true;
         }
 
         private static int CountDots(string s)

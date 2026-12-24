@@ -27,23 +27,8 @@ internal sealed class AddSealedModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var sealedToken = SyntaxFactory.Token(SyntaxKind.SealedKeyword)
-            .WithTrailingTrivia(SyntaxFactory.Space);
-
         // Insert 'sealed' before 'partial' / 'abstract' / type keyword for idiomatic ordering.
-        var modifiers = typeDecl.Modifiers;
-        var insertAt = modifiers.Count;
-        for (var i = 0; i < modifiers.Count; i++)
-        {
-            if (modifiers[i].IsKind(SyntaxKind.PartialKeyword)
-                || modifiers[i].IsKind(SyntaxKind.AbstractKeyword))
-            {
-                insertAt = i;
-                break;
-            }
-        }
-
-        var newTypeDecl = typeDecl.WithModifiers(modifiers.Insert(insertAt, sealedToken));
+        var newTypeDecl = typeDecl.AddModifier(SyntaxKind.SealedKeyword, SyntaxKind.PartialKeyword, SyntaxKind.AbstractKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

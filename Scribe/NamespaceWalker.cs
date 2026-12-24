@@ -11,7 +11,7 @@ public static class NamespaceWalker
 {
     /// <summary>
     ///     Visitor callback. Invoked for every <see cref="INamedTypeSymbol"/> in the namespace tree,
-    ///     including nested types.
+    ///     including types nested at any depth.
     /// </summary>
     public delegate void TypeVisitor(INamedTypeSymbol type);
 
@@ -28,14 +28,19 @@ public static class NamespaceWalker
                     Walk(child, visitor, ct);
                     break;
                 case INamedTypeSymbol type:
-                    visitor(type);
-                    foreach (var nested in type.GetTypeMembers())
-                    {
-                        visitor(nested);
-                    }
-
+                    VisitType(type, visitor, ct);
                     break;
             }
+        }
+    }
+
+    private static void VisitType(INamedTypeSymbol type, TypeVisitor visitor, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        visitor(type);
+        foreach (var nested in type.GetTypeMembers())
+        {
+            VisitType(nested, visitor, ct);
         }
     }
 

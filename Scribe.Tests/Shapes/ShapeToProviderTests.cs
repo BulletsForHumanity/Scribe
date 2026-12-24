@@ -25,7 +25,7 @@ public class ShapeToProviderTests
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             var shape = Stencil.ExposeClass()
-                .MustHaveAttribute("ThingAttribute")
+                .WithAttribute("ThingAttribute")
                 .MustBePartial()
                 .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(
                     Fqn: ctx.Fqn,
@@ -147,7 +147,7 @@ public class ShapeToProviderTests
         var generator = new InlineGenerator(ctx =>
         {
             var shape = Stencil.ExposeClass()
-                .MustHaveAttribute("FooAttribute")
+                .WithAttribute("FooAttribute")
                 .Etch<ValueModel>((in ShapeEtchContext pc) => new ValueModel(
                     pc.Fqn,
                     pc.Attribute.Ctor<string>(0) ?? "<none>"));
@@ -177,5 +177,88 @@ public class ShapeToProviderTests
         private readonly Action<IncrementalGeneratorInitializationContext> _init;
         public InlineGenerator(Action<IncrementalGeneratorInitializationContext> init) => _init = init;
         public void Initialize(IncrementalGeneratorInitializationContext context) => _init(context);
+    }
+
+    private sealed class PerTypeGenerator(Shape<CollectedModel> shape) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context) =>
+            context.RegisterSourceOutput(
+                shape.ToProvider(context),
+                static (spc, value) => spc.AddSource(value.Fqn + ".g.cs", "// " + value.Fqn));
+    }
+
+    private static GeneratorRunResult RunPerType(GeneratorDriver driver, Compilation compilation, out GeneratorDriver next)
+    {
+        next = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        return next.GetRunResult().Results.Single();
+    }
+
+    private static SyntaxTree Tree(string path, string source) =>
+        CSharpSyntaxTree.ParseText(source, path: path, cancellationToken: TestContext.Current.CancellationToken);
+
+    [Fact]
+    public void ToProvider_TypeSplitAcrossPartialDeclarations_YieldsOneRow()
+    {
+        var shape = Stencil.ExposeClass()
+            .MustBePartial()
+            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PerTypeGenerator(shape));
+
+        var first = Tree("a.cs", "public partial class Alpha {}");
+        var second = Tree("b.cs", "public partial class Alpha {} public partial class Alpha {}");
+        var compilation = MakeCompilation("").AddSyntaxTrees(second, first);
+
+        var split = RunPerType(driver, compilation, out driver);
+        split.Exception.ShouldBeNull();
+        split.GeneratedSources.Select(s => s.HintName).ShouldBe(["Alpha.g.cs"]);
+
+        // The row must survive when the part that produced it goes away.
+        var remaining = RunPerType(driver, compilation.RemoveSyntaxTrees(first), out _);
+        remaining.Exception.ShouldBeNull();
+        remaining.GeneratedSources.Select(s => s.HintName).ShouldBe(["Alpha.g.cs"]);
+    }
+
+    [Theory]
+    [InlineData("[Thing] public partial class Alpha {}", "public partial class Alpha {}")]
+    [InlineData("public partial class Alpha {}", "[Thing] public partial class Alpha {}")]
+    [InlineData("[Thing] public partial class Alpha {}", "[Thing] public partial class Alpha {}")]
+    public void ToProvider_AttributeDrivenSplitType_YieldsOneRow(string partA, string partB)
+    {
+        var shape = Stencil.ExposeClass()
+            .WithAttribute("ThingAttribute")
+            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+
+        var compilation = MakeCompilation("""
+            [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
+            public sealed class ThingAttribute : System.Attribute {}
+            """).AddSyntaxTrees(Tree("a.cs", partA), Tree("b.cs", partB));
+
+        var result = RunPerType(CSharpGeneratorDriver.Create(new PerTypeGenerator(shape)), compilation, out _);
+        result.Exception.ShouldBeNull();
+        result.GeneratedSources.Select(s => s.HintName).ShouldBe(["Alpha.g.cs"]);
+    }
+
+    [Fact]
+    public void ToModelProvider_TypeMovesWithinFile_KeepsOutputCached()
+    {
+        var shape = Stencil.ExposeClass()
+            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+
+        static int Runs(Func<IncrementalGeneratorInitializationContext, Action<Action>> register)
+        {
+            var runs = 0;
+            var generator = new InlineGenerator(ctx => register(ctx)(() => runs++));
+            var tree = Tree("a.cs", "public class Alpha {}");
+            var compilation = MakeCompilation("").AddSyntaxTrees(tree);
+            var driver = CSharpGeneratorDriver.Create(generator)
+                .RunGenerators(compilation, TestContext.Current.CancellationToken);
+            driver.RunGenerators(
+                compilation.ReplaceSyntaxTree(tree, Tree("a.cs", "// moved down\npublic class Alpha {}")),
+                TestContext.Current.CancellationToken);
+            return runs;
+        }
+
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToModelProvider(ctx), (_, _) => ran())).ShouldBe(1);
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToProvider(ctx), (_, _) => ran())).ShouldBe(2);
     }
 }

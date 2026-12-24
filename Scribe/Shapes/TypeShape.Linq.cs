@@ -48,7 +48,7 @@ public sealed partial class TypeShape
         {
             var focus = new TypeFocus(
                 symbol: ctx.Symbol,
-                fqn: InternPool.Intern(ctx.Fqn),
+                fqn: ctx.Fqn,
                 origin: LocationInfo.From(FirstLocation(ctx.Symbol)));
             return selector(focus);
         });
@@ -57,14 +57,14 @@ public sealed partial class TypeShape
     /// <summary>
     ///     LINQ alias for a focus-shaped <see cref="Check"/>. Registers a positive
     ///     predicate — <see langword="true"/> means the Shape is satisfied — and
-    ///     reports <c>SCRIBE200</c> when it fails. This single-argument form is what
+    ///     reports <c>SCRIBE035</c> when it fails. This single-argument form is what
     ///     the query-comprehension <c>where</c> clause desugars to; use the
     ///     <see cref="Where(Func{TypeFocus, bool}, DiagnosticSpec)"/> overload when
     ///     you want a stable custom diagnostic id or message.
     /// </summary>
     /// <param name="predicate">Positive predicate evaluated against the matched type's focus.</param>
     public TypeShape Where(Func<TypeFocus, bool> predicate) =>
-        Where(predicate, new DiagnosticSpec(Id: "SCRIBE200"));
+        Where(predicate, new DiagnosticSpec(Id: "SCRIBE035"));
 
     /// <summary>
     ///     Explicit-spec form of <see cref="Where(Func{TypeFocus, bool})"/>. Use this
@@ -96,7 +96,7 @@ public sealed partial class TypeShape
             {
                 var focus = new TypeFocus(
                     symbol: symbol,
-                    fqn: InternPool.Intern(symbol.ToDisplayString()),
+                    fqn: symbol.ToDisplayString(),
                     origin: LocationInfo.From(FirstLocation(symbol)));
                 return predicate(focus);
             },

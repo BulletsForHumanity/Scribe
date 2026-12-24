@@ -25,9 +25,11 @@ namespace Scribe.Ink.Shapes;
 /// </summary>
 internal sealed class ShapeFixAllProvider : FixAllProvider
 {
-    public static readonly ShapeFixAllProvider Instance = new();
+    private readonly Func<string, object?> _customFixLookup;
 
-    private ShapeFixAllProvider() { }
+    /// <param name="customFixLookup">Finds the handler registered for a custom fix tag.</param>
+    public ShapeFixAllProvider(Func<string, object?> customFixLookup) =>
+        _customFixLookup = customFixLookup;
 
     public override IEnumerable<FixAllScope> GetSupportedFixAllScopes()
         => new[] { FixAllScope.Document, FixAllScope.Project, FixAllScope.Solution };
@@ -48,7 +50,7 @@ internal sealed class ShapeFixAllProvider : FixAllProvider
             equivalenceKey: "Shape.FixAll." + context.Scope));
     }
 
-    private static async Task<Solution> FixAllAsync(FixAllContext context, CancellationToken ct)
+    private async Task<Solution> FixAllAsync(FixAllContext context, CancellationToken ct)
     {
         var solution = context.Solution;
 
@@ -100,7 +102,7 @@ internal sealed class ShapeFixAllProvider : FixAllProvider
         }
     }
 
-    private static async Task<Solution> FixDocumentAsync(
+    private async Task<Solution> FixDocumentAsync(
         Solution solution,
         DocumentId documentId,
         ImmutableArray<Diagnostic> diagnostics,
@@ -118,105 +120,95 @@ internal sealed class ShapeFixAllProvider : FixAllProvider
             return solution;
         }
 
-        // Group diagnostics by the type declaration they target, then annotate
-        // each type so we can re-locate it after every edit.
-        var perType = new Dictionary<TypeDeclarationSyntax, List<Diagnostic>>();
+        // Mark the node each fix targets, so it can be found again after earlier edits.
+        // Built-in fixes edit the type declaration, custom ones the reported node.
+        var targets = new Dictionary<SyntaxNode, SyntaxAnnotation>();
+        var fixes = new List<(Diagnostic Diagnostic, SyntaxAnnotation Target)>();
         foreach (var diagnostic in diagnostics)
         {
             ct.ThrowIfCancellationRequested();
-            var node = root.FindNode(diagnostic.Location.SourceSpan);
-            var typeDecl = node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
-            if (typeDecl is null)
+
+            if (!TryGetFixKind(diagnostic, out var kind))
             {
                 continue;
             }
 
-            if (!perType.TryGetValue(typeDecl, out var list))
+            var node = root.FindNode(diagnostic.Location.SourceSpan);
+            var target = kind == FixKind.Custom
+                ? node
+                : node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+            if (target is null)
             {
-                list = new List<Diagnostic>();
-                perType[typeDecl] = list;
+                continue;
             }
-            list.Add(diagnostic);
+
+            if (!targets.TryGetValue(target, out var annotation))
+            {
+                annotation = new SyntaxAnnotation("Scribe.Shape.FixAll", Guid.NewGuid().ToString("N"));
+                targets[target] = annotation;
+            }
+
+            fixes.Add((diagnostic, annotation));
         }
 
-        if (perType.Count == 0)
+        if (fixes.Count == 0)
         {
             return solution;
         }
 
-        var annotations = new Dictionary<SyntaxAnnotation, List<Diagnostic>>();
-        var perTypeAnnotations = new Dictionary<TypeDeclarationSyntax, SyntaxAnnotation>();
-        foreach (var entry in perType)
-        {
-            var annotation = new SyntaxAnnotation("Scribe.Shape.FixAll", Guid.NewGuid().ToString("N"));
-            annotations[annotation] = entry.Value;
-            perTypeAnnotations[entry.Key] = annotation;
-        }
-
+        // The second argument carries annotations already added to nested nodes.
         var annotated = root.ReplaceNodes(
-            perType.Keys,
-            (original, _) => original.WithAdditionalAnnotations(perTypeAnnotations[original]));
-
+            targets.Keys,
+            (original, rewritten) => rewritten.WithAdditionalAnnotations(targets[original]));
         solution = solution.WithDocumentSyntaxRoot(documentId, annotated);
 
-        foreach (var pair in annotations)
+        foreach (var (diagnostic, target) in fixes)
         {
-            var annotation = pair.Key;
-            foreach (var diagnostic in pair.Value)
+            ct.ThrowIfCancellationRequested();
+
+            var workingDoc = solution.GetDocument(documentId);
+            var currentRoot = workingDoc is null
+                ? null
+                : await workingDoc.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+            var node = currentRoot?.GetAnnotatedNodes(target).FirstOrDefault();
+            if (workingDoc is null || node is null)
             {
-                ct.ThrowIfCancellationRequested();
-
-                if (!TryResolveFix(diagnostic, out var fix))
-                {
-                    continue;
-                }
-
-                var workingDoc = solution.GetDocument(documentId);
-                if (workingDoc is null)
-                {
-                    continue;
-                }
-
-                var currentRoot = await workingDoc.GetSyntaxRootAsync(ct).ConfigureAwait(false);
-                if (currentRoot is null)
-                {
-                    continue;
-                }
-
-                var typeDecl = currentRoot
-                    .GetAnnotatedNodes(annotation)
-                    .OfType<TypeDeclarationSyntax>()
-                    .FirstOrDefault();
-                if (typeDecl is null)
-                {
-                    continue;
-                }
-
-                solution = await fix.FixAsync(workingDoc, typeDecl, diagnostic, ct).ConfigureAwait(false);
+                continue;
             }
+
+            solution = await ApplyFixAsync(solution, workingDoc, node, diagnostic, ct).ConfigureAwait(false);
         }
 
         return solution;
     }
 
-    private static bool TryResolveFix(Diagnostic diagnostic, out IShapeFix fix)
+    private Task<Solution> ApplyFixAsync(
+        Solution solution, Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken ct)
     {
-        fix = null!;
-        if (!diagnostic.Properties.TryGetValue("fixKind", out var fixKindStr)
-            || string.IsNullOrEmpty(fixKindStr)
-            || !Enum.TryParse<FixKind>(fixKindStr, out var fixKind)
-            || fixKind == FixKind.None)
+        if (!TryGetFixKind(diagnostic, out var kind))
         {
-            return false;
+            return Task.FromResult(solution);
         }
 
-        var resolved = FixResolver.Resolve(fixKind);
-        if (resolved is null)
+        if (kind == FixKind.Custom)
         {
-            return false;
+            return diagnostic.Properties.TryGetValue("customFixTag", out var tag)
+                && !string.IsNullOrEmpty(tag)
+                && _customFixLookup(tag!) is IShapeCustomFix customFix
+                    ? customFix.FixAsync(document, node, diagnostic, ct)
+                    : Task.FromResult(solution);
         }
 
-        fix = resolved;
-        return true;
+        return FixResolver.Resolve(kind) is { } fix && node is TypeDeclarationSyntax typeDecl
+            ? fix.FixAsync(document, typeDecl, diagnostic, ct)
+            : Task.FromResult(solution);
+    }
+
+    private static bool TryGetFixKind(Diagnostic diagnostic, out FixKind kind)
+    {
+        kind = FixKind.None;
+        return diagnostic.Properties.TryGetValue("fixKind", out var value)
+            && Enum.TryParse(value, out kind)
+            && kind != FixKind.None;
     }
 }

@@ -40,9 +40,6 @@
 
   <!-- ── Meta defaults (all types) ───────────────────────────────────────── -->
   <PropertyGroup>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <PackageType>Analyzer</PackageType>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
 
     <!-- Meta always packs by default. Consumers (including in-solution siblings)
@@ -103,12 +100,14 @@
 
   <Target Name="_ScribeSdkMetaAddAnalyzerDependencies"
           BeforeTargets="_GetPackageFiles"
-          DependsOnTargets="ResolvePackageAssets">
+          DependsOnTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <_ScribeSdkMetaDep Include="@(ReferenceCopyLocalPaths)"
                          Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''
-                                    and '$([System.String]::Copy(&quot;%(ReferenceCopyLocalPaths.NuGetPackageId)&quot;).StartsWith(&quot;Microsoft.CodeAnalysis&quot;))' != 'True'
+                                    and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))
                                     and '%(Extension)' == '.dll'" />
+      <_ScribeSdkMetaDep Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkMetaDep Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
       <None Include="@(_ScribeSdkMetaDep)"
             Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>
@@ -117,7 +116,12 @@
   <!-- ── In-solution ProjectReference consumer path ──────────────────────── -->
   <Target Name="GetDependencyTargetPaths">
     <ItemGroup>
-      <TargetPathWithTargetPlatformMoniker Include="@(ReferenceCopyLocalPaths)"
+      <_ScribeSdkDependencyPath Include="@(ReferenceCopyLocalPaths)"
+                                Condition="'%(Extension)' == '.dll'
+                                           and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
+      <TargetPathWithTargetPlatformMoniker Include="@(_ScribeSdkDependencyPath)"
                                            IncludeRuntimeDependency="false" />
     </ItemGroup>
   </Target>

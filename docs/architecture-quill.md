@@ -32,7 +32,7 @@ private string? _namespace;                       // File-scoped namespace
 private bool _built;                              // Prevents double Inscribe()
 ```
 
-All content methods append to `_body`. The `_usings` set is populated both explicitly (via `Using()`) and implicitly (via `global::` resolution at `Inscribe()` time). Indentation is tracked as a level count; each level emits 4 spaces.
+All content methods append to `_body`. The `_usings` set is populated explicitly, via `Using()` and `Usings()`. Indentation is tracked as a level count; each level emits 4 spaces.
 
 ---
 
@@ -42,14 +42,16 @@ The most complex part of Quill. Runs as a post-processing step during `Inscribe(
 
 ### Algorithm
 
-1. **Scan** the body for all `global::Namespace.Type` occurrences using string search.
-2. **Extract** the namespace and type name from each reference.
-3. **Detect method calls:** If `(` follows immediately and the reference isn't preceded by `new` or `typeof(`, peel back the last segment (it's a method, not a type).
-4. **Group** by short type name to detect conflicts.
-5. **Resolve:**
-   - **No conflict** (one type per short name): Add `using Namespace;`, replace `global::Namespace.Type` with `Type`.
-   - **Conflict** (multiple types with same short name): Generate disambiguated aliases by walking up namespace segments until unique. E.g. `Foo.Bar.Widget` and `Baz.Qux.Widget` become `BarWidget` and `QuxWidget`.
-6. **Apply** replacements (longest match first to prevent partial replacements).
+1. **Order** the registered namespaces longest first, so `System.Text.Json` is tried before `System.Text`.
+2. **Scan** the body for `global::` and read the dotted path that follows, e.g. `System.Guid.Empty`.
+3. **Match** the path against each namespace. The segment after the namespace must be a type, because a using directive does not import child namespaces:
+   - If it is the last segment, it is the type.
+   - If it is a known namespace (`SystemNamespaces`, or a prefix of another registered namespace), there is no match.
+   - Below `System`, anything else is a type.
+   - Elsewhere, it is a type only if the body also refers to it on its own (`global::Ns.Type`).
+4. **Replace** `global::Ns.` with nothing for a match. Leave the reference qualified otherwise, which always compiles.
+
+There is no conflict detection between types that share a short name; use `Alias` for those.
 
 ### Alias Disambiguation
 

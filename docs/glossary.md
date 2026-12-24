@@ -141,7 +141,7 @@ Seven Focus types cover every position in the graph a diagnostic can squiggle at
 | `BaseTypeChainFocus` | sequence of `INamedTypeSymbol` | The inheritance chain of a type, step by step. |
 | `MemberFocus` | `ISymbol` (field/property/method/event) | A member inside a type declaration. |
 
-Predicates are **focus-specific** — `MustBePartial` applies to a `TypeFocus`; `MustBeParsable` applies to a `ConstructorArgFocus<INamedTypeSymbol>`. The compiler enforces this: you can't call a predicate at a Focus where it doesn't apply.
+Predicates are **focus-specific** — `MustBePartial` applies to a `TypeFocus`; `MustNotBeEmpty` applies to a `ConstructorArgFocus<string>`. The compiler enforces this: you can't call a predicate at a Focus where it doesn't apply.
 
 ---
 
@@ -251,7 +251,9 @@ Every `ShapedSymbol` is immutable, equatable, and safe to flow through `Incremen
 
 A test applied at a Focus. Pass = silent. Fail = **Violation**.
 
-Predicates are focus-specific. Type-level predicate catalogue (shipped): `MustBePartial`, `MustBeSealed`, `MustBeRecord`, `MustBeReadOnly`, `MustBeRecordStruct`, `MustNotBeNested`, `Implementing(fqn)`, and peers.
+Predicates are focus-specific. Type-level predicate catalogue (shipped): `MustBePartial`, `MustBeSealed`, `MustBeRecord`, `MustBeReadOnly`, `MustBeRecordStruct`, `MustNotBeNested`, `MustImplement(fqn)`, and peers.
+
+Two filters narrow the Shape without reporting anything: `Implementing(fqn)` and `WithAttribute(fqn)`.
 
 ### Violation
 
@@ -281,7 +283,7 @@ Higher-order predicates that apply a sub-Shape across a Lens's output set.
 
 A Predicate that compares two Foci reached by different navigation paths in the same Shape. Written with accessors like `SymbolEquals(a, b)` or `SameOriginalDefinition(a, b)`.
 
-Requires the query-comprehension form of the DSL so both Foci are captured as named variables, then a `SymbolEquals` predicate in the `where` clause. Needed for cyclic verifications — for example, confirming that a method's `[Handles<E>]` type argument matches the event type the outer chain navigated to.
+A lens callback sees only its own Focus, so write this as a custom `Check` on the type that reads both symbols. Needed for cyclic verifications — for example, confirming that a method's `[Handles<E>]` type argument matches the event type the outer chain navigated to.
 
 ### FocusPath *(planned)*
 
@@ -329,12 +331,15 @@ The pre-Shape-DSL half of Scribe. These primitives remain central for anything t
 The fluent source builder at the heart of Scribe. Handles indentation, blank-line separation, using-directive collection, namespace resolution, and XML documentation.
 
 ```csharp
-Quill quill = Quill.Begin("global::MyNamespace.Generated");
-quill.Using("System")
-     .Blank()
-     .Line($"public sealed class {name}")
-     .Block(body => body.Line("..."));
-string source = quill.Inscribe();
+var q = new Quill();
+q.FileNamespace("MyNamespace.Generated");
+q.Using("System");
+using (q.Block($"public sealed class {name}"))
+{
+    q.Line("// ...");
+}
+
+string source = q.Inscribe();
 ```
 
 The `Inscribe()` method finalises the builder and returns the generated source. Every output ends with `// I HAVE SPOKEN` — the generative act is complete.
@@ -373,7 +378,7 @@ Assembly-level attribute (`[assembly: ScribeHeader("…")]`) that brands every g
 
 ### Stubs
 
-`netstandard2.0` polyfill types (`init`, `record`, `required`, nullable annotations) in `Stubs.cs`, guarded by `#if !NET5_0_OR_GREATER`. Analyzers must target `netstandard2.0` because the Roslyn compiler hosts them on .NET Framework-equivalent surfaces — these stubs let modern C# language features compile against that target.
+`netstandard2.0` polyfill types (`init`, `record`, `required`, nullable annotations) in `Stubs.cs`, each guarded by the framework version that added the real type. Analyzers must target `netstandard2.0` because the Roslyn compiler hosts them on .NET Framework-equivalent surfaces — these stubs let modern C# language features compile against that target.
 
 ### LocalDev
 

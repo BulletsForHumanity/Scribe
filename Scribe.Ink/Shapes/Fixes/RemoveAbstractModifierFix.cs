@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -17,8 +16,7 @@ internal sealed class RemoveAbstractModifierFix : IShapeFix
         Diagnostic _,
         CancellationToken ct)
     {
-        var abstractToken = typeDecl.Modifiers.FirstOrDefault(m => m.IsKind(SyntaxKind.AbstractKeyword));
-        if (abstractToken == default)
+        if (!typeDecl.Modifiers.Any(SyntaxKind.AbstractKeyword))
         {
             return document.Project.Solution;
         }
@@ -29,7 +27,7 @@ internal sealed class RemoveAbstractModifierFix : IShapeFix
             return document.Project.Solution;
         }
 
-        var newTypeDecl = typeDecl.WithModifiers(typeDecl.Modifiers.Remove(abstractToken));
+        var newTypeDecl = typeDecl.RemoveModifier(SyntaxKind.AbstractKeyword);
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 }

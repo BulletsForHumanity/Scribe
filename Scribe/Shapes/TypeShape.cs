@@ -20,27 +20,41 @@ namespace Scribe.Shapes;
 ///     <para>Each primitive is a declarative constraint: the check carries a default
 ///     diagnostic ID, title, message, severity, squiggle anchor, and fix hint; callers
 ///     can selectively override any of these via a <see cref="DiagnosticSpec"/>.</para>
+///     <para>A shape is immutable: every call returns a new one, so two variants of a base
+///     shape don't affect each other. A call whose result is dropped has no effect.</para>
+///     <para>Scribe.Scriptorium generates the <c>Must*</c>, <c>Should*</c> and <c>Could*</c>
+///     methods from <c>TypeCheckTable</c>.</para>
 /// </remarks>
 public sealed partial class TypeShape
 {
-    private readonly TypeKindFilter _kind;
-    private readonly List<ShapeCheck> _checks = new();
-    private readonly List<MemberCheck> _memberChecks = new();
-    private readonly List<ILensBranch<TypeFocus>> _lensBranches = new();
-    private string? _primaryAttributeMetadataName;
-    private string? _primaryInterfaceMetadataName;
+    private readonly ShapeRules _rules;
 
-    internal TypeShape(TypeKindFilter kind) => _kind = kind;
+    internal TypeShape(TypeKindFilter kind)
+        : this(ShapeRules.For(kind), attributeFilter: null, interfaceFilter: null)
+    {
+    }
 
-    internal TypeKindFilter Kind => _kind;
-    internal IReadOnlyList<ShapeCheck> Checks => _checks;
-    internal IReadOnlyList<MemberCheck> MemberChecks => _memberChecks;
-    internal IReadOnlyList<ILensBranch<TypeFocus>> LensBranches => _lensBranches;
-    internal string? PrimaryAttributeMetadataName => _primaryAttributeMetadataName;
-    internal string? PrimaryInterfaceMetadataName => _primaryInterfaceMetadataName;
+    private TypeShape(ShapeRules rules, string? attributeFilter, string? interfaceFilter)
+    {
+        _rules = rules;
+        PrimaryAttributeMetadataName = attributeFilter;
+        PrimaryInterfaceMetadataName = interfaceFilter;
+    }
 
-    internal void AddLensBranch(ILensBranch<TypeFocus> branch) =>
-        _lensBranches.Add(branch ?? throw new ArgumentNullException(nameof(branch)));
+    internal ShapeRules Rules => _rules;
+    internal ImmutableArray<ShapeCheck> Checks => _rules.Checks;
+    internal ImmutableArray<MemberCheck> MemberChecks => _rules.MemberChecks;
+    internal string? PrimaryAttributeMetadataName { get; }
+    internal string? PrimaryInterfaceMetadataName { get; }
+
+    private TypeShape With(ShapeRules rules) =>
+        new(rules, PrimaryAttributeMetadataName, PrimaryInterfaceMetadataName);
+
+    private TypeShape WithCheck(ShapeCheck check) =>
+        With(_rules with { Checks = _rules.Checks.Add(check) });
+
+    private TypeShape WithLens(ILensBranch<TypeFocus> branch) =>
+        With(_rules with { LensBranches = _rules.LensBranches.Add(branch) });
 
     /// <summary>
     ///     Compose this <see cref="TypeShape"/> with one or more sibling alternatives
@@ -96,12 +110,10 @@ public sealed partial class TypeShape
         }
 
         return new Shape<TModel>(
-            kind: _kind,
-            checks: _checks.ToArray(),
-            memberChecks: _memberChecks.ToArray(),
-            lensBranches: _lensBranches.ToArray(),
-            primaryAttributeMetadataName: _primaryAttributeMetadataName,
-            primaryInterfaceMetadataName: _primaryInterfaceMetadataName,
+            alternatives: ImmutableArray.Create(_rules),
+            fusionSpec: null,
+            attributeFilter: PrimaryAttributeMetadataName,
+            interfaceFilter: PrimaryInterfaceMetadataName,
             etch: etch);
     }
 
@@ -167,7 +179,7 @@ public sealed partial class TypeShape
                 ? "At least one application of attribute '" + attributeFqn + "' must satisfy the required checks"
                 : "No application of attribute '" + attributeFqn + "' may satisfy the disallowed checks");
 
-        _lensBranches.Add(new LensBranch<TypeFocus, AttributeFocus>(
+        return WithLens(new LensBranch<TypeFocus, AttributeFocus>(
             Lens: lens,
             Nested: nested,
             MinCount: min,
@@ -177,8 +189,6 @@ public sealed partial class TypeShape
             Quantifier: quantifier,
             QuantifierSpec: quantifierDescriptor,
             HopDescription: "Attributes(\"" + attributeFqn + "\")"));
-
-        return this;
     }
 
     internal static LensQuantifierSpec? BuildQuantifierSpec(
@@ -259,7 +269,7 @@ public sealed partial class TypeShape
                 ? "At least one member of " + kindDescription + " must satisfy the required checks"
                 : "No member of " + kindDescription + " may satisfy the disallowed checks");
 
-        _lensBranches.Add(new LensBranch<TypeFocus, MemberFocus>(
+        return WithLens(new LensBranch<TypeFocus, MemberFocus>(
             Lens: lens,
             Nested: nested,
             MinCount: min,
@@ -269,8 +279,6 @@ public sealed partial class TypeShape
             Quantifier: quantifier,
             QuantifierSpec: quantifierDescriptor,
             HopDescription: kind is null ? "Members" : "Members(" + kindDescription + ")"));
-
-        return this;
     }
 
     /// <summary>
@@ -330,7 +338,7 @@ public sealed partial class TypeShape
                 ? "At least one base-type-chain step must satisfy the required checks"
                 : "No base-type-chain step may satisfy the disallowed checks");
 
-        _lensBranches.Add(new LensBranch<TypeFocus, BaseTypeChainFocus>(
+        return WithLens(new LensBranch<TypeFocus, BaseTypeChainFocus>(
             Lens: lens,
             Nested: nested,
             MinCount: min,
@@ -340,8 +348,6 @@ public sealed partial class TypeShape
             Quantifier: quantifier,
             QuantifierSpec: quantifierDescriptor,
             HopDescription: "BaseTypeChain"));
-
-        return this;
     }
 
     /// <summary>
@@ -366,8 +372,9 @@ public sealed partial class TypeShape
             throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
         }
 
-        _primaryInterfaceMetadataName ??= InternPool.Intern(metadataName);
-        return this;
+        return PrimaryInterfaceMetadataName is null
+            ? new TypeShape(_rules, PrimaryAttributeMetadataName, InternPool.Intern(metadataName))
+            : this;
     }
 
     /// <summary>
@@ -377,39 +384,43 @@ public sealed partial class TypeShape
     /// </summary>
     public TypeShape Implementing<T>()
         where T : class
-        => Implementing(typeof(T).FullName!);
+        => Implementing(MetadataName.Of(typeof(T)));
 
-    internal bool MatchesSyntaxNode(SyntaxNode node) =>
-        _kind switch
+    /// <summary>
+    ///     Look only at types that carry the attribute named by <paramref name="metadataName"/>.
+    ///     Other types are skipped silently; use <see cref="MustHaveAttribute(string, DiagnosticSpec?)"/>
+    ///     to report them. Only the first attribute filter counts.
+    /// </summary>
+    /// <remarks>
+    ///     A generator with this filter collects through
+    ///     <see cref="SyntaxValueProvider.ForAttributeWithMetadataName{T}"/>, and
+    ///     <see cref="ShapeEtchContext"/> exposes the attribute's arguments.
+    /// </remarks>
+    /// <param name="metadataName">
+    ///     CLR metadata name. A generic attribute needs its arity (<c>Ns.WidgetAttribute`1</c>), and a
+    ///     nested one a plus sign (<c>Ns.Outer+WidgetAttribute</c>).
+    /// </param>
+    public TypeShape WithAttribute(string metadataName)
+    {
+        if (string.IsNullOrEmpty(metadataName))
         {
-            TypeKindFilter.Class =>
-                node is ClassDeclarationSyntax c && !c.Modifiers.Any(SyntaxKind.RecordKeyword),
-            TypeKindFilter.Record =>
-                node is RecordDeclarationSyntax r && r.IsKind(SyntaxKind.RecordDeclaration),
-            TypeKindFilter.RecordStruct =>
-                node is RecordDeclarationSyntax rs && rs.IsKind(SyntaxKind.RecordStructDeclaration),
-            TypeKindFilter.Struct =>
-                node is StructDeclarationSyntax s && !s.Modifiers.Any(SyntaxKind.RecordKeyword),
-            TypeKindFilter.Interface =>
-                node is InterfaceDeclarationSyntax,
-            TypeKindFilter.Any =>
-                node is TypeDeclarationSyntax,
-            _ => false,
-        };
+            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
+        }
 
-    internal bool MatchesSymbolKind(INamedTypeSymbol symbol) =>
-        _kind switch
-        {
-            TypeKindFilter.Class => symbol.TypeKind == TypeKind.Class && !symbol.IsRecord,
-            TypeKindFilter.Record => symbol.TypeKind == TypeKind.Class && symbol.IsRecord,
-            TypeKindFilter.RecordStruct => symbol.TypeKind == TypeKind.Struct && symbol.IsRecord,
-            TypeKindFilter.Struct => symbol.TypeKind == TypeKind.Struct && !symbol.IsRecord,
-            TypeKindFilter.Interface => symbol.TypeKind == TypeKind.Interface,
-            TypeKindFilter.Any => symbol.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface,
-            _ => false,
-        };
+        return PrimaryAttributeMetadataName is null
+            ? new TypeShape(_rules, InternPool.Intern(metadataName), PrimaryInterfaceMetadataName)
+            : this;
+    }
 
-    private void AddCheck(
+    /// <summary>
+    ///     Look only at types that carry attribute <typeparamref name="T"/>. Other types are
+    ///     skipped silently.
+    /// </summary>
+    public TypeShape WithAttribute<T>()
+        where T : Attribute
+        => WithAttribute(MetadataName.Of(typeof(T)));
+
+    private TypeShape AddCheck(
         string defaultId,
         string defaultTitle,
         string defaultMessage,
@@ -419,9 +430,13 @@ public sealed partial class TypeShape
         Func<INamedTypeSymbol, Compilation, CancellationToken, bool> predicate,
         Func<INamedTypeSymbol, EquatableArray<string>> messageArgs,
         DiagnosticSpec? spec,
-        Func<INamedTypeSymbol, ImmutableDictionary<string, string?>>? fixProperties = null)
+        (string Key, string Value)? fixProperty = null,
+        string? requiredType = null)
     {
-        _checks.Add(new ShapeCheck(
+        var properties = fixProperty is { } property
+            ? ImmutableDictionary<string, string?>.Empty.Add(property.Key, property.Value)
+            : null;
+        return WithCheck(new ShapeCheck(
             Id: InternPool.Intern(spec?.Id ?? defaultId),
             Title: spec?.Title ?? defaultTitle,
             MessageFormat: spec?.Message ?? defaultMessage,
@@ -430,748 +445,8 @@ public sealed partial class TypeShape
             FixKind: spec?.Fix?.Kind ?? defaultFix,
             Predicate: (focus, comp, ct) => predicate(focus.Symbol, comp, ct),
             MessageArgs: focus => messageArgs(focus.Symbol),
-            FixProperties: fixProperties is null ? null : focus => fixProperties(focus.Symbol)));
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    //  Primitives (Phase 3)
-    // ───────────────────────────────────────────────────────────────
-
-    /// <summary>Require the type to be declared <c>partial</c>.</summary>
-    public TypeShape MustBePartial(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE001",
-            defaultTitle: "Type must be partial",
-            defaultMessage: "Type '{0}' must be declared 'partial'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.AddPartialModifier,
-            predicate: static (sym, _, ct) => IsPartial(sym, ct),
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Require the type to be declared <c>sealed</c>.</summary>
-    public TypeShape MustBeSealed(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE005",
-            defaultTitle: "Type must be sealed",
-            defaultMessage: "Type '{0}' must be declared 'sealed'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.AddSealedModifier,
-            predicate: static (sym, _, _) => sym.IsSealed || sym.IsValueType || sym.IsStatic,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type to implement <typeparamref name="T"/>. For non-generic interfaces
-    ///     only in v1 — use the <see cref="MustImplement(string, DiagnosticSpec?)"/> overload
-    ///     with a metadata name for generic interfaces.
-    /// </summary>
-    public TypeShape MustImplement<T>(DiagnosticSpec? spec = null)
-        where T : class
-    {
-        var fqn = typeof(T).FullName!;
-        return MustImplement(fqn, spec);
-    }
-
-    /// <summary>Require the type to implement the interface named by <paramref name="metadataName"/>.</summary>
-    public TypeShape MustImplement(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        AddCheck(
-            defaultId: "SCRIBE007",
-            defaultTitle: "Type must implement required interface",
-            defaultMessage: "Type '{0}' must implement '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.BaseList,
-            defaultFix: FixKind.AddInterfaceToBaseList,
-            predicate: (sym, comp, _) => ImplementsByMetadataName(sym, comp, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("interface", interned));
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type to carry attribute <typeparamref name="T"/>. The first
-    ///     <c>MustHaveAttribute</c> declared on the shape is promoted to the driving
-    ///     attribute and routes collection through
-    ///     <see cref="SyntaxValueProvider.ForAttributeWithMetadataName{T}"/>.
-    /// </summary>
-    public TypeShape MustHaveAttribute<T>(DiagnosticSpec? spec = null)
-        where T : System.Attribute
-        => MustHaveAttribute(typeof(T).FullName!, spec);
-
-    /// <summary>
-    ///     Require the type to carry the attribute named by <paramref name="metadataName"/>.
-    /// </summary>
-    public TypeShape MustHaveAttribute(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        _primaryAttributeMetadataName ??= interned;
-
-        AddCheck(
-            defaultId: "SCRIBE003",
-            defaultTitle: "Type must have required attribute",
-            defaultMessage: "Type '{0}' must be annotated with '[{1}]'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.AddAttribute,
-            predicate: (sym, _, _) => HasAttribute(sym, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("attribute", interned));
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type's <see cref="ISymbol.Name"/> to match <paramref name="pattern"/>
-    ///     as a regular expression. No auto-fix is offered by default — a regex pattern
-    ///     does not uniquely identify a target name; override via
-    ///     <see cref="DiagnosticSpec"/> with a concrete <see cref="FixSpec"/> to supply one.
-    /// </summary>
-    public TypeShape MustBeNamed(string pattern, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
-        }
-
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
-        AddCheck(
-            defaultId: "SCRIBE029",
-            defaultTitle: "Type name must match required pattern",
-            defaultMessage: "Type '{0}' name does not match pattern '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.None,
-            predicate: (sym, _, _) => regex.IsMatch(sym.Name),
-            messageArgs: sym => EquatableArray.Create(sym.Name, pattern),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Require the type to be declared <c>abstract</c>.</summary>
-    public TypeShape MustBeAbstract(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE015",
-            defaultTitle: "Type must be abstract",
-            defaultMessage: "Type '{0}' must be declared 'abstract'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.AddAbstractModifier,
-            predicate: static (sym, _, _) => sym.IsAbstract,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Require the type to be declared <c>static</c>.</summary>
-    public TypeShape MustBeStatic(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE017",
-            defaultTitle: "Type must be static",
-            defaultMessage: "Type '{0}' must be declared 'static'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.AddStaticModifier,
-            predicate: static (sym, _, _) => sym.IsStatic,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type to extend the base class <typeparamref name="T"/>.
-    ///     Interfaces use <see cref="MustImplement{T}(DiagnosticSpec?)"/> instead.
-    /// </summary>
-    public TypeShape MustExtend<T>(DiagnosticSpec? spec = null)
-        where T : class
-        => MustExtend(typeof(T).FullName!, spec);
-
-    /// <summary>
-    ///     Require the type to extend the base class named by <paramref name="metadataName"/>.
-    /// </summary>
-    public TypeShape MustExtend(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        AddCheck(
-            defaultId: "SCRIBE009",
-            defaultTitle: "Type must extend required base class",
-            defaultMessage: "Type '{0}' must extend base class '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.BaseList,
-            defaultFix: FixKind.AddBaseClass,
-            predicate: (sym, compilation, _) => ExtendsByMetadataName(sym, compilation, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("baseClass", interned));
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type's containing namespace to match <paramref name="pattern"/>
-    ///     as a regular expression. No auto-fix is offered — moving a file is outside
-    ///     Scribe's automation surface.
-    /// </summary>
-    public TypeShape MustBeInNamespace(string pattern, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
-        }
-
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
-        AddCheck(
-            defaultId: "SCRIBE027",
-            defaultTitle: "Type's namespace must match required pattern",
-            defaultMessage: "Type '{0}' is in namespace '{1}' which does not match pattern '{2}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ContainingNamespace,
-            defaultFix: FixKind.None,
-            predicate: (sym, _, _) => regex.IsMatch(sym.ContainingNamespace?.ToDisplayString() ?? string.Empty),
-            messageArgs: sym => EquatableArray.Create(
-                sym.Name,
-                sym.ContainingNamespace?.ToDisplayString() ?? string.Empty,
-                pattern),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>abstract</c> modifier on the type.</summary>
-    public TypeShape MustNotBeAbstract(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE016",
-            defaultTitle: "Type must not be abstract",
-            defaultMessage: "Type '{0}' must not be declared 'abstract'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.RemoveAbstractModifier,
-            predicate: static (sym, _, _) => !sym.IsAbstract,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid generic type parameters on the type.</summary>
-    public TypeShape MustNotBeGeneric(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE024",
-            defaultTitle: "Type must not be generic",
-            defaultMessage: "Type '{0}' must not declare generic type parameters",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => !sym.IsGenericType,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid implementation of interface <typeparamref name="T"/>.</summary>
-    public TypeShape MustNotImplement<T>(DiagnosticSpec? spec = null)
-        where T : class
-        => MustNotImplement(typeof(T).FullName!, spec);
-
-    /// <summary>
-    ///     Forbid implementation of the interface named by <paramref name="metadataName"/>.
-    /// </summary>
-    public TypeShape MustNotImplement(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        AddCheck(
-            defaultId: "SCRIBE008",
-            defaultTitle: "Type must not implement forbidden interface",
-            defaultMessage: "Type '{0}' must not implement '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.BaseList,
-            defaultFix: FixKind.RemoveFromBaseList,
-            predicate: (sym, compilation, _) => !ImplementsByMetadataName(sym, compilation, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("interface", interned));
-        return this;
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    //  Phase 8.5 — negations of positive primitives
-    // ───────────────────────────────────────────────────────────────
-
-    /// <summary>Forbid the <c>partial</c> modifier on the type.</summary>
-    public TypeShape MustNotBePartial(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE002",
-            defaultTitle: "Type must not be partial",
-            defaultMessage: "Type '{0}' must not be declared 'partial'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.RemovePartialModifier,
-            predicate: static (sym, _, ct) => !IsPartial(sym, ct),
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>sealed</c> modifier on the type.</summary>
-    public TypeShape MustNotBeSealed(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE006",
-            defaultTitle: "Type must not be sealed",
-            defaultMessage: "Type '{0}' must not be declared 'sealed'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.RemoveSealedModifier,
-            // Value types and static classes are implicitly sealed — ignore them
-            // so this check only flags explicit 'sealed' on classes that could be unsealed.
-            predicate: static (sym, _, _) => !sym.IsSealed || sym.IsValueType || sym.IsStatic,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid attribute <typeparamref name="T"/> on the type.</summary>
-    public TypeShape MustNotHaveAttribute<T>(DiagnosticSpec? spec = null)
-        where T : System.Attribute
-        => MustNotHaveAttribute(typeof(T).FullName!, spec);
-
-    /// <summary>Forbid the attribute named by <paramref name="metadataName"/>.</summary>
-    public TypeShape MustNotHaveAttribute(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        AddCheck(
-            defaultId: "SCRIBE004",
-            defaultTitle: "Type must not carry forbidden attribute",
-            defaultMessage: "Type '{0}' must not be annotated with '[{1}]'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.AttributeList,
-            defaultFix: FixKind.RemoveAttribute,
-            predicate: (sym, _, _) => !HasAttribute(sym, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("attribute", interned));
-        return this;
-    }
-
-    /// <summary>
-    ///     Forbid the type's <see cref="ISymbol.Name"/> from matching <paramref name="pattern"/>.
-    ///     No auto-fix — renaming is a cross-file operation outside Scribe's automation surface.
-    /// </summary>
-    public TypeShape MustNotBeNamed(string pattern, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
-        }
-
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
-        AddCheck(
-            defaultId: "SCRIBE030",
-            defaultTitle: "Type name must not match forbidden pattern",
-            defaultMessage: "Type '{0}' name matches forbidden pattern '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.None,
-            predicate: (sym, _, _) => !regex.IsMatch(sym.Name),
-            messageArgs: sym => EquatableArray.Create(sym.Name, pattern),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>static</c> modifier on the type.</summary>
-    public TypeShape MustNotBeStatic(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE018",
-            defaultTitle: "Type must not be static",
-            defaultMessage: "Type '{0}' must not be declared 'static'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.RemoveStaticModifier,
-            predicate: static (sym, _, _) => !sym.IsStatic,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the type from extending <typeparamref name="T"/>.</summary>
-    public TypeShape MustNotExtend<T>(DiagnosticSpec? spec = null)
-        where T : class
-        => MustNotExtend(typeof(T).FullName!, spec);
-
-    /// <summary>Forbid the type from extending the base class named by <paramref name="metadataName"/>.</summary>
-    public TypeShape MustNotExtend(string metadataName, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(metadataName))
-        {
-            throw new ArgumentException("Metadata name must not be empty.", nameof(metadataName));
-        }
-
-        var interned = InternPool.Intern(metadataName);
-        AddCheck(
-            defaultId: "SCRIBE010",
-            defaultTitle: "Type must not extend forbidden base class",
-            defaultMessage: "Type '{0}' must not extend base class '{1}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.BaseList,
-            defaultFix: FixKind.RemoveFromBaseList,
-            predicate: (sym, compilation, _) => !ExtendsByMetadataName(sym, compilation, interned),
-            messageArgs: sym => EquatableArray.Create(sym.Name, interned),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("baseClass", interned));
-        return this;
-    }
-
-    /// <summary>
-    ///     Forbid the type's containing namespace from matching <paramref name="pattern"/>.
-    ///     No auto-fix — moving a file is outside Scribe's automation surface.
-    /// </summary>
-    public TypeShape MustNotBeInNamespace(string pattern, DiagnosticSpec? spec = null)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            throw new ArgumentException("Pattern must not be empty.", nameof(pattern));
-        }
-
-        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
-        AddCheck(
-            defaultId: "SCRIBE028",
-            defaultTitle: "Type must not be in forbidden namespace",
-            defaultMessage: "Type '{0}' is in namespace '{1}' which matches forbidden pattern '{2}'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ContainingNamespace,
-            defaultFix: FixKind.None,
-            predicate: (sym, _, _) => !regex.IsMatch(sym.ContainingNamespace?.ToDisplayString() ?? string.Empty),
-            messageArgs: sym => EquatableArray.Create(
-                sym.Name,
-                sym.ContainingNamespace?.ToDisplayString() ?? string.Empty,
-                pattern),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Require the type to declare at least one generic type parameter.</summary>
-    public TypeShape MustBeGeneric(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE023",
-            defaultTitle: "Type must be generic",
-            defaultMessage: "Type '{0}' must declare at least one generic type parameter",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.IsGenericType,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    //  Phase 8.5 — visibility
-    // ───────────────────────────────────────────────────────────────
-
-    /// <summary>Require the type to be declared <c>public</c>.</summary>
-    public TypeShape MustBePublic(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE011",
-            defaultTitle: "Type must be public",
-            defaultMessage: "Type '{0}' must be declared 'public'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.SetVisibility,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility == Accessibility.Public,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("visibility", "public"));
-        return this;
-    }
-
-    /// <summary>Require the type to be declared <c>internal</c>.</summary>
-    public TypeShape MustBeInternal(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE013",
-            defaultTitle: "Type must be internal",
-            defaultMessage: "Type '{0}' must be declared 'internal'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.SetVisibility,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility == Accessibility.Internal,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("visibility", "internal"));
-        return this;
-    }
-
-    /// <summary>
-    ///     Require a nested type to be declared <c>private</c>. Top-level types cannot be
-    ///     <c>private</c> — use <see cref="MustBeInternal"/> for that case.
-    /// </summary>
-    public TypeShape MustBePrivate(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE025",
-            defaultTitle: "Type must be private",
-            defaultMessage: "Type '{0}' must be declared 'private'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.SetVisibility,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility == Accessibility.Private,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec,
-            fixProperties: _ => ImmutableDictionary<string, string?>.Empty
-                .Add("visibility", "private"));
-        return this;
-    }
-
-    /// <summary>Forbid the <c>public</c> visibility modifier on the type.</summary>
-    public TypeShape MustNotBePublic(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE012",
-            defaultTitle: "Type must not be public",
-            defaultMessage: "Type '{0}' must not be declared 'public'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility != Accessibility.Public,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>internal</c> visibility modifier on the type.</summary>
-    public TypeShape MustNotBeInternal(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE014",
-            defaultTitle: "Type must not be internal",
-            defaultMessage: "Type '{0}' must not be declared 'internal'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility != Accessibility.Internal,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>private</c> visibility modifier on the type.</summary>
-    public TypeShape MustNotBePrivate(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE026",
-            defaultTitle: "Type must not be private",
-            defaultMessage: "Type '{0}' must not be declared 'private'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.ModifierList,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.DeclaredAccessibility != Accessibility.Private,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    //  Phase 8.5 — declaration kind
-    // ───────────────────────────────────────────────────────────────
-
-    /// <summary>Require the type to be a <c>record</c> (class-record or record-struct).</summary>
-    public TypeShape MustBeRecord(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE019",
-            defaultTitle: "Type must be a record",
-            defaultMessage: "Type '{0}' must be declared as a 'record'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.IsRecord,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the <c>record</c> keyword on the type.</summary>
-    public TypeShape MustNotBeRecord(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE020",
-            defaultTitle: "Type must not be a record",
-            defaultMessage: "Type '{0}' must not be declared as a 'record'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => !sym.IsRecord,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Require the type to be a value type (<c>struct</c> or <c>record struct</c>).</summary>
-    public TypeShape MustBeValueType(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE021",
-            defaultTitle: "Type must be a value type",
-            defaultMessage: "Type '{0}' must be a value type",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.IsValueType,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type to be a <c>record struct</c>. Fires a single diagnostic
-    ///     when the declaration is any other kind (class, record class, plain struct).
-    ///     No auto-fix — rewriting to a record struct changes the type's identity and
-    ///     semantics enough that the repair is left to the user.
-    /// </summary>
-    public TypeShape MustBeRecordStruct(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE032",
-            defaultTitle: "Type must be a record struct",
-            defaultMessage: "Type '{0}' must be declared as 'record struct'",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.IsRecord && sym.IsValueType,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>
-    ///     Require the type to be declared <c>readonly</c>. Vacuously satisfied for
-    ///     reference types — the <c>readonly</c> modifier is a value-type concept, so
-    ///     non-value-types pass this check. Pair with <see cref="MustBeValueType"/>
-    ///     or a kind filter if you want a non-struct to also be rejected.
-    /// </summary>
-    public TypeShape MustBeReadOnly(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE033",
-            defaultTitle: "Type must be readonly",
-            defaultMessage: "Type '{0}' must be declared 'readonly'",
-            defaultSeverity: DiagnosticSeverity.Warning,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.AddReadOnlyModifier,
-            predicate: static (sym, _, _) => !sym.IsValueType || sym.IsReadOnly,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>
-    ///     Forbid the type from being nested inside another type. No auto-fix —
-    ///     moving a declaration out of its containing type has too many user-level
-    ///     consequences (accessibility, references, file layout) for Scribe to
-    ///     automate.
-    /// </summary>
-    public TypeShape MustNotBeNested(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE034",
-            defaultTitle: "Type must not be nested",
-            defaultMessage: "Type '{0}' must be declared at the top level, not nested inside another type",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => sym.ContainingType is null,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    /// <summary>Forbid the type from being a value type.</summary>
-    public TypeShape MustNotBeValueType(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE022",
-            defaultTitle: "Type must not be a value type",
-            defaultMessage: "Type '{0}' must not be a value type",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.TypeKeyword,
-            defaultFix: FixKind.None,
-            predicate: static (sym, _, _) => !sym.IsValueType,
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    //  Phase 8.5 — constructors
-    // ───────────────────────────────────────────────────────────────
-
-    /// <summary>
-    ///     Require a public parameterless constructor. Satisfied by the implicit
-    ///     default constructor on classes with no other instance constructors; for
-    ///     value types the default ctor is always present. Primary constructors on
-    ///     records and structs are not considered parameterless.
-    /// </summary>
-    public TypeShape MustHaveParameterlessConstructor(DiagnosticSpec? spec = null)
-    {
-        AddCheck(
-            defaultId: "SCRIBE031",
-            defaultTitle: "Type must have a public parameterless constructor",
-            defaultMessage: "Type '{0}' must declare a public parameterless constructor",
-            defaultSeverity: DiagnosticSeverity.Error,
-            defaultSquiggle: SquiggleAt.Identifier,
-            defaultFix: FixKind.AddParameterlessConstructor,
-            predicate: static (sym, _, _) => HasPublicParameterlessCtor(sym),
-            messageArgs: static sym => EquatableArray.Create(sym.Name),
-            spec: spec);
-        return this;
+            FixProperties: properties is null ? null : _ => properties,
+            RequiredType: requiredType));
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -1194,19 +469,21 @@ public sealed partial class TypeShape
         return false;
     }
 
-    private static bool ImplementsByMetadataName(
-        INamedTypeSymbol symbol, Compilation compilation, string metadataName)
+    /// <summary>
+    ///     Whether <paramref name="symbol"/> implements the named interface, or <see langword="null"/> when the
+    ///     compilation doesn't have it.
+    /// </summary>
+    private static bool? Implements(INamedTypeSymbol symbol, Compilation compilation, string metadataName)
     {
-        var target = compilation.GetTypeByMetadataName(metadataName);
-        if (target is null)
+        var targets = MetadataName.Resolve(compilation, metadataName);
+        if (targets.IsEmpty)
         {
-            // If the interface is not visible in this compilation, cannot assert — treat as satisfied.
-            return true;
+            return null;
         }
 
-        foreach (var iface in symbol.AllInterfaces)
+        foreach (var current in symbol.AllInterfaces)
         {
-            if (SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, target))
+            if (targets.Contains(current.OriginalDefinition, SymbolEqualityComparer.Default))
             {
                 return true;
             }
@@ -1215,25 +492,24 @@ public sealed partial class TypeShape
         return false;
     }
 
-    private static bool ExtendsByMetadataName(
-        INamedTypeSymbol symbol, Compilation compilation, string metadataName)
+    /// <summary>
+    ///     Whether <paramref name="symbol"/> extends the named class, or <see langword="null"/> when the
+    ///     compilation doesn't have it.
+    /// </summary>
+    private static bool? Extends(INamedTypeSymbol symbol, Compilation compilation, string metadataName)
     {
-        var target = compilation.GetTypeByMetadataName(metadataName);
-        if (target is null)
+        var targets = MetadataName.Resolve(compilation, metadataName);
+        if (targets.IsEmpty)
         {
-            // Base class not visible in this compilation — cannot assert, treat as satisfied.
-            return true;
+            return null;
         }
 
-        var current = symbol.BaseType;
-        while (current is not null)
+        for (var current = symbol.BaseType; current is not null; current = current.BaseType)
         {
-            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, target))
+            if (targets.Contains(current.OriginalDefinition, SymbolEqualityComparer.Default))
             {
                 return true;
             }
-
-            current = current.BaseType;
         }
 
         return false;
@@ -1259,33 +535,6 @@ public sealed partial class TypeShape
         {
             if (ctor.Parameters.Length == 0
                 && ctor.DeclaredAccessibility == Accessibility.Public)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    internal static bool HasAttribute(INamedTypeSymbol symbol, string metadataName)
-    {
-        foreach (var attribute in symbol.GetAttributes())
-        {
-            var fqn = attribute.AttributeClass?.ToDisplayString();
-            if (fqn is null)
-            {
-                continue;
-            }
-
-            if (string.Equals(fqn, metadataName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            // Strip generic args and/or trailing "Attribute" for a forgiving match.
-            var bracket = fqn.IndexOf('<');
-            var bare = bracket > 0 ? fqn.Substring(0, bracket) : fqn;
-            if (string.Equals(bare, metadataName, StringComparison.Ordinal))
             {
                 return true;
             }
@@ -1350,18 +599,7 @@ public sealed partial class TypeShape
 
         var args = messageArgs ?? (static sym => EquatableArray.Create(sym.Name));
 
-        Func<TypeFocus, ImmutableDictionary<string, string?>>? fixPropsDelegate = null;
-        if (properties is not null)
-        {
-            fixPropsDelegate = focus => properties(focus.Symbol);
-        }
-        else if (fix == FixKind.Custom && !string.IsNullOrEmpty(customFixTag))
-        {
-            var tagProps = ImmutableDictionary<string, string?>.Empty.Add("customFixTag", customFixTag);
-            fixPropsDelegate = _ => tagProps;
-        }
-
-        _checks.Add(new ShapeCheck(
+        return WithCheck(new ShapeCheck(
             Id: InternPool.Intern(id),
             Title: title,
             MessageFormat: message,
@@ -1370,8 +608,8 @@ public sealed partial class TypeShape
             FixKind: fix,
             Predicate: (focus, comp, ct) => predicate(focus.Symbol, comp, ct),
             MessageArgs: focus => args(focus.Symbol),
-            FixProperties: fixPropsDelegate));
-        return this;
+            FixProperties: properties is null ? null : focus => properties(focus.Symbol),
+            CustomFixTag: customFixTag));
     }
 
     /// <summary>
@@ -1420,14 +658,7 @@ public sealed partial class TypeShape
 
         var args = messageArgs ?? (static (type, member) => EquatableArray.Create(type.Name, member.Name));
 
-        Func<INamedTypeSymbol, ISymbol, ImmutableDictionary<string, string?>>? fixProps = properties;
-        if (fixProps is null && spec.Fix == FixKind.Custom && !string.IsNullOrEmpty(spec.CustomFixTag))
-        {
-            var tag = spec.CustomFixTag!;
-            fixProps = (_, _) => ImmutableDictionary<string, string?>.Empty.Add("customFixTag", tag);
-        }
-
-        _memberChecks.Add(new MemberCheck(
+        var check = new MemberCheck(
             Id: InternPool.Intern(spec.Id),
             Title: spec.Title,
             MessageFormat: spec.Message,
@@ -1437,7 +668,7 @@ public sealed partial class TypeShape
             CustomFixTag: spec.CustomFixTag,
             Match: match,
             MessageArgs: args,
-            FixProperties: fixProps));
-        return this;
+            FixProperties: properties);
+        return With(_rules with { MemberChecks = _rules.MemberChecks.Add(check) });
     }
 }

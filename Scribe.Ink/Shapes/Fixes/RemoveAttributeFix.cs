@@ -63,6 +63,8 @@ internal sealed class RemoveAttributeFix : IShapeFix
             }
         }
 
+        // Removing the first attribute list would take the doc comment with it.
+        newTypeDecl = newTypeDecl.WithLeadingTrivia(typeDecl.GetLeadingTrivia());
         return document.WithSyntaxRoot(root.ReplaceNode(typeDecl, newTypeDecl)).Project.Solution;
     }
 
