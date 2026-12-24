@@ -6,7 +6,7 @@ namespace Scribe.Fixes;
 
 /// <summary>
 ///     Creates a type that code already names, or that a rule misses. It writes a first draft with the
-///     markers, and then applies the fixes for whatever the rules still say about it.
+///     filters, and then applies the fixes for whatever the rules still say about it.
 /// </summary>
 internal sealed class CreateTypeFix(RuleSource rules, ShapeFixes fixes) : IShapeFix
 {

@@ -43,8 +43,8 @@ internal sealed class MemberDefinition : ShapeDefinition
 
     public override bool CanUseAttributeIndex => _rules.Subject.CanUseAttributeIndex;
 
-    public override ImmutableArray<string> MarkerTypes =>
-        SymbolFilter.MarkerTypes(_rules.Filters);
+    public override ImmutableArray<string> FilterTypes =>
+        SymbolFilter.FilterTypes(_rules.Filters);
 
     public override IEnumerable<string> NamedTypes =>
         _rules.Filters.SelectMany(static filter => filter.NamedTypes);

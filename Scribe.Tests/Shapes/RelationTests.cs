@@ -91,7 +91,7 @@ public class RelationTests
             """);
 
     [Fact]
-    public Task A_target_can_need_more_markers() =>
+    public Task A_target_can_need_more_filters() =>
         Check(
             s_handles.TargetMustMatch(s_command.Named("^Do"), "T1"),
             """
@@ -312,7 +312,7 @@ public class RelationTests
     }
 
     [Fact]
-    public Task A_shape_with_more_markers_keeps_its_relations()
+    public Task A_shape_with_more_filters_keeps_its_relations()
     {
         // The target is any type, which an event is too. The end that says more is meant.
         var evt = Stencil.Types().Implementing("IEvent");

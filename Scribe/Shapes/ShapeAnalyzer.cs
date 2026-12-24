@@ -48,10 +48,10 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
     public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
 
     /// <summary>
-    ///     Metadata names of the types that the markers look for. A marker with a type that doesn't exist
+    ///     Metadata names of the types that the filters look for. A filter with a type that doesn't exist
     ///     matches nothing and reports nothing. The test kit reads this to say so when a diagnostic is missing.
     /// </summary>
-    public ImmutableArray<string> MarkerTypes =>
+    public ImmutableArray<string> FilterTypes =>
         _shapes.SelectMany(static shape => shape.NamedTypes)
             .Concat(_usages.SelectMany(static usage => usage.NamedTypes))
             .Distinct()

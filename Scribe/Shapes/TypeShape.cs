@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Scribe;
 
 /// <summary>
-///     Describes a type: markers say which types the shape looks at, and rules say what must be true of
+///     Describes a type: filters say which types the shape looks at, and rules say what must be true of
 ///     them. Start one with <see cref="Stencil.Types"/>.
 /// </summary>
 /// <remarks>
@@ -53,9 +53,9 @@ public sealed partial class TypeShape : Shape
 
     internal override Shape WithoutRules() => With(_rules with { Checks = ShapeRules.Empty.Checks });
 
-    internal override Shape WithMarker(SymbolFilter marker) => WithFilter(marker);
+    internal override Shape AddFilter(SymbolFilter filter) => WithFilter(filter);
 
-    internal override bool HasMarkersOf(Shape other) =>
+    internal override bool HasFiltersOf(Shape other) =>
         other is TypeShape { _rules: var rules } && rules.Kinds == _rules.Kinds && rules.Filters == _rules.Filters;
 
     private TypeShape With(ShapeRules rules) => new(rules, _includesReferences, Label);

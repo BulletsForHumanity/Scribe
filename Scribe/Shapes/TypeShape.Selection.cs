@@ -49,7 +49,7 @@ public sealed partial class TypeShape
     ///     second call asks for both attributes.
     /// </summary>
     /// <remarks>
-    ///     The first attribute is the fastest marker for a generator, because the compiler keeps an index
+    ///     The first attribute is the fastest filter for a generator, because the compiler keeps an index
     ///     of them. Its arguments are in <see cref="ShapeMatch{TSymbol}.Attribute"/>.
     /// </remarks>
     /// <param name="metadataName">
@@ -126,7 +126,7 @@ public sealed partial class TypeShape
 
     /// <summary>
     ///     Look only at types nested directly inside a match of <paramref name="owner"/>. Only its
-    ///     markers count, not its rules. Use <c>MustBeNestedIn</c> to report the others.
+    ///     filters count, not its rules. Use <c>MustBeNestedIn</c> to report the others.
     /// </summary>
     public TypeShape NestedIn(TypeShape owner) =>
         WithFilter(SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner))));
@@ -141,7 +141,7 @@ public sealed partial class TypeShape
             : WithFilter(SymbolFilter.Where(type => predicate((INamedTypeSymbol)type)));
 
     /// <summary>
-    ///     Look only at types that have the markers of at least one alternative.
+    ///     Look only at types that have the filters of at least one alternative.
     /// </summary>
     /// <example>
     ///     <code>
@@ -150,7 +150,7 @@ public sealed partial class TypeShape
     ///             type =&gt; type.WithAttribute("Shop.WidgetAttribute"))
     ///     </code>
     /// </example>
-    /// <param name="alternatives">Each adds markers to an empty shape. Rules aren't allowed here.</param>
+    /// <param name="alternatives">Each adds filters to an empty shape. Rules aren't allowed here.</param>
     public TypeShape MatchingAnyOf(params Func<TypeShape, TypeShape>[] alternatives)
     {
         if (alternatives is null || alternatives.Length == 0)
@@ -164,7 +164,7 @@ public sealed partial class TypeShape
             if (!rules.Checks.IsEmpty)
             {
                 throw new ArgumentException(
-                    "An alternative can only have markers. To choose between rules, use Stencil.OneOf.",
+                    "An alternative can only have filters. To choose between rules, use Stencil.OneOf.",
                     nameof(alternatives));
             }
 
@@ -181,13 +181,13 @@ public sealed partial class TypeShape
     ///     them: a project reports its own mistakes, so an analyzer still checks this project alone.
     /// </summary>
     /// <remarks>
-    ///     Needs an <c>Implementing</c>, <c>DerivedFrom</c> or <c>WithAttribute</c> marker. Without one,
+    ///     Needs an <c>Implementing</c>, <c>DerivedFrom</c> or <c>WithAttribute</c> filter. Without one,
     ///     every type of the framework would have to be read.
     /// </remarks>
     public TypeShape IncludingReferences() => new(_rules, includesReferences: true, Label);
 
     /// <summary>
-    ///     Every type that this shape looks at, for an analyzer of your own. Only markers count. After
+    ///     Every type that this shape looks at, for an analyzer of your own. Only filters count. After
     ///     <see cref="IncludingReferences"/>, types from references are in the list too.
     /// </summary>
     /// <param name="compilation">The compilation to search. That happens once for each compilation.</param>
@@ -254,7 +254,7 @@ public sealed partial class TypeShape
 
     /// <summary>
     ///     Require the type to be nested directly inside a match of <paramref name="owner"/>. Only the
-    ///     markers of <paramref name="owner"/> count.
+    ///     filters of <paramref name="owner"/> count.
     /// </summary>
     public TypeShape MustBeNestedIn(TypeShape owner, DiagnosticSpec? spec = null)
     {

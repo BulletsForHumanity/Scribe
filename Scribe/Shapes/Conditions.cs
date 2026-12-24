@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Scribe;
 
-/// <summary>Markers that look at what a symbol contains or is related to, and rules that depend on them.</summary>
+/// <summary>Filters that look at what a symbol contains or is related to, and rules that depend on them.</summary>
 public static class Conditions
 {
     /// <summary>
@@ -29,7 +29,7 @@ public static class Conditions
     ///     Add rules that only hold for some matches: <c>Handler.When(it => it.Concrete(), then => then.MustBeSealed())</c>.
     /// </summary>
     /// <param name="shape">The shape.</param>
-    /// <param name="condition">Adds markers. The rules hold for matches that have them all.</param>
+    /// <param name="condition">Adds filters. The rules hold for matches that have them all.</param>
     /// <param name="then">Adds the rules for those.</param>
     /// <param name="otherwise">Adds rules for the other matches.</param>
     public static TShape When<TShape>(
@@ -58,7 +58,7 @@ public static class Conditions
         var chosen = condition(bare);
         if (chosen.Definition.Checks.Any())
         {
-            throw new ArgumentException("A condition takes markers, such as Concrete(). Rules belong in the next argument.", nameof(condition));
+            throw new ArgumentException("A condition takes filters, such as Concrete(). Rules belong in the next argument.", nameof(condition));
         }
 
         var rules = Rules(bare, then, nameof(then)).Select(check => OnlyIf(check, chosen, expected: true));
@@ -76,9 +76,9 @@ public static class Conditions
         where TShape : Shape
     {
         var shape = add(bare);
-        return shape.HasMarkersOf(bare)
+        return shape.HasFiltersOf(bare)
             ? shape.Definition.Checks
-            : throw new ArgumentException("Only rules can be added here. Markers belong in the condition.", argument);
+            : throw new ArgumentException("Only rules can be added here. Filters belong in the condition.", argument);
     }
 
     private static ShapeCheck OnlyIf(ShapeCheck check, Shape condition, bool expected)
@@ -93,7 +93,7 @@ public static class Conditions
 
     private static TShape With<TShape>(TShape shape, CountingRules.Countable part)
         where TShape : Shape =>
-        (TShape)shape.WithMarker(SymbolFilter.Where(
+        (TShape)shape.AddFilter(SymbolFilter.Where(
             (symbol, compilation) => part.Find(symbol, compilation, CancellationToken.None).Any(),
             (part.IsInside ? "with " : "related to ") + part.What.Definition.DescribeOne()));
 }

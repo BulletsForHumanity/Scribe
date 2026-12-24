@@ -12,7 +12,7 @@ namespace Scribe;
 /// <example>
 ///     <code>
 ///         TypeShape widget = Stencil.Types()
-///             .Implementing("Shop.IWidget")   // marker: other types are skipped
+///             .Implementing("Shop.IWidget")   // filter: other types are skipped
 ///             .Concrete()
 ///             .MustBeRecord()                 // rule: reported as an error
 ///             .ShouldBeSealed();              // rule: reported as a warning
@@ -23,7 +23,7 @@ public static partial class Stencil
     // GetCallingAssembly finds the author's RuleIds, and would find another one from an inlined method.
 
     /// <summary>
-    ///     Look at types of every kind. Identify them with markers such as
+    ///     Look at types of every kind. Identify them with filters such as
     ///     <see cref="TypeShape.Implementing(string)"/> before adding rules, or the rules apply to
     ///     every type in the project.
     /// </summary>
@@ -141,7 +141,7 @@ public static partial class Stencil
     ///     Compose alternatives. A type passes when it satisfies all rules of at least one of them.
     ///     When none is satisfied, a single diagnostic lists what each one is missing.
     /// </summary>
-    /// <param name="alternatives">Two or more shapes, each with its own markers and rules.</param>
+    /// <param name="alternatives">Two or more shapes, each with its own filters and rules.</param>
     public static OneOfTypeShape OneOf(params TypeShape[] alternatives) =>
         new(alternatives, fusionSpec: null);
 
@@ -153,7 +153,7 @@ public static partial class Stencil
         new([first, second], spec);
 
     /// <summary>Compose alternatives, with your own diagnostic for when none of them fits.</summary>
-    /// <param name="alternatives">Two or more shapes, each with its own markers and rules.</param>
+    /// <param name="alternatives">Two or more shapes, each with its own filters and rules.</param>
     /// <param name="spec">The diagnostic.</param>
     public static OneOfTypeShape OneOf(TypeShape[] alternatives, DiagnosticSpec spec) =>
         new(alternatives, spec);

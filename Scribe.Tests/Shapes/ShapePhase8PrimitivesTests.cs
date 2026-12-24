@@ -87,11 +87,11 @@ public class ShapePhase8PrimitivesTests
     }
 
     [Fact]
-    public void MustExtend_emits_SCRIBE009_and_encodes_base_class_in_fix_properties()
+    public void MustDeriveFrom_emits_SCRIBE009_and_encodes_base_class_in_fix_properties()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
-            .MustExtend("MyBase")
+            .MustDeriveFrom("MyBase")
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
@@ -109,11 +109,11 @@ public class MyBase { }
     }
 
     [Fact]
-    public void MustExtend_emits_nothing_when_already_extends()
+    public void MustDeriveFrom_emits_nothing_when_already_extends()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
-            .MustExtend("MyBase")
+            .MustDeriveFrom("MyBase")
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
@@ -125,11 +125,11 @@ public class MyBase { }
     }
 
     [Fact]
-    public async Task MustExtend_fix_inserts_base_class_at_head_of_base_list()
+    public async Task MustDeriveFrom_fix_inserts_base_class_at_head_of_base_list()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
-            .MustExtend("MyBase")
+            .MustDeriveFrom("MyBase")
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"

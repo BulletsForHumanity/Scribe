@@ -31,10 +31,10 @@ public static class OrderRules
 `[ScribeRules]` makes Scribe write `OrderRulesAnalyzer`, and `OrderRulesFixes` if the project references `BulletsForHumanity.Scribe.Fixes`.
 
 1. **Start:** `Stencil.Types()`, `Methods()`, `Properties()`, `Fields()`, `Parameters()` and others. For code inside methods: `Calls()`, `Creations()`, `Reads()`, `Writes()`, `Throws()`, `Awaits()`, `Lambdas()`.
-2. **Marker**, says which ones you mean and skips the rest silently: `WithAttribute`, `Implementing`, `DerivedFrom`, `Named`, `InNamespace`, `Matching`.
+2. **Filter**, says which ones you mean and skips the rest silently: `WithAttribute`, `Implementing`, `DerivedFrom`, `Named`, `InNamespace`, `Matching`.
 3. **Rule**, reports: `Must…` is an error, `Should…` a warning, `Could…` a suggestion.
 
-- **Never put a requirement in a marker.** `OfKind(TypeKinds.Record)` skips a class that should have been a record. Use `MustBeRecord()`.
+- **Never put a requirement in a filter.** `OfKind(TypeKinds.Record)` skips a class that should have been a record. Use `MustBeRecord()`.
 - **Name types by metadata name:** ``Shop.Handler`1`` for a generic type, `Shop.Outer+Inner` for a nested one. A misspelled name matches nothing and reports nothing, so test every rule with code that breaks it.
 - `CalledA` changes only the word in messages. For your own text, pass it after the ID: `.MustBeSealed("SHOP001", "'{0}' is an order, so seal it")`.
 - **The ID or your own diagnostic is always the last argument.**
@@ -95,7 +95,7 @@ public sealed class OrderGenerator : IIncrementalGenerator
 - **Generate for types that break a rule too.** Missing code causes errors that hide the real one. When you add to a user's type, use `MustBePartial` and call `s_orders.ReportMissingPartial(context)`: the compiler hides an analyzer's error about a missing `partial`.
 - **Search referenced projects** with `IncludingReferences()` on the shape.
 - Use `found.FileName` for the file and `found.Fqn` for the type's name in code.
-- `WithAttribute` is the fastest marker.
+- `WithAttribute` is the fastest filter.
 - **Don't write these yourself:** `context.Implement(shape, ValueFeatures.All)` for parsing, formatting, comparison and JSON of a type that wraps a value (add `| ValueFeatures.WherePossible` when values such as enums can't do everything), `context.FillMarkedMethods(…)` for registrations in a partial method, and `provider.OnlyWhen(context, condition)` for output that depends on a package or a project setting.
 
 ## Tests
@@ -118,10 +118,10 @@ With `BulletsForHumanity.Scribe.Testing`:
 - **`SCRIBE9xx` in your own build** is about your rules or generator: a model that breaks caching (901, 902), slow generated code (903), a reserved or invalid ID (905, 906), or a broken pattern, name or count (907). Fix it, because your users would only see that rules are missing.
 - **CS8032 in a user's build:** the rules class failed to load, so none of its rules run.
 - **CS8785 in a user's build:** the generator failed and wrote nothing. Two files with the same name are the usual cause, so use `found.FileName`.
-- **A rule reports nothing:** check the metadata name first, then whether a marker skips the type.
+- **A rule reports nothing:** check the metadata name first, then whether a filter skips the type.
 
 ## More
 
-- [The Shape DSL](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/dsl.md): every marker, rule and relation
+- [The Shape DSL](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/dsl.md): every filter, rule and relation
 - [Writing Generators](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/writing-generators.md)
 - [Gallery](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/gallery.md): well-known generators and analyzers in a few lines

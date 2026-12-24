@@ -14,7 +14,7 @@ internal static class Wording
             ? constructor.ContainingType.Name
             : symbol is IPropertySymbol { IsIndexer: true } ? "this[]" : symbol.Name;
 
-    /// <summary>A noun and what the markers say about it, such as <c>methods with [Applies]</c>.</summary>
+    /// <summary>A noun and what the filters say about it, such as <c>methods with [Applies]</c>.</summary>
     public static string Describe(string noun, IEnumerable<SymbolFilter> filters, bool plural) =>
         string.Join(
             " ",

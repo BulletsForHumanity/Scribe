@@ -36,11 +36,11 @@ internal static class TypeDraft
     ];
 
     /// <summary>
-    ///     A declaration with the markers of <paramref name="rules"/>, without an accessibility. The code fix
-    ///     brings it in line with the rules. <see langword="null"/> when a marker needs type arguments that
+    ///     A declaration with the filters of <paramref name="rules"/>, without an accessibility. The code fix
+    ///     brings it in line with the rules. <see langword="null"/> when a filter needs type arguments that
     ///     nobody knows.
     /// </summary>
-    /// <param name="rules">The markers.</param>
+    /// <param name="rules">The filters.</param>
     /// <param name="name">Name of the new type.</param>
     /// <param name="known">Parts whose type arguments are known.</param>
     public static string? Write(ShapeRules rules, string name, params Addition[] known)
@@ -49,12 +49,12 @@ internal static class TypeDraft
         var parts = known.ToList();
         foreach (var part in rules.Filters.Select(static filter => filter.Part).Where(static part => part is not null))
         {
-            if (parts.Any(other => other.Marker == part!.Marker))
+            if (parts.Any(other => other.TypeName == part!.TypeName))
             {
                 continue;
             }
 
-            if (part!.Marker!.Contains('`'))
+            if (part!.TypeName!.Contains('`'))
             {
                 return null;
             }
@@ -84,8 +84,8 @@ internal static class TypeDraft
         var words = shape.Label.Name;
         if (words is null)
         {
-            var marker = MetadataName.Short(shape.Rules.MarkerTypes.FirstOrDefault() ?? "Type");
-            words = marker.Length > 2 && marker[0] == 'I' && char.IsUpper(marker[1]) ? marker.Substring(1) : marker;
+            var name = MetadataName.Short(shape.Rules.FilterTypes.FirstOrDefault() ?? "Type");
+            words = name.Length > 2 && name[0] == 'I' && char.IsUpper(name[1]) ? name.Substring(1) : name;
         }
 
         return owner.Name + string.Concat(words.Split(' ', '-')

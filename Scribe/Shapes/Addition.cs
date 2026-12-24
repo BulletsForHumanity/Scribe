@@ -25,8 +25,8 @@ internal enum AdditionKind
 /// <param name="Kind">Where it goes.</param>
 /// <param name="Text">The code.</param>
 /// <param name="Shown">What the title of the code fix says is added.</param>
-/// <param name="Marker">Metadata name of the attribute or base type, if it is one.</param>
-internal sealed record Addition(AdditionKind Kind, string Text, string Shown, string? Marker = null)
+/// <param name="TypeName">Metadata name of the attribute or base type, if it is one.</param>
+internal sealed record Addition(AdditionKind Kind, string Text, string Shown, string? TypeName = null)
 {
     /// <summary>The attribute or base type <paramref name="metadataName"/>, with its type arguments.</summary>
     public static Addition Of(AdditionKind kind, string metadataName, params string[] typeArguments)

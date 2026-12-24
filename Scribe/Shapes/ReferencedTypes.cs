@@ -7,26 +7,26 @@ using Microsoft.CodeAnalysis;
 
 namespace Scribe;
 
-/// <summary>Types in referenced projects and packages that may have to do with a marker.</summary>
+/// <summary>Types in referenced projects and packages that may match a shape.</summary>
 internal static class ReferencedTypes
 {
     /// <summary>
-    ///     Visit every type in the assemblies that know one of <paramref name="markerNames"/>. The others
+    ///     Visit every type in the assemblies that know one of <paramref name="typeNames"/>. The others
     ///     are skipped, which keeps this from walking the whole framework.
     /// </summary>
     public static void Visit(
         Compilation compilation,
-        ImmutableArray<string> markerNames,
+        ImmutableArray<string> typeNames,
         Action<INamedTypeSymbol> visitor,
         CancellationToken ct)
     {
-        var usesMarker = new Dictionary<IAssemblySymbol, bool>(SymbolEqualityComparer.Default);
-        foreach (var marker in markerNames.SelectMany(name => MetadataName.Resolve(compilation, name)))
+        var usesType = new Dictionary<IAssemblySymbol, bool>(SymbolEqualityComparer.Default);
+        foreach (var named in typeNames.SelectMany(name => MetadataName.Resolve(compilation, name)))
         {
-            usesMarker[marker.ContainingAssembly] = true;
+            usesType[named.ContainingAssembly] = true;
         }
 
-        if (usesMarker.Count == 0)
+        if (usesType.Count == 0)
         {
             return;
         }
@@ -34,7 +34,7 @@ internal static class ReferencedTypes
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
             ct.ThrowIfCancellationRequested();
-            if (Uses(assembly, usesMarker))
+            if (Uses(assembly, usesType))
             {
                 NamespaceWalker.Walk(assembly.GlobalNamespace, type => visitor(type), ct);
             }
@@ -42,19 +42,19 @@ internal static class ReferencedTypes
     }
 
     /// <summary>
-    ///     Names of the referenced types that inherit from one of <paramref name="markerNames"/> and that
+    ///     Names of the referenced types that inherit from one of <paramref name="typeNames"/> and that
     ///     a type in this project could inherit from in turn.
     /// </summary>
     public static EquatableArray<string> InheritorsOf(
-        Compilation compilation, ImmutableArray<string> markerNames, CancellationToken ct)
+        Compilation compilation, ImmutableArray<string> typeNames, CancellationToken ct)
     {
-        var filters = markerNames
+        var filters = typeNames
             .SelectMany(static name => new[] { SymbolFilter.Implementing(name), SymbolFilter.DerivedFrom(name) })
             .ToList();
         var names = new SortedSet<string>(StringComparer.Ordinal);
         Visit(
             compilation,
-            markerNames,
+            typeNames,
             type =>
             {
                 if (!type.IsSealed && filters.Any(filter => filter.Passes(type, compilation)))
@@ -67,7 +67,7 @@ internal static class ReferencedTypes
     }
 
     // Through other assemblies too: metadata only lists what an assembly names itself, and a type can
-    // get the marker from a base class somewhere else.
+    // inherit the type from a base class somewhere else.
     private static bool Uses(IAssemblySymbol assembly, Dictionary<IAssemblySymbol, bool> known)
     {
         if (known.TryGetValue(assembly, out var uses))

@@ -5,7 +5,7 @@
 | Path | Holds |
 | --- | --- |
 | `Scribe/Quill*.cs` | The source writer. `Quill.Usings.cs` shortens type names marked with `@` |
-| `Scribe/Shapes/` | The Shape DSL. `Stencil.cs` starts a shape, `TypeShape*.cs` and `MemberShapes.cs` hold markers and rules, `Relation.cs` links shapes, `ShapeAnalyzer.cs` runs them |
+| `Scribe/Shapes/` | The Shape DSL. `Stencil.cs` starts a shape, `TypeShape*.cs` and `MemberShapes.cs` hold filters and rules, `Relation.cs` links shapes, `ShapeAnalyzer.cs` runs them |
 | `Scribe/Output/` | Filling marked methods, and output that depends on a condition |
 | `Scribe/Cache/` | Values that are safe to keep in an incremental pipeline: `EquatableArray`, `LocationInfo`, `ReferenceSetComparer` |
 | `Scribe/Attributes/` | Reading attribute data |

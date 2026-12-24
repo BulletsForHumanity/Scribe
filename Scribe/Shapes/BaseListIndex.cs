@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Scribe;
 
 /// <summary>
-///     Finds types that may inherit from a marker, by reading only syntax. Loading the symbol of every
+///     Finds types that may inherit from a given type, by reading only syntax. Loading the symbol of every
 ///     type is what makes a generator slow while someone types, so symbols are loaded just for the
 ///     candidates found here.
 /// </summary>
@@ -25,10 +25,10 @@ internal static class BaseListIndex
 
     /// <summary>
     ///     Whether names in base lists are enough to find every type that inherits from
-    ///     <paramref name="marker"/>. They aren't for framework types, because the compiler adds some of
+    ///     <paramref name="baseType"/>. They aren't for framework types, because the compiler adds some of
     ///     them itself, such as <c>IEquatable</c> to a record.
     /// </summary>
-    public static bool CanFind(string marker) => !marker.StartsWith("System.", StringComparison.Ordinal);
+    public static bool CanFind(string baseType) => !baseType.StartsWith("System.", StringComparison.Ordinal);
 
     /// <summary>The names in one file. Shapes share them, so a file is read once per edit.</summary>
     public static EquatableArray<Entry> Read(SyntaxTree tree, CancellationToken ct)

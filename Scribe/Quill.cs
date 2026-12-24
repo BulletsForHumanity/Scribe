@@ -215,7 +215,7 @@ public sealed partial class Quill()
     ///     <para>
     ///         Each marked type reference (<c>global::Ns.@Type</c>) is shortened to <c>Type</c>, and
     ///         <c>using Ns;</c> is added. It stays qualified when the short name could mean something
-    ///         else in this file. References without a marker are never changed.
+    ///         else in this file. References without an <c>@</c> are never changed.
     ///     </para>
     ///     <para>
     ///         If a <see cref="ScribeHeaderAttribute"/> was discovered (or set via <see cref="Header"/>),

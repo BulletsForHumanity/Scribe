@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis;
 namespace Scribe;
 
 /// <summary>
-///     Describes symbols of one kind, such as types or methods: markers say which ones the shape looks
+///     Describes symbols of one kind, such as types or methods: filters say which ones the shape looks
 ///     at, and rules say what must be true of them. <see cref="Stencil"/> starts one.
 /// </summary>
 /// <remarks>
@@ -26,7 +26,7 @@ public abstract class Shape : RuleSource
     private protected abstract ShapeDefinition CreateDefinition();
 
     /// <summary>
-    ///     Whether this shape looks at <paramref name="symbol"/>, for an analyzer of your own. Only markers
+    ///     Whether this shape looks at <paramref name="symbol"/>, for an analyzer of your own. Only filters
     ///     count: a symbol that breaks a rule still matches.
     /// </summary>
     /// <param name="symbol">Any symbol. One of another kind doesn't match.</param>
@@ -46,16 +46,16 @@ public abstract class Shape : RuleSource
 
     internal abstract Shape WithLabel(ShapeLabel label);
 
-    /// <summary>The same markers and name, without rules.</summary>
+    /// <summary>The same filters and name, without rules.</summary>
     internal abstract Shape WithoutRules();
 
-    internal abstract Shape WithMarker(SymbolFilter marker);
+    internal abstract Shape AddFilter(SymbolFilter filter);
 
     /// <summary>
-    ///     Whether this and <paramref name="other"/> were built from the same markers. Adding a rule or a
+    ///     Whether this and <paramref name="other"/> were built from the same filters. Adding a rule or a
     ///     name keeps them the same.
     /// </summary>
-    internal abstract bool HasMarkersOf(Shape other);
+    internal abstract bool HasFiltersOf(Shape other);
 
     internal sealed override IEnumerable<ShapeDefinition> Definitions => [Definition];
 

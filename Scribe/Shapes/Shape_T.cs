@@ -50,7 +50,7 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
     ///     <c>[DiagnosticAnalyzer]</c> to ship it.
     /// </summary>
     /// <remarks>
-    ///     A <c>MustImplement</c> or <c>MustExtend</c> check whose type doesn't exist in the
+    ///     A <c>MustImplement</c> or <c>MustDeriveFrom</c> check whose type doesn't exist in the
     ///     compilation can't run. The analyzer reports that once, as <c>SCRIBE493</c>, if the
     ///     shape matched any type.
     /// </remarks>
@@ -122,17 +122,17 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
     private IncrementalValuesProvider<ShapedSymbol<TModel>> FromBaseLists(
         IncrementalGeneratorInitializationContext context)
     {
-        var markers = Definition.InheritedTypes;
+        var inherited = Definition.InheritedTypes;
         var files = context.CompilationProvider
             .SelectMany(static (compilation, _) => compilation.SyntaxTrees)
             .Select(BaseListIndex.Read)
             .Collect();
         var bases = context.CompilationProvider
             .WithComparer(ReferenceSetComparer.Instance)
-            .Select((compilation, ct) => ReferencedTypes.InheritorsOf(compilation, markers, ct));
+            .Select((compilation, ct) => ReferencedTypes.InheritorsOf(compilation, inherited, ct));
         return files.Combine(bases)
             .Select((input, ct) => BaseListIndex.Follow(
-                input.Left, markers.Select(MetadataName.Short).Concat(input.Right), ct))
+                input.Left, inherited.Select(MetadataName.Short).Concat(input.Right), ct))
             .Combine(context.CompilationProvider)
             .SelectMany((input, ct) => Load(input.Left, input.Right, ct));
     }

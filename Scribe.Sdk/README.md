@@ -23,7 +23,7 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -109,7 +109,7 @@ For a generator or analyzer that only serves its own solution, set the project t
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -122,7 +122,9 @@ Reference it from the projects that use it:
 
 This is a project reference, so the generator is always built from the source in your solution. In a project that doesn't use the Scribe SDK, write the `ProjectReference` yourself, with `OutputItemType="Analyzer"` and `ReferenceOutputAssembly="false"`.
 
-If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in the consuming project. It then uses the package that each Debug build of the generator writes to `$(ScribeRoot)/.artifacts/packages`. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
+A `Meta` project is never published by accident: `dotnet pack` leaves it out, unless you set `IsPackable` to `true`.
+
+If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in the consuming project. It then uses the package that each local Debug build of the generator writes to `$(ScribeRoot)/.artifacts/packages`. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
 
 ## Links
 

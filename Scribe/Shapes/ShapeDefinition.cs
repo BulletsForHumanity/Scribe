@@ -32,9 +32,9 @@ internal abstract class ShapeDefinition
     /// <summary>
     ///     Types of which a match has to use at least one, or empty when the shape doesn't name any.
     /// </summary>
-    public abstract ImmutableArray<string> MarkerTypes { get; }
+    public abstract ImmutableArray<string> FilterTypes { get; }
 
-    /// <summary>Every type that a marker names. Without it in the project, the marker matches nothing.</summary>
+    /// <summary>Every type that a filter names. Without it in the project, the filter matches nothing.</summary>
     public abstract IEnumerable<string> NamedTypes { get; }
 
     /// <summary>
@@ -73,7 +73,7 @@ internal abstract class ShapeDefinition
     /// <summary>The candidate that <paramref name="node"/> declares.</summary>
     public abstract ISymbol? SymbolOf(SyntaxNode node, SemanticModel model, CancellationToken ct);
 
-    /// <summary>Whether <paramref name="symbol"/> has the right kind and every marker.</summary>
+    /// <summary>Whether <paramref name="symbol"/> has the right kind and every filter.</summary>
     public abstract bool AppliesTo(ISymbol symbol, Compilation compilation);
 
     /// <summary>What is wrong with a match.</summary>
@@ -84,7 +84,7 @@ internal abstract class ShapeDefinition
 
     /// <summary>
     ///     Whether this shape surely matches everything that <paramref name="other"/> does, because
-    ///     <paramref name="other"/> was built from it, or from the same start, by adding markers.
+    ///     <paramref name="other"/> was built from it, or from the same start, by adding filters.
     /// </summary>
     public abstract bool Covers(ShapeDefinition other);
 

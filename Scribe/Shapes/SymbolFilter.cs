@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Scribe;
 
 /// <summary>
-///     One marker of a shape. A symbol that doesn't pass is skipped without a diagnostic.
+///     One filter of a shape. A symbol that doesn't pass is skipped without a diagnostic.
 /// </summary>
 /// <param name="Passes">Whether the shape looks at the symbol.</param>
 /// <param name="AnyOfTypes">
@@ -39,7 +39,7 @@ internal sealed record SymbolFilter(
     /// <summary>
     ///     Types of which a match has to use at least one, or empty when no filter names a type.
     /// </summary>
-    public static ImmutableArray<string> MarkerTypes(ImmutableArray<SymbolFilter> filters) =>
+    public static ImmutableArray<string> FilterTypes(ImmutableArray<SymbolFilter> filters) =>
         filters.Select(static filter => filter.AnyOfTypes).FirstOrDefault(static names => !names.IsEmpty)
             is { IsDefault: false } names
                 ? names
@@ -138,7 +138,7 @@ internal sealed record SymbolFilter(
             (symbol is IParameterSymbol or ITypeParameterSymbol ? symbol.ContainingSymbol : symbol.ContainingType)
                 is { } container
             && owner.Definition.AppliesTo(container, compilation),
-        owner.Definition.MarkerTypes,
+        owner.Definition.FilterTypes,
         Phrase: "in " + owner.Definition.DescribeOne())
     {
         NamedTypes = owner.Definition.NamedTypes.ToImmutableArray(),
@@ -149,7 +149,7 @@ internal sealed record SymbolFilter(
         // Only useful to narrow the search when every alternative names a type.
         var inherited = alternatives.Select(InheritedTypes).ToList();
         var isInherited = inherited.All(static names => !names.IsEmpty);
-        var types = isInherited ? inherited : alternatives.Select(MarkerTypes).ToList();
+        var types = isInherited ? inherited : alternatives.Select(FilterTypes).ToList();
         return new SymbolFilter(
             (symbol, compilation) => alternatives.Any(filters =>
                 filters.All(filter => filter.Passes(symbol, compilation))),

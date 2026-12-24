@@ -13,7 +13,7 @@ namespace Scribe;
 ///     parameters and so on.
 /// </summary>
 /// <remarks>
-///     <para>What is counted is itself a shape. Only its markers matter here. Its own rules are reported by
+///     <para>What is counted is itself a shape. Only its filters matter here. Its own rules are reported by
 ///     its own analyzer.</para>
 ///     <para>Something missing is reported on the name of the container, and something that is too many on each
 ///     one of them. Only what the container declares itself counts, unless the shape says
@@ -28,7 +28,7 @@ public static partial class CountingRules
 {
     /// <summary>
     ///     What messages call a match of this shape, such as <c>apply method</c>. Without it they describe
-    ///     the markers: <c>method with [Applies]</c>. A message that starts with "Type" or "Member" starts with
+    ///     the filters: <c>method with [Applies]</c>. A message that starts with "Type" or "Member" starts with
     ///     this name instead.
     /// </summary>
     /// <param name="shape">The shape to name.</param>
@@ -254,10 +254,10 @@ public static partial class CountingRules
                 + "Keep the shape in a variable, and use that one here and in RelatedTo.",
                 nameof(owner));
 
-        // The shape itself, or one with more markers. When both ends would do, the one with more markers is meant.
+        // The shape itself, or one with more filters. When both ends would do, the one with more filters is meant.
         private static bool IsEnd(Shape owner, Shape end, Shape other) =>
-            owner.HasMarkersOf(end)
-            || (!owner.HasMarkersOf(other)
+            owner.HasFiltersOf(end)
+            || (!owner.HasFiltersOf(other)
                 && end.Definition.Covers(owner.Definition)
                 && (!other.Definition.Covers(owner.Definition)
                     || (other.Definition.Covers(end.Definition) && !end.Definition.Covers(other.Definition))));

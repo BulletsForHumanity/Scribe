@@ -17,7 +17,7 @@ internal sealed class TypeDefinition : ShapeDefinition
     /// <param name="alternatives">One entry for a plain shape, several for a <c>OneOf</c>.</param>
     /// <param name="fusion">The diagnostic of a <c>OneOf</c>, or <see langword="null"/> for a plain shape.</param>
     /// <param name="includesReferences">Whether generators also get types from referenced projects.</param>
-    /// <param name="name">What messages call a match, or <see langword="null"/> to describe the markers.</param>
+    /// <param name="name">What messages call a match, or <see langword="null"/> to describe the filters.</param>
     public TypeDefinition(
         ImmutableArray<ShapeRules> alternatives,
         DiagnosticDescriptor? fusion,
@@ -41,10 +41,10 @@ internal sealed class TypeDefinition : ShapeDefinition
 
     public override string? Attribute { get; }
 
-    public override ImmutableArray<string> MarkerTypes =>
-        _alternatives.Any(static rules => rules.MarkerTypes.IsEmpty)
+    public override ImmutableArray<string> FilterTypes =>
+        _alternatives.Any(static rules => rules.FilterTypes.IsEmpty)
             ? ImmutableArray<string>.Empty
-            : _alternatives.SelectMany(static rules => rules.MarkerTypes).Distinct().ToImmutableArray();
+            : _alternatives.SelectMany(static rules => rules.FilterTypes).Distinct().ToImmutableArray();
 
     public override IEnumerable<string> NamedTypes =>
         _alternatives.SelectMany(static rules => rules.Filters).SelectMany(static filter => filter.NamedTypes);

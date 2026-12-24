@@ -42,7 +42,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | --- | --- |
 | [README](../README.md) | Overview, quick start, component table, doc index |
 | [Glossary](../docs/glossary.md) | What the terms of the Shape DSL and the text-emission primitives mean |
-| [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: markers, rules, counting, relations, what code does |
+| [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: filters, rules, counting, relations, what code does |
 | [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide, marked methods, conditional output, ready-made implementations, performance |
 | [Project Setup](../docs/project-setup.md) | .csproj configuration, packaging, Stubs, LocalDev multi-repo workflow with automatic local NuGet resolution |
 | [Gallery](../docs/gallery.md) | Well-known generators and analyzers, written with Scribe |
@@ -63,7 +63,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | --- | --- |
 | **Stencil** | Where a shape starts: `Stencil.Types()`, `Stencil.Methods()` and the others. |
 | **Shape** | Which code you mean and what must be true of it. Drives an analyzer, code fixes and a generator. |
-| **Marker / Rule** | A marker says which symbols a shape means and skips the rest silently. A rule (`Must`, `Should`, `Could`) reports. |
+| **Filter / Rule** | A filter says which symbols a shape means and skips the rest silently. A rule (`Must`, `Should`, `Could`) reports. |
 | **Relation** | How matches of one shape point at matches of another. |
 | **Quill** | The fluent source builder — handles indentation, blank-line separation, using directives, namespaces, and XML documentation. |
 | **Template** | Structured output template for generated code. |
@@ -76,7 +76,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. `<ScribeHeader>false</ScribeHeader>` turns the header off. |
 | **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations), each guarded by the framework version that added the real type. |
 | **LocalDev** | Build infrastructure (MSBuild props/targets) for multi-repo local NuGet package development. Auto-packs, generates version overrides, registers local package sources. |
-| **Type marker** | The `@` in `global::Ns.@Type`. Quill shortens a marked reference and adds its using. Unmarked references are never changed. |
+| **`@` before a type** | In `global::Ns.@Type`, lets Quill shorten the reference and add its using. References without it are never changed. |
 
 ---
 

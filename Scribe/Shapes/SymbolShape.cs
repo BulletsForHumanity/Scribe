@@ -37,9 +37,9 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
     internal sealed override Shape WithoutRules() =>
         With(Rules with { Checks = ImmutableArray<ShapeCheck>.Empty });
 
-    internal sealed override Shape WithMarker(SymbolFilter marker) => WithFilter(marker);
+    internal sealed override Shape AddFilter(SymbolFilter filter) => WithFilter(filter);
 
-    internal sealed override bool HasMarkersOf(Shape other) =>
+    internal sealed override bool HasFiltersOf(Shape other) =>
         other is TSelf { Rules: var rules } && rules.Subject == Rules.Subject && rules.Filters == Rules.Filters;
 
     private protected TSelf With(MemberRules rules) => Create(rules, Label);
@@ -48,7 +48,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
         With(Rules with { Filters = Rules.Filters.Add(filter) });
 
     // ───────────────────────────────────────────────────────────────
-    //  Markers
+    //  Filters
     // ───────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -104,7 +104,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
 
     /// <summary>
     ///     Look only at symbols that sit directly inside a match of <paramref name="owner"/>. Only its
-    ///     markers count, not its rules. Use <c>MustBeDeclaredIn</c> to report the others.
+    ///     filters count, not its rules. Use <c>MustBeDeclaredIn</c> to report the others.
     /// </summary>
     public TSelf DeclaredIn(Shape owner) =>
         WithFilter(SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner))));
@@ -122,7 +122,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
     ///     Also look at referenced projects and packages. Only models from a generator include them: a
     ///     project reports its own mistakes.
     /// </summary>
-    /// <remarks>Needs a <c>WithAttribute</c> marker, or a <c>DeclaredIn</c> whose shape has a marker type.</remarks>
+    /// <remarks>Needs a <c>WithAttribute</c> filter, or a <c>DeclaredIn</c> whose shape has a filter type.</remarks>
     public TSelf IncludingReferences() => With(Rules with { IncludesReferences = true });
 
     // ───────────────────────────────────────────────────────────────
@@ -141,7 +141,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
 
     /// <summary>
     ///     Require every match to sit directly inside a match of <paramref name="owner"/>, such as apply
-    ///     methods in an aggregate. Only the markers of <paramref name="owner"/> count.
+    ///     methods in an aggregate. Only the filters of <paramref name="owner"/> count.
     /// </summary>
     public TSelf MustBeDeclaredIn(Shape owner, DiagnosticSpec? spec = null)
     {
