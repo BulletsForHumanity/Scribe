@@ -229,7 +229,7 @@ internal static class TypeCheckTable
             Doc: """
             <summary>
                 Require a nested type to be declared <c>private</c>. Top-level types cannot be
-                <c>private</c> — use <see cref="MustBeInternal"/> for that case.
+                <c>private</c> — use <c>MustBeInternal</c> for that case.
             </summary>
             """),
         new("MustNotBePrivate", "SCRIBE026", "Type must not be private",
@@ -315,7 +315,7 @@ internal static class TypeCheckTable
             <summary>
                 Require the type to be declared <c>readonly</c>. Vacuously satisfied for
                 reference types — the <c>readonly</c> modifier is a value-type concept, so
-                non-value-types pass this check. Pair with <see cref="MustBeValueType"/>
+                non-value-types pass this check. Pair with <c>MustBeValueType</c>
                 or a kind filter if you want a non-struct to also be rejected.
             </summary>
             """),

@@ -104,7 +104,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
 
     /// <summary>
     ///     Look only at symbols that sit directly inside a match of <paramref name="owner"/>. Only its
-    ///     markers count, not its rules. Use <see cref="MustBeDeclaredIn"/> to report the others.
+    ///     markers count, not its rules. Use <c>MustBeDeclaredIn</c> to report the others.
     /// </summary>
     public TSelf DeclaredIn(Shape owner) =>
         WithFilter(SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner))));
@@ -159,11 +159,11 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
             spec: spec);
     }
 
-    /// <summary>Warning-level variant of <see cref="MustBeDeclaredIn"/>.</summary>
+    /// <summary>Warning-level variant of <c>MustBeDeclaredIn</c>.</summary>
     public TSelf ShouldBeDeclaredIn(Shape owner, DiagnosticSpec? spec = null) =>
         MustBeDeclaredIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Warning));
 
-    /// <summary>Info-level variant of <see cref="MustBeDeclaredIn"/>.</summary>
+    /// <summary>Info-level variant of <c>MustBeDeclaredIn</c>.</summary>
     public TSelf CouldBeDeclaredIn(Shape owner, DiagnosticSpec? spec = null) =>
         MustBeDeclaredIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Info));
 

@@ -33,7 +33,7 @@ public static class OrderRules
 
 - **Never put a requirement in a marker.** `OfKind(TypeKinds.Record)` skips a class that should have been a record. Use `MustBeRecord()`.
 - **Name types by metadata name:** ``Shop.Handler`1`` for a generic type, `Shop.Outer+Inner` for a nested one. A misspelled name matches nothing and reports nothing, so test every rule with code that breaks it.
-- `CalledA` changes only the word in messages.
+- `CalledA` changes only the word in messages. For your own text, pass it after the ID: `.MustBeSealed("SHOP001", "'{0}' is an order, so seal it")`.
 - For anything without a built-in rule, use `Check`.
 
 What a type contains, and how types belong together:

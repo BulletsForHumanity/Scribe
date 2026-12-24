@@ -111,7 +111,7 @@ public sealed partial class TypeShape
 
     /// <summary>
     ///     Look only at types of some kinds. When the kind is a requirement, use
-    ///     <see cref="MustBeOfKind"/> instead, so that a marked type of the wrong kind is reported.
+    ///     <c>MustBeOfKind</c> instead, so that a marked type of the wrong kind is reported.
     /// </summary>
     public TypeShape OfKind(TypeKinds kinds) =>
         With(_rules with { Kinds = _rules.Kinds & ValidKinds(kinds) });
@@ -126,7 +126,7 @@ public sealed partial class TypeShape
 
     /// <summary>
     ///     Look only at types nested directly inside a match of <paramref name="owner"/>. Only its
-    ///     markers count, not its rules. Use <see cref="MustBeNestedIn"/> to report the others.
+    ///     markers count, not its rules. Use <c>MustBeNestedIn</c> to report the others.
     /// </summary>
     public TypeShape NestedIn(TypeShape owner) =>
         WithFilter(SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner))));
@@ -214,7 +214,7 @@ public sealed partial class TypeShape
 
     /// <summary>
     ///     Require one of several kinds, such as <c>TypeKinds.Class | TypeKinds.Record</c>. For the
-    ///     common cases there are shorter rules, such as <see cref="MustBeRecord"/>, which accepts both
+    ///     common cases there are shorter rules, such as <c>MustBeRecord</c>, which accepts both
     ///     kinds of record.
     /// </summary>
     public TypeShape MustBeOfKind(TypeKinds kinds, DiagnosticSpec? spec = null)
@@ -232,11 +232,11 @@ public sealed partial class TypeShape
             spec: spec);
     }
 
-    /// <summary>Warning-level variant of <see cref="MustBeOfKind"/>.</summary>
+    /// <summary>Warning-level variant of <c>MustBeOfKind</c>.</summary>
     public TypeShape ShouldBeOfKind(TypeKinds kinds, DiagnosticSpec? spec = null) =>
         MustBeOfKind(kinds, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Warning));
 
-    /// <summary>Info-level variant of <see cref="MustBeOfKind"/>.</summary>
+    /// <summary>Info-level variant of <c>MustBeOfKind</c>.</summary>
     public TypeShape CouldBeOfKind(TypeKinds kinds, DiagnosticSpec? spec = null) =>
         MustBeOfKind(kinds, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Info));
 
@@ -259,11 +259,11 @@ public sealed partial class TypeShape
             spec: spec);
     }
 
-    /// <summary>Warning-level variant of <see cref="MustBeNestedIn"/>.</summary>
+    /// <summary>Warning-level variant of <c>MustBeNestedIn</c>.</summary>
     public TypeShape ShouldBeNestedIn(TypeShape owner, DiagnosticSpec? spec = null) =>
         MustBeNestedIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Warning));
 
-    /// <summary>Info-level variant of <see cref="MustBeNestedIn"/>.</summary>
+    /// <summary>Info-level variant of <c>MustBeNestedIn</c>.</summary>
     public TypeShape CouldBeNestedIn(TypeShape owner, DiagnosticSpec? spec = null) =>
         MustBeNestedIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Info));
 

@@ -111,14 +111,14 @@ Two rules may share an ID when they belong together, such as the right name and 
 | 400 to 489 | What code does |
 | 490 to 499 | The shape itself |
 
-To change one rule, pass the ID, or a `DiagnosticSpec` for its message and severity too:
+To change one rule, pass the ID, or the ID and a message. A `DiagnosticSpec` also changes the severity, the place that is reported and the code fix. In a message, `{0}` is usually the name of the match:
 
 ```csharp
 public static readonly TypeShape Command =
     Stencil.Types()
         .Implementing("Shop.ICommand")
         .MustBeSealed("SHOP1000")
-        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP1001", Message: "Name '{0}' has to end with Command"))
+        .MustBeNamed("Command$", "SHOP1001", "Name '{0}' has to end with Command")
         .CalledA("command");
 ```
 

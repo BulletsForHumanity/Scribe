@@ -153,7 +153,7 @@ internal static class MemberCheckTable
             Doc: """
             <summary>
                 Require the <c>async</c> modifier. To accept any method that returns a task, use
-                <see cref="MustReturn"/>.
+                <c>MustReturn</c>.
             </summary>
             """) { On = s_methods },
         new("MustNotBeAsync", "SCRIBE124", "Member must not be async",
@@ -228,7 +228,7 @@ internal static class MemberCheckTable
             "Member '{0}' must have an 'init' accessor",
             Squiggle: "Identifier", Fix: "None",
             Predicate: "sym.SetMethod is { IsInitOnly: true }",
-            Doc: "<summary>Require an <c>init</c> accessor. To accept a property without any setter too, use <see cref=\"MustBeReadOnly\"/>.</summary>") { On = s_properties },
+            Doc: "<summary>Require an <c>init</c> accessor. To accept a property without any setter too, use <c>MustBeReadOnly</c>.</summary>") { On = s_properties },
         new("MustNotBeRequired", "SCRIBE147", "Member must not be required",
             "Member '{0}' must not be declared 'required'",
             Squiggle: "ModifierList", Fix: "RemoveRequiredModifier",

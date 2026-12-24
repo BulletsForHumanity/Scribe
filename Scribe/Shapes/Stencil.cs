@@ -18,7 +18,7 @@ namespace Scribe;
 ///             .ShouldBeSealed();              // rule: reported as a warning
 ///     </code>
 /// </example>
-public static class Stencil
+public static partial class Stencil
 {
     // GetCallingAssembly finds the author's RuleIds, and would find another one from an inlined method.
 
