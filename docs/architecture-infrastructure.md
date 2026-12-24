@@ -45,7 +45,7 @@ MSBuild resolves custom SDKs from NuGet packages that contain `Sdk/Sdk.props` an
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.13"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.15"
   }
 }
 ```
