@@ -36,7 +36,7 @@ public class ShapePhase8_5Tests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public partial class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -49,7 +49,7 @@ public class ShapePhase8_5Tests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public partial class Widget { }");
         result.ShouldNotContain("partial");
@@ -61,7 +61,7 @@ public class ShapePhase8_5Tests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public sealed class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -74,7 +74,7 @@ public class ShapePhase8_5Tests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public sealed class Widget { }");
         result.ShouldNotContain("sealed");
@@ -86,7 +86,7 @@ public class ShapePhase8_5Tests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotHaveAttribute("MarkerAttribute")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -106,7 +106,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotHaveAttribute("MarkerAttribute")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -122,7 +122,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeNamed(@"^.*Impl$")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class WidgetImpl { }");
         diagnostics.Length.ShouldBe(1);
@@ -135,7 +135,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeStatic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public static class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -148,7 +148,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeStatic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public static class Widget { }");
         result.ShouldNotContain("static");
@@ -161,7 +161,7 @@ public sealed class MarkerAttribute : System.Attribute { }
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
             .MustNotExtend("MyBase")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -183,7 +183,7 @@ public class MyBase { }
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
             .MustNotExtend("MyBase")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -201,7 +201,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeInNamespace(@"^MyApp\.Legacy(\..*)?$")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "namespace MyApp.Legacy { public class Widget { } }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -215,7 +215,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeGeneric()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -228,7 +228,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeGeneric()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public class Widget<T> { }").ShouldBeEmpty();
     }
@@ -242,7 +242,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "internal class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -256,7 +256,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "internal class Widget { }");
         result.ShouldContain("public class Widget");
@@ -268,7 +268,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeInternal()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -281,7 +281,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeInternal()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public class Widget { }");
         result.ShouldContain("internal class Widget");
@@ -293,7 +293,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBePublic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -306,7 +306,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeInternal()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public class Widget { }").ShouldBeEmpty();
     }
@@ -320,7 +320,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeRecord()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -333,7 +333,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeRecord()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public record class Widget(int X);").ShouldBeEmpty();
     }
@@ -343,7 +343,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Record)
             .MustNotBeRecord()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public record class Widget(int X);");
         diagnostics.Length.ShouldBe(1);
@@ -355,13 +355,13 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Struct)
             .MustBeValueType()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public struct Widget { }").ShouldBeEmpty();
 
         var shapeClass = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeValueType()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shapeClass, "public class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -373,7 +373,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Struct)
             .MustNotBeValueType()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public struct Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -389,7 +389,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustHaveParameterlessConstructor()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public class Widget { }").ShouldBeEmpty();
     }
@@ -399,7 +399,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustHaveParameterlessConstructor()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget { public Widget(int x) { } }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -413,7 +413,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustHaveParameterlessConstructor()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget { public Widget(int x) { } }";
         var result = await ApplyFirstFix(shape, source);

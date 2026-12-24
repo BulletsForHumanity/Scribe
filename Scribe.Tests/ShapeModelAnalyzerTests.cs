@@ -16,7 +16,7 @@ namespace Scribe.Tests.Shapes;
 ///     <c>TypeShape.Etch&lt;TModel&gt;</c> invocation with a <c>TModel</c>
 ///     that stores a Roslyn reference type (<c>ISymbol</c>, <c>SyntaxNode</c>,
 ///     <c>Compilation</c>, <c>SemanticModel</c>, <c>SyntaxTree</c>, <c>Location</c>,
-///     <c>AttributeData</c>) should emit SCRIBE400 pointing at the offending member.
+///     <c>AttributeData</c>) should emit SCRIBE901 pointing at the offending member.
 /// </summary>
 public class ShapeModelAnalyzerTests
 {
@@ -41,7 +41,7 @@ public class Use
 ";
         var diagnostics = RunAnalyzer(source);
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE400");
+        diagnostics[0].Id.ShouldBe("SCRIBE901");
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
             .ShouldContain("Symbol");
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
@@ -72,7 +72,7 @@ public class Use
 ";
         var diagnostics = RunAnalyzer(source);
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE400");
+        diagnostics[0].Id.ShouldBe("SCRIBE901");
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
             .ShouldContain("Node");
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
@@ -100,7 +100,7 @@ public class Use
 ";
         var diagnostics = RunAnalyzer(source);
         diagnostics.Length.ShouldBe(2);
-        diagnostics.Select(d => d.Id).ShouldAllBe(id => id == "SCRIBE400");
+        diagnostics.Select(d => d.Id).ShouldAllBe(id => id == "SCRIBE901");
         var messages = string.Join("|", diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
         messages.ShouldContain("Compilation");
         messages.ShouldContain("Location");
@@ -121,7 +121,7 @@ public class Use
     {
         var _ = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Good>(ctx => new Good(ctx.Fqn, ""x"", null));
+            .Select<Good>(ctx => new Good(ctx.FileName, ""x"", null));
     }
 }
 ";
@@ -148,7 +148,7 @@ public class Use
     {
         var _ = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Model>(ctx => new Model(ctx.Fqn));
+            .Select<Model>(ctx => new Model(ctx.FileName));
     }
 }
 ";
@@ -178,7 +178,7 @@ public class Use
 ";
         var diagnostics = RunAnalyzer(source);
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE400");
+        diagnostics[0].Id.ShouldBe("SCRIBE901");
     }
 
     [Theory]
@@ -191,7 +191,7 @@ public class Use
     {
         var diagnostics = RunAnalyzer(ModelSource(parameter, "Stencil.Types().OfKind(TypeKinds.Class)"));
 
-        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE400"]);
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE901"]);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public class Use
         var diagnostics = RunAnalyzer(ModelSource(
             "ISymbol Symbol", "Stencil.OneOf(Stencil.Types().OfKind(TypeKinds.Class), Stencil.Types().OfKind(TypeKinds.Struct))"));
 
-        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE400"]);
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE901"]);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class Use
     public object M() => from t in Stencil.Types().OfKind(TypeKinds.Class) select new Bad(t.Symbol);
 }
 ";
-        RunAnalyzer(source).Select(d => d.Id).ShouldBe(["SCRIBE400"]);
+        RunAnalyzer(source).Select(d => d.Id).ShouldBe(["SCRIBE901"]);
     }
 
     [Fact]

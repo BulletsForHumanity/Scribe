@@ -33,7 +33,7 @@ public class ShapeFixProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public class Widget { }");
         result.ShouldContain("partial class Widget");
@@ -44,7 +44,7 @@ public class ShapeFixProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public partial class Widget { }");
         result.ShouldContain("sealed partial class Widget");
@@ -55,7 +55,7 @@ public class ShapeFixProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public sealed class Widget { public void Dispose() { } }");
         result.ShouldContain(": System.IDisposable");
@@ -66,7 +66,7 @@ public class ShapeFixProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget : System.IComparable { public int CompareTo(object o) => 0; public void Dispose() { } }";
         var result = await ApplyFirstFix(shape, source);
@@ -81,7 +81,7 @@ public class ShapeFixProviderTests
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }
@@ -100,7 +100,7 @@ public sealed class MarkerAttribute : System.Attribute { }
             .MustBePartial()
             .MustBeSealed()
             .MustImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var provider = shape.ToCodeFixes();
         provider.FixableDiagnosticIds.ShouldBe(_allThreeIds);
@@ -115,7 +115,7 @@ public sealed class MarkerAttribute : System.Attribute { }
         const string Doc = "/// <summary>A widget.</summary>\n";
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
     }
@@ -139,7 +139,7 @@ public sealed class MarkerAttribute : System.Attribute { }
             _ => shape.MustNotBePartial(),
         };
 
-        var etched = shape.Select<Collected>(ctx => new Collected(ctx.Fqn));
+        var etched = shape.Select<Collected>(ctx => new Collected(ctx.FileName));
         (await ApplyFirstFix(etched, Doc + declaration)).ShouldBe(Doc + expected);
     }
 
@@ -152,7 +152,7 @@ public sealed class MarkerAttribute : System.Attribute { }
         const string Doc = "/// <summary>A widget.</summary>\n";
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
     }
@@ -167,7 +167,7 @@ public sealed class MarkerAttribute : System.Attribute { }
                 static (_, _, _) => false, "TEST001", "t", "m",
                 fix: FixKind.AddAttribute,
                 properties: static _ => ImmutableDictionary<string, string?>.Empty.Add("attribute", "System.ObsoleteAttribute"))
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, Doc + "record Widget : System.IDisposable { public void Dispose() { } }");
         result.ShouldStartWith(Doc + "[System.Obsolete]");
@@ -179,7 +179,7 @@ public sealed class MarkerAttribute : System.Attribute { }
         const string Doc = "/// <summary>A widget.</summary>\n";
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotHaveAttribute("System.ObsoleteAttribute")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         (await ApplyFirstFix(shape, Doc + "[System.Obsolete]\nclass Widget { }"))
             .ShouldBe(Doc + "class Widget { }");

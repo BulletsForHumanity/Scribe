@@ -19,7 +19,7 @@ namespace Scribe.Shapes;
 /// </example>
 public static class Stencil
 {
-    // GetCallingAssembly finds the author's RulePrefix, and would find another one from an inlined method.
+    // GetCallingAssembly finds the author's RuleIds, and would find another one from an inlined method.
 
     /// <summary>
     ///     Look at types of every kind. Identify them with markers such as
@@ -32,7 +32,7 @@ public static class Stencil
     ///     which is usually the mistake worth reporting.
     /// </remarks>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static TypeShape Types() => new(RulePrefix.Of(Assembly.GetCallingAssembly()));
+    public static TypeShape Types() => new(RuleIds.Of(Assembly.GetCallingAssembly()));
 
     /// <summary>Look at methods. Constructors, operators and conversions have their own stencils.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

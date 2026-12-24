@@ -2,16 +2,16 @@
   <!--
       Settings for a project that uses Scribe. Each becomes an assembly attribute that Scribe reads at run time.
 
-      <ScribeRulePrefix>SHOP</ScribeRulePrefix>   turns the default rule IDs of shapes from SCRIBE005 into SHOP005
+      <ScribeRuleIds>SHOP9000</ScribeRuleIds>   numbers the built-in rules from there: SHOP9005 instead of SCRIBE005
       <ScribeHeader>false</ScribeHeader>          leaves Scribe's header and closing line out of generated files
 
       Scribe and Scribe.Fixes both ship this file, because build files only reach projects that reference a
       package directly.
   -->
-  <ItemGroup Condition="'$(ScribeRulePrefix)' != ''">
-    <AssemblyAttribute Remove="Scribe.RulePrefixAttribute" />
-    <AssemblyAttribute Include="Scribe.RulePrefixAttribute">
-      <_Parameter1>$(ScribeRulePrefix)</_Parameter1>
+  <ItemGroup Condition="'$(ScribeRuleIds)' != ''">
+    <AssemblyAttribute Remove="Scribe.RuleIdsAttribute" />
+    <AssemblyAttribute Include="Scribe.RuleIdsAttribute">
+      <_Parameter1>$(ScribeRuleIds)</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup Condition="'$(ScribeHeader)' == 'false'">

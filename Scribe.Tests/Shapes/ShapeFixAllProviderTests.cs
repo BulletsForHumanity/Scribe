@@ -33,7 +33,7 @@ public class ShapeFixAllProviderTests
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
             .MustBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await RunFixAll(shape, "public class Widget { }", FixAllScope.Document);
 
@@ -48,7 +48,7 @@ public class ShapeFixAllProviderTests
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
             .MustNotBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await RunFixAll(shape, "internal sealed class Widget { }", FixAllScope.Document);
 
@@ -63,7 +63,7 @@ public class ShapeFixAllProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public class Widget { }
@@ -88,7 +88,7 @@ public class Gadget { }
                 fix: FixKind.Custom,
                 customFixTag: "prefix",
                 properties: _ => ImmutableDictionary<string, string?>.Empty.Add("prefix", "X"))
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await RunFixAll(
             shape, "public class Outer { public class Inner { } }", FixAllScope.Document, ("prefix", new PrefixFix()));

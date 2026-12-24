@@ -19,6 +19,8 @@
 - Everything targets `netstandard2.0`, because the compiler loads it. Newer language features work through the SDK's polyfills. Newer APIs don't.
 - `Scribe` must not reference `Microsoft.CodeAnalysis.Workspaces`: it isn't there in a command-line build. Code that needs it goes in `Scribe.Fixes`.
 - Scribe is built against Roslyn 4.8, so that it loads in the .NET SDK 8.0.100. Don't raise it without asking. The tests normally run on a newer Roslyn; `dotnet run --project Scribe.Tests/Scribe.Tests.csproj -c Release -p:TestRoslynVersion=4.8.0` runs them on the oldest.
+- After a release, the first breaking change raises the minor version in `version.json`. The DLL names follow it (`Scribe.0.6.dll`), and that keeps libraries built with incompatible versions apart in one app.
+- Rule numbers are grouped by topic, and the table is in `docs/dsl.md`, "Rules". Numbers 1 to 499 are for rules that reach the users of a library, 900 and up for authors. Never give a released number to another rule.
 - No reflection at runtime, in Scribe or in the code it generates.
 
 ## Incremental pipelines
@@ -41,7 +43,7 @@ Scribe has to be fast itself, and the obvious way to use it has to be the fast w
 - **Keep positions out of models.** A location changes when a line is added above it, and after `Collect()` that renders every type again. Locations belong in a separate step that only reports diagnostics.
 - **Collect late.** Render per type where you can. `Collect()` ties all types together.
 - **An analyzer runs on the open file while the user types.** Per type, it may do only cheap work. Build anything that needs the whole project once per compilation, and only when a rule first asks for it.
-- **Generated code** uses no reflection and no `dynamic`, and keeps a `Regex` or `JsonSerializerOptions` in a static field. `SCRIBE402` finds some of these, not all.
+- **Generated code** uses no reflection and no `dynamic`, and keeps a `Regex` or `JsonSerializerOptions` in a static field. `SCRIBE903` finds some of these, not all.
 
 Measure a change to selection, relations or caching, before and after:
 

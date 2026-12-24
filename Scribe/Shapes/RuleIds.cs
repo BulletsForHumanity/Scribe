@@ -1,40 +1,56 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Scribe.Cache;
 using Microsoft.CodeAnalysis;
 
 namespace Scribe.Shapes;
 
-/// <summary>Finds and applies the <see cref="RulePrefixAttribute"/> of the assembly that starts a shape.</summary>
-internal static class RulePrefix
+/// <summary>Finds and applies the <see cref="RuleIdsAttribute"/> of the assembly that starts a shape.</summary>
+internal static class RuleIds
 {
     private const string Default = "SCRIBE";
 
-    /// <summary>The prefix that <paramref name="author"/> asks for, or <see langword="null"/>.</summary>
+    // Built-in rules have numbers below this.
+    private const int Count = 500;
+
+    private static readonly Regex s_pattern = new("^([A-Za-z][A-Za-z0-9_]*?)([0-9]{3,8})$", RegexOptions.CultureInvariant);
+
+    /// <summary>The first ID that <paramref name="author"/> gives to the built-in rules, or <see langword="null"/>.</summary>
     public static string? Of(Assembly author)
     {
-        if (author.GetCustomAttribute<RulePrefixAttribute>()?.Prefix is not { } prefix)
+        if (author.GetCustomAttribute<RuleIdsAttribute>()?.First is not { } first)
         {
             return null;
         }
 
-        // Roslyn throws for an ID that isn't an identifier, but only once a rule reports something.
-        return prefix.Length > 0 && char.IsLetter(prefix[0]) && prefix.All(static c => char.IsLetterOrDigit(c) || c == '_')
-            ? prefix
+        return s_pattern.Match(first) is { Success: true } match && Format(match, Count - 1).Length == first.Length
+            ? first
             : throw new InvalidOperationException(
-                $"The rule prefix '{prefix}' of {author.GetName().Name} must start with a letter and contain only letters, digits and underscores.");
+                $"The first rule ID '{first}' of {author.GetName().Name} must be letters and then at least three digits, with room for {Count} IDs: SHOP000, SHOP0000 or SHOP9000.");
     }
 
-    public static string Apply(string? prefix, string id) =>
-        prefix is not null && IsDefault(id) ? InternPool.Intern(prefix + id.Substring(Default.Length)) : id;
+    public static string Apply(string? first, string id) =>
+        first is not null && IsDefault(id)
+            ? InternPool.Intern(Format(s_pattern.Match(first), int.Parse(id.Substring(Default.Length), CultureInfo.InvariantCulture)))
+            : id;
 
-    public static ShapeCheck Apply(string? prefix, ShapeCheck check) =>
-        prefix is null || !IsDefault(check.Id)
+    public static ShapeCheck Apply(string? first, ShapeCheck check) =>
+        first is null || !IsDefault(check.Id)
             ? check
             : new ShapeCheck(
-                Apply(prefix, check.Id), check.Title, check.MessageFormat, check.Severity, check.SquiggleAt,
+                Apply(first, check.Id), check.Title, check.MessageFormat, check.Severity, check.SquiggleAt,
                 check.FixKind, check.Find, check.CustomFixTag, check.RequiredType) { Expects = check.Expects };
+
+    // The lazy first group leaves all trailing digits to the number, so its length is the width.
+    private static string Format(Match first, int number)
+    {
+        var digits = first.Groups[2].Value;
+        return first.Groups[1].Value
+            + (int.Parse(digits, CultureInfo.InvariantCulture) + number).ToString("D" + digits.Length, CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     ///     A rule's own diagnostic with the author's changes. The default text says "must", so it follows the
@@ -70,5 +86,7 @@ internal static class RulePrefix
             + text.Substring(at + must.Length);
     }
 
-    private static bool IsDefault(string id) => id.StartsWith(Default, StringComparison.Ordinal);
+    private static bool IsDefault(string id) => id.Length == Default.Length + 3
+        && id.StartsWith(Default, StringComparison.Ordinal)
+        && id.Skip(Default.Length).All(static c => c is >= '0' and <= '9');
 }

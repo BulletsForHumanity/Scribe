@@ -29,7 +29,7 @@ public class OneOfTests
         var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public readonly partial record struct Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -44,7 +44,7 @@ public class OneOfTests
         var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public abstract partial record Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -59,14 +59,14 @@ public class OneOfTests
         var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         // A mutable, non-partial record — neither alternative can satisfy.
         var source = "public record Widget;";
         var diagnostics = RunAnalyzer(shape, source);
 
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE100");
+        diagnostics[0].Id.ShouldBe("SCRIBE491");
         var msg = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
         msg.ShouldContain("branch1");
         msg.ShouldContain("branch2");
@@ -80,7 +80,7 @@ public class OneOfTests
         var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = readonlyStruct.OneOf(abstractRecord)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public readonly partial record struct Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -96,14 +96,14 @@ public class OneOfTests
         var sealedClass = Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractClass, sealedClass)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         // A plain non-sealed, non-abstract class — neither of the three branches passes.
         var source = "public class Widget { }";
         var diagnostics = RunAnalyzer(shape, source);
 
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE100");
+        diagnostics[0].Id.ShouldBe("SCRIBE491");
         var msg = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
         msg.ShouldContain("branch1");
         msg.ShouldContain("branch2");
@@ -122,7 +122,7 @@ public class OneOfTests
                     Severity: DiagnosticSeverity.Warning,
                     Message: "Expected [{0}] alternatives; none matched: {1}"),
                 alternatives: new[] { readonlyStruct, abstractRecord })
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public record Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -142,14 +142,14 @@ public class OneOfTests
         var abstractClass = Stencil.Types().OfKind(TypeKinds.Class).MustBeAbstract();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractClass)
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         // Plain class — branch 2 fails MustBeAbstract; branch 1 is kind-mismatched.
         var source = "public class Widget { }";
         var diagnostics = RunAnalyzer(shape, source);
 
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].Id.ShouldBe("SCRIBE100");
+        diagnostics[0].Id.ShouldBe("SCRIBE491");
     }
 
     [Fact]

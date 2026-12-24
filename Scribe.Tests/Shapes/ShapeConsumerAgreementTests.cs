@@ -86,7 +86,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
 
         var diagnostic = Analyze(shape, "public class A { } public class B { }").ShouldHaveSingleItem();
 
-        diagnostic.Id.ShouldBe("SCRIBE036");
+        diagnostic.Id.ShouldBe("SCRIBE493");
         Message(diagnostic).ShouldContain("No.Such.Type");
         Analyze(shape, "public struct S { }").ShouldBeEmpty();
     }

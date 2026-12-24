@@ -16,7 +16,7 @@ internal abstract class ShapeDefinition
     private ImmutableArray<DiagnosticDescriptor> _descriptors;
 
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
-    public abstract string? Prefix { get; }
+    public abstract string? FirstRuleId { get; }
 
     /// <summary>Whether generators also get symbols from referenced projects.</summary>
     public abstract bool IncludesReferences { get; }
@@ -33,6 +33,9 @@ internal abstract class ShapeDefinition
     ///     Types of which a match has to use at least one, or empty when the shape doesn't name any.
     /// </summary>
     public abstract ImmutableArray<string> MarkerTypes { get; }
+
+    /// <summary>Every type that a marker names. Without it in the project, the marker matches nothing.</summary>
+    public abstract IEnumerable<string> NamedTypes { get; }
 
     /// <summary>
     ///     Types of which a match has to inherit at least one, when that is enough to find every match
@@ -121,7 +124,7 @@ internal abstract class ShapeDefinition
                 var descriptors = CollectDescriptors();
                 if (RequiredTypes().Any())
                 {
-                    descriptors = descriptors.Append(ShapeDescriptors.UnresolvedType(Prefix));
+                    descriptors = descriptors.Append(ShapeDescriptors.UnresolvedType(FirstRuleId));
                 }
 
                 _descriptors = descriptors.Distinct().ToImmutableArray();

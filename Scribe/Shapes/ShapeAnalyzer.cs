@@ -47,6 +47,16 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc/>
     public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
 
+    /// <summary>
+    ///     Metadata names of the types that the markers look for. A marker with a type that doesn't exist
+    ///     matches nothing and reports nothing. The test kit reads this to say so when a diagnostic is missing.
+    /// </summary>
+    public ImmutableArray<string> MarkerTypes =>
+        _shapes.SelectMany(static shape => shape.NamedTypes)
+            .Concat(_usages.SelectMany(static usage => usage.NamedTypes))
+            .Distinct()
+            .ToImmutableArray();
+
     /// <inheritdoc/>
     public sealed override void Initialize(AnalysisContext context)
     {
@@ -98,7 +108,7 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
             foreach (var (checkId, typeName) in unresolved)
             {
                 ctx.ReportDiagnostic(Diagnostic.Create(
-                    ShapeDescriptors.UnresolvedType(shape.Prefix), Location.None, checkId, typeName));
+                    ShapeDescriptors.UnresolvedType(shape.FirstRuleId), Location.None, checkId, typeName));
             }
         });
     }

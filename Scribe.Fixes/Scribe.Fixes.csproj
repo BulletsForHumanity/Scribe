@@ -7,6 +7,7 @@
   <PropertyGroup>
     <ScribeSdkProjectType>Library</ScribeSdkProjectType>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Scribe.Fixes.$(ScribeBreakingVersion)</AssemblyName>
     <PackageId>BulletsForHumanity.Scribe.Fixes</PackageId>
     <Description>Code fixes for the rules of Scribe shapes: change modifiers, add what is missing, rename, and create types that don't exist yet.</Description>
   </PropertyGroup>

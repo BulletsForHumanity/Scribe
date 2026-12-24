@@ -29,8 +29,8 @@ public sealed partial class TypeShape : Shape
     private readonly ShapeRules _rules;
     private readonly bool _includesReferences;
 
-    internal TypeShape(string? prefix)
-        : this(ShapeRules.Empty with { Prefix = prefix }, includesReferences: false, label: default)
+    internal TypeShape(string? firstId)
+        : this(ShapeRules.Empty with { FirstRuleId = firstId }, includesReferences: false, label: default)
     {
     }
 
@@ -62,7 +62,7 @@ public sealed partial class TypeShape : Shape
     private TypeShape With(ShapeRules rules) => new(rules, _includesReferences, Label);
 
     private TypeShape WithCheck(ShapeCheck check) =>
-        With(_rules with { Checks = _rules.Checks.Add(RulePrefix.Apply(_rules.Prefix, check)) });
+        With(_rules with { Checks = _rules.Checks.Add(RuleIds.Apply(_rules.FirstRuleId, check)) });
 
     /// <summary>
     ///     Compose this <see cref="TypeShape"/> with one or more sibling alternatives
@@ -116,7 +116,7 @@ public sealed partial class TypeShape : Shape
         var properties = fixProperty is { } property
             ? ImmutableDictionary<string, string?>.Empty.Add(property.Key, property.Value)
             : null;
-        var diagnostic = RulePrefix.Resolve(
+        var diagnostic = RuleIds.Resolve(
             spec, new DiagnosticSpec(defaultId, defaultTitle, defaultMessage), defaultSeverity);
         return WithCheck(new ShapeCheck(
             Id: diagnostic.Id!,

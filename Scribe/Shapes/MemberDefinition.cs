@@ -16,10 +16,10 @@ internal sealed record MemberRules(
     bool IncludesInherited = false)
 {
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
-    public string? Prefix { get; init; }
+    public string? FirstRuleId { get; init; }
 
     public static MemberRules For(MemberSubject subject, Assembly author) =>
-        new(subject, ImmutableArray<SymbolFilter>.Empty, ImmutableArray<ShapeCheck>.Empty) { Prefix = RulePrefix.Of(author) };
+        new(subject, ImmutableArray<SymbolFilter>.Empty, ImmutableArray<ShapeCheck>.Empty) { FirstRuleId = RuleIds.Of(author) };
 }
 
 /// <summary>A shape of what types and methods contain.</summary>
@@ -34,7 +34,7 @@ internal sealed class MemberDefinition : ShapeDefinition
         _name = name;
     }
 
-    public override string? Prefix => _rules.Prefix;
+    public override string? FirstRuleId => _rules.FirstRuleId;
 
     public override bool IncludesReferences => _rules.IncludesReferences;
 
@@ -45,6 +45,9 @@ internal sealed class MemberDefinition : ShapeDefinition
 
     public override ImmutableArray<string> MarkerTypes =>
         SymbolFilter.MarkerTypes(_rules.Filters);
+
+    public override IEnumerable<string> NamedTypes =>
+        _rules.Filters.SelectMany(static filter => filter.NamedTypes);
 
     public override ImmutableArray<SymbolKind> RegisteredKinds => _rules.Subject.Kinds;
 

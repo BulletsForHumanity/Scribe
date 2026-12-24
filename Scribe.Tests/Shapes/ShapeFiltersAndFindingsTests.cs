@@ -57,7 +57,7 @@ public class ShapeFiltersAndFindingsTests
             .Select<Model>(ctx => new Model(ctx.Symbol.Name));
 
         Generate(shape, "public sealed class Widget { } public sealed class Part { } public class Other { }")
-            .ShouldBe(["Widget: ", "Part: SCRIBE100"]);
+            .ShouldBe(["Widget: ", "Part: SCRIBE491"]);
     }
 
     [Fact]

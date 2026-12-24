@@ -16,7 +16,7 @@ public Task A_widget_has_to_be_sealed() =>
     new TestProject("class {|SHOP001:Widget|} { }").AssertDiagnosticsAsync(new WidgetAnalyzer());
 ```
 
-The test fails when a diagnostic is missing, unexpected or in another place. Source without marks has to be clean. `AnalyzeAsync` returns the diagnostics instead, for tests of a message.
+The test fails when a diagnostic is missing, unexpected or in another place. When one is missing and a marker such as `Implementing("Shop.IWidgte")` names a type that the project doesn't have, the message lists that name. Source without marks has to be clean. `AnalyzeAsync` returns the diagnostics instead, for tests of a message.
 
 ## Generators
 
@@ -68,3 +68,5 @@ The file needs the lines `<!-- rules:start -->` and `<!-- rules:end -->` around 
 | `AllowingCompilerErrors()` | Accepts source that doesn't compile, which otherwise fails the test |
 
 A project references only the .NET framework until you add more.
+
+Your test project needs its own references to `BulletsForHumanity.Scribe` and, for code fixes, `BulletsForHumanity.Scribe.Fixes`. The project with the rules marks them as private, so they don't come along.

@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Scribe.Ink;
 
 /// <summary>
-///     SCRIBE402 — flags code written to a Quill that is slow at runtime or breaks AOT: runtime
+///     SCRIBE903 — flags code written to a Quill that is slow at runtime or breaks AOT: runtime
 ///     reflection, <c>dynamic</c>, and a <c>Regex</c> or <c>JsonSerializerOptions</c> created on
 ///     every call.
 /// </summary>
@@ -22,7 +22,7 @@ namespace Scribe.Ink;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GeneratedCodePerformanceAnalyzer : DiagnosticAnalyzer
 {
-    public const string DiagnosticId = "SCRIBE402";
+    public const string DiagnosticId = "SCRIBE903";
 
     private static readonly DiagnosticDescriptor Descriptor = new(
         id: DiagnosticId,

@@ -64,17 +64,17 @@ public class DslDocumentationTests
     [Fact]
     public Task Every_example_rule_reports_what_the_page_says() =>
         new TestProject(Contracts + """
-            {|SHOP100:class|} {|SHOP111:{|SHOP101:Add|}|} : ICommand;
+            {|SHOP500:class|} {|SHOP511:{|SHOP501:Add|}|} : ICommand;
             sealed class TwoCommand : ICommand;
-            class {|SHOP112:Both|} : Handler<TwoCommand> { void {|SHOP105:Handle|}() { } Task {|SHOP105:HandleAsync|}() => Task.CompletedTask; }
-            [{|SHOP114:AppliedBy<Order>|}] sealed record Lost : IEvent { public int {|SHOP102:Count|} { get; set; } }
-            [{|SHOP113:AppliedBy<string>|}] sealed record Wrong : IEvent;
+            class {|SHOP512:Both|} : Handler<TwoCommand> { void {|SHOP505:Handle|}() { } Task {|SHOP505:HandleAsync|}() => Task.CompletedTask; }
+            [{|SHOP514:AppliedBy<Order>|}] sealed record Lost : IEvent { public int {|SHOP502:Count|} { get; set; } }
+            [{|SHOP513:AppliedBy<string>|}] sealed record Wrong : IEvent;
             class Order : IAggregate;
-            class Elsewhere { [Applies<Lost>] {|SHOP107:int|} {|SHOP106:Apply|}() { new Store().{|SHOP115:Save|}(); return 1; } }
-            {|SHOP103:class|} Find : IQuery;
-            struct {|SHOP104:Get|} : IQuery;
-            [Table<{|SHOP108:string|}>({|SHOP109:""|})] class Orders : ITable;
-            class {|SHOP110:Plain|} : ITable;
+            class Elsewhere { [Applies<Lost>] {|SHOP507:int|} {|SHOP506:Apply|}() { new Store().{|SHOP515:Save|}(); return 1; } }
+            {|SHOP503:class|} Find : IQuery;
+            struct {|SHOP504:Get|} : IQuery;
+            [Table<{|SHOP508:string|}>({|SHOP509:""|})] class Orders : ITable;
+            class {|SHOP510:Plain|} : ITable;
             """).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
 
     [Theory]

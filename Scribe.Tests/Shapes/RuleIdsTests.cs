@@ -12,10 +12,10 @@ using Xunit;
 namespace Scribe.Tests.Shapes;
 
 /// <summary>What users of a library built with Scribe read.</summary>
-public class RulePrefixTests
+public class RuleIdsTests
 {
     [Fact]
-    public void An_assembly_replaces_the_prefix_of_default_ids_only()
+    public void An_assembly_numbers_the_built_in_rules_only()
     {
         const string rules = """
             public static class Rules
@@ -33,7 +33,15 @@ public class RulePrefixTests
             }
             """;
 
-        Ids("""[assembly: Scribe.RulePrefix("SHOP")] """ + rules).ShouldAllBe(static id => id.StartsWith("SHOP") || id == "OWN1");
+        Ids("""[assembly: Scribe.RuleIds("SHOP000")] """ + rules).ShouldAllBe(static id => id.StartsWith("SHOP") && id.Length == 7 || id == "OWN1");
+        Ids("""[assembly: Scribe.RuleIds("SHOP0000")] """ + rules).ShouldContain("SHOP0005");
+        Ids("""[assembly: Scribe.RuleIds("X2_9000")] """ + rules).ShouldContain("X2_9005");
+        foreach (var wrong in new[] { "SHOP", "SHOP00", "9000", "SHOP900", "SH-000" })
+        {
+            Should.Throw<Exception>(() => Ids($"[assembly: Scribe.RuleIds(\"{wrong}\")] " + rules))
+                .GetBaseException().Message.ShouldContain($"The first rule ID '{wrong}'");
+        }
+
         Ids(rules).ShouldAllBe(static id => id.StartsWith("SCRIBE") || id == "OWN1");
 
         static List<string> Ids(string source)

@@ -44,7 +44,7 @@ public sealed partial class MethodShape : MemberShape<IMethodSymbol, MethodShape
         var names = typeNames.Select(ValidName).ToArray();
         var expected = string.Join(", ", names.Select(MetadataName.Short));
         return AddCheck(
-            defaultId: "SCRIBE140",
+            defaultId: "SCRIBE130",
             defaultTitle: "Member must have the right parameters",
             defaultMessage: "Member '{0}' must take the parameters ({1})",
             defaultSeverity: DiagnosticSeverity.Error,

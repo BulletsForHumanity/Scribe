@@ -61,6 +61,14 @@ public sealed partial class TestProject
         {
             lines.Add("Expected, but not reported:");
             lines.AddRange(missing);
+            var unknown = analyzers.SelectMany(MarkerTypesOf).Distinct()
+                .Where(name => ToCompilation().GetTypesByMetadataName(name).IsEmpty)
+                .ToList();
+            if (unknown.Count > 0)
+            {
+                lines.Add("The rules look for types that this project doesn't have. Is a name misspelled?");
+                lines.AddRange(unknown.Select(static name => "  " + name));
+            }
         }
 
         if (unmatched.Count > 0)
@@ -71,6 +79,10 @@ public sealed partial class TestProject
 
         throw new TestFailedException(string.Join(Environment.NewLine, lines));
     }
+
+    // By name, because the test kit works without Scribe, and with any version of it.
+    private static IEnumerable<string> MarkerTypesOf(DiagnosticAnalyzer analyzer) =>
+        analyzer.GetType().GetProperty("MarkerTypes")?.GetValue(analyzer) as IEnumerable<string> ?? [];
 
     private async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         Compilation compilation, DiagnosticAnalyzer[] analyzers)

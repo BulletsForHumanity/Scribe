@@ -89,7 +89,7 @@ public class SelectionTests
 
         (await Message(Stencil.Types().MustBeOfKind(TypeKinds.Class | TypeKinds.Record, "SHOP1")))
             .ShouldBe("SHOP1: Type 'E' must be a class or record");
-        (await Message(Stencil.Types().MustBeInterface())).ShouldBe("SCRIBE045: Type 'E' must be an interface");
+        (await Message(Stencil.Types().MustBeInterface())).ShouldBe("SCRIBE037: Type 'E' must be an interface");
 
         async Task<string> Message(TypeShape shape)
         {
@@ -245,5 +245,17 @@ public class SelectionTests
                 shape.ToCollectedProvider(context),
                 static (output, models) =>
                     output.AddSource("List.g.cs", string.Join(", ", models.Select(static model => model.Name))));
+    }
+
+    [Fact]
+    public async Task A_test_that_misses_a_diagnostic_names_the_misspelled_marker()
+    {
+        var project = new TestProject("namespace Shop; public interface IWidget { } public class {|SHOP1:Gear|} : IWidget { }");
+        var typo = Stencil.Types().Implementing("Shop.IWidgte").MustBeSealed("SHOP1");
+        var call = Stencil.Calls().On("System.Thread").MustNotExist("SHOP2");
+
+        (await Should.ThrowAsync<TestFailedException>(project.AssertDiagnosticsAsync(new ShapeAnalyzer(typo, call))))
+            .Message.ShouldEndWith("Is a name misspelled?" + Environment.NewLine
+                + "  Shop.IWidgte" + Environment.NewLine + "  System.Thread");
     }
 }

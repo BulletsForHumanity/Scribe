@@ -92,14 +92,14 @@ public sealed partial class AttributeShape : RuleSource
 
     private AttributeShape TypeArgumentIs(
         DiagnosticSpec? spec, DiagnosticSeverity severity, ArgumentKey key, TypeShape shape) =>
-        AddForTypes(spec, severity, "SCRIBE197", shape, new AttributePath(Name).TypeArgument(key.Index), (attribute, ct) =>
+        AddForTypes(spec, severity, "SCRIBE201", shape, new AttributePath(Name).TypeArgument(key.Index), (attribute, ct) =>
             attribute.AttributeClass is { } type && key.Index < type.TypeArguments.Length
                 ? [(type.TypeArguments[key.Index], TypeArgumentLocation(attribute, key.Index, ct))]
                 : []);
 
     private AttributeShape ArgumentIs(
         DiagnosticSpec? spec, DiagnosticSeverity severity, ArgumentKey key, TypeShape shape) =>
-        AddForTypes(spec, severity, "SCRIBE198", shape,
+        AddForTypes(spec, severity, "SCRIBE202", shape,
             key.Name is null ? new AttributePath(Name).Argument(key.Index) : new AttributePath(Name).Argument(key.Name), (attribute, ct) => Values(attribute, key)
             .Select((value, element) => (type: value.Value as ITypeSymbol, element))
             .Where(static entry => entry.type is not null)
@@ -112,7 +112,7 @@ public sealed partial class AttributeShape : RuleSource
         return AddForValues(
             spec,
             severity,
-            new DiagnosticSpec("SCRIBE199", "Wrong attribute argument", "The argument '{0}' of [{1}] must match '{2}'"),
+            new DiagnosticSpec("SCRIBE203", "Wrong attribute argument", "The argument '{0}' of [{1}] must match '{2}'"),
             key,
             (value, _) => value is not string text || regex.IsMatch(text),
             pattern);
@@ -122,7 +122,7 @@ public sealed partial class AttributeShape : RuleSource
         AddForValues(
             spec,
             severity,
-            new DiagnosticSpec("SCRIBE201", "Empty attribute argument", "The argument {2} of [{1}] must not be empty"),
+            new DiagnosticSpec("SCRIBE204", "Empty attribute argument", "The argument {2} of [{1}] must not be empty"),
             key,
             static (value, type) => type is not { SpecialType: SpecialType.System_String }
                 || !string.IsNullOrWhiteSpace((string?)value),
@@ -179,7 +179,7 @@ public sealed partial class AttributeShape : RuleSource
         Func<AttributeData, Compilation, CancellationToken, IEnumerable<CheckFinding>> find,
         ExpectedType? expects = null)
     {
-        var diagnostic = RulePrefix.Resolve(spec, defaults, severity);
+        var diagnostic = RuleIds.Resolve(spec, defaults, severity);
         return new(Name, _checks.Add(new ShapeCheck(
             Id: diagnostic.Id!,
             Title: diagnostic.Title!,

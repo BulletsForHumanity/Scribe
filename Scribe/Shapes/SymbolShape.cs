@@ -136,7 +136,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
     {
         var filter = SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner)));
         return AddCheck(
-            defaultId: "SCRIBE124",
+            defaultId: "SCRIBE115",
             defaultTitle: "Member must be declared in the right place",
             defaultMessage: "Member '{0}' must be declared in {1}",
             defaultSeverity: DiagnosticSeverity.Error,
@@ -254,7 +254,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
         var properties = fixProperty is { } property
             ? ImmutableDictionary<string, string?>.Empty.Add(property.Key, property.Value)
             : null;
-        var diagnostic = RulePrefix.Resolve(
+        var diagnostic = RuleIds.Resolve(
             spec, new DiagnosticSpec(defaultId, InTermsOfSubject(defaultTitle), InTermsOfSubject(defaultMessage)), defaultSeverity);
         return AddRule(new ShapeCheck(
             Id: diagnostic.Id!,
@@ -268,7 +268,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
                 : [new CheckFinding(messageArgs((TSymbol)symbol), properties)]));
     }
 
-    private TSelf AddRule(ShapeCheck check) => With(Rules with { Checks = Rules.Checks.Add(RulePrefix.Apply(Rules.Prefix, check)) });
+    private TSelf AddRule(ShapeCheck check) => With(Rules with { Checks = Rules.Checks.Add(RuleIds.Apply(Rules.FirstRuleId, check)) });
 
     // Rules that several kinds share say "Member". The message should name the kind.
     private string InTermsOfSubject(string text)

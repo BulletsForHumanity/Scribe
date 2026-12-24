@@ -52,7 +52,7 @@ public sealed class OneOfTypeShape : RuleSource
     private ShapeDefinition Definition => new TypeDefinition(
         _alternatives.Select(static alternative => alternative.Rules).ToImmutableArray(),
         ShapeDescriptors.Create(
-            RulePrefix.Apply(_alternatives[0].Rules.Prefix, _fusionSpec?.Id ?? "SCRIBE100"),
+            RuleIds.Apply(_alternatives[0].Rules.FirstRuleId, _fusionSpec?.Id ?? "SCRIBE491"),
             _fusionSpec?.Title ?? "Disjunction (OneOf) — no alternative satisfied",
             _fusionSpec?.Message ?? "None of the {0} alternatives passed: {1}",
             _fusionSpec?.Severity ?? DiagnosticSeverity.Error),

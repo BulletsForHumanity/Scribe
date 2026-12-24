@@ -13,7 +13,7 @@ internal sealed record ShapeRules(
     ImmutableArray<SymbolFilter> Filters)
 {
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
-    public string? Prefix { get; init; }
+    public string? FirstRuleId { get; init; }
 
     /// <summary>Rules that look at every type and check nothing.</summary>
     public static ShapeRules Empty { get; } = new(

@@ -29,7 +29,7 @@ public class ShapeAnalyzerTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget { }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -48,7 +48,7 @@ public class ShapeAnalyzerTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public partial class Widget { }");
 
@@ -60,7 +60,7 @@ public class ShapeAnalyzerTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -78,7 +78,7 @@ public class ShapeAnalyzerTests
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }
@@ -99,7 +99,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget : System.IComparable { public int CompareTo(object o) => 0; }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -119,7 +119,7 @@ public sealed class MarkerAttribute : System.Attribute { }
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }

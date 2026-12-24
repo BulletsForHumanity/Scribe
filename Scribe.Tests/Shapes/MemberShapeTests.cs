@@ -155,7 +155,7 @@ public class MemberShapeTests
     public Task A_member_in_the_wrong_place_is_reported() =>
         new TestProject(Contracts + """
             [Shop.Mark] class Right { [Shop.Mark<int>] void Apply() { } }
-            class Wrong { [Shop.Mark<int>] void {|SCRIBE124:Apply|}() { } }
+            class Wrong { [Shop.Mark<int>] void {|SCRIBE115:Apply|}() { } }
             """)
         .AssertDiagnosticsAsync(Stencil.Methods().WithAttribute("Shop.MarkAttribute`1")
             .MustBeDeclaredIn(Stencil.Types().WithAttribute("Shop.MarkAttribute")).ToAnalyzer());

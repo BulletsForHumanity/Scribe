@@ -51,9 +51,9 @@ How matches of one shape point at matches of another, such as an event that name
 
 What a generator needs to know about one match, as a record that compares by value.
 
-### Rule prefix
+### Rule IDs
 
-What the IDs of built-in rules start with. `<ScribeRulePrefix>SHOP</ScribeRulePrefix>` turns `SCRIBE005` into `SHOP005`.
+The IDs that your users see for the built-in rules. `<ScribeRuleIds>SHOP000</ScribeRuleIds>` turns `SCRIBE005` into `SHOP005`.
 
 ### Code fix
 

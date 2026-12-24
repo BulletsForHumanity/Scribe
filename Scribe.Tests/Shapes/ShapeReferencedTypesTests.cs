@@ -65,7 +65,7 @@ public class ShapeReferencedTypesTests
         var contracts = Reference("Contracts", Contracts, asMetadata: true);
         var library = Reference("Library", "[Thing(\"big\")] public class Widget { }", asMetadata: true, contracts);
         var shape = Stencil.Types().OfKind(TypeKinds.Class).WithAttribute("ThingAttribute").IncludingReferences().Select<Model>(ctx =>
-            new Model($"{ctx.Fqn} {ctx.Attribute.Ctor<string>(0)} {ctx.SemanticModel is null}"));
+            new Model($"{ctx.FileName} {ctx.Attribute.Ctor<string>(0)} {ctx.SemanticModel is null}"));
 
         Run(shape, "[Thing(\"small\")] public class Local { }", contracts, library).All
             .ShouldBe(["Widget big True", "Local small False"]);
@@ -94,7 +94,7 @@ public class ShapeReferencedTypesTests
                 reads++;
             }
 
-            return new Model(ctx.Fqn);
+            return new Model(ctx.FileName);
         });
         var generator = new CollectingGenerator(shape);
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
@@ -120,7 +120,7 @@ public class ShapeReferencedTypesTests
     private static Shape<Model> Things() => ToShape(Stencil.Types().OfKind(TypeKinds.Class).Implementing("IThing"));
 
     private static Shape<Model> ToShape(TypeShape shape) =>
-        shape.IncludingReferences().Select<Model>(ctx => new Model(ctx.Fqn));
+        shape.IncludingReferences().Select<Model>(ctx => new Model(ctx.FileName));
 
     private static CollectingGenerator Run(Shape<Model> shape, string source, params MetadataReference[] references)
     {

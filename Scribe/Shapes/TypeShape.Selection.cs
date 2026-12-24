@@ -149,7 +149,7 @@ public sealed partial class TypeShape
 
         var filters = alternatives.Select(alternative =>
         {
-            var rules = alternative(new TypeShape(_rules.Prefix))._rules;
+            var rules = alternative(new TypeShape(_rules.FirstRuleId))._rules;
             if (!rules.Checks.IsEmpty)
             {
                 throw new ArgumentException(
@@ -210,7 +210,7 @@ public sealed partial class TypeShape
     {
         var expected = TypeKindFacts.Describe(ValidKinds(kinds));
         return AddCheck(
-            defaultId: "SCRIBE042",
+            defaultId: "SCRIBE039",
             defaultTitle: "Type must be of an allowed kind",
             defaultMessage: "Type '{0}' must be a {1}",
             defaultSeverity: DiagnosticSeverity.Error,
@@ -237,7 +237,7 @@ public sealed partial class TypeShape
     {
         var filter = SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner)));
         return AddCheck(
-            defaultId: "SCRIBE035",
+            defaultId: "SCRIBE038",
             defaultTitle: "Type must be nested in the right place",
             defaultMessage: "Type '{0}' must be nested in {1}",
             defaultSeverity: DiagnosticSeverity.Error,

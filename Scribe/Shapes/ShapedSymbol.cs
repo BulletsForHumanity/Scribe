@@ -10,7 +10,7 @@ namespace Scribe.Shapes;
 ///     as the unit of change the generator downstream reacts to.
 /// </summary>
 /// <typeparam name="TModel">Consumer-supplied projection; must be value-equatable for cache correctness.</typeparam>
-/// <param name="Fqn">Fully-qualified display name of the matched type (interned).</param>
+/// <param name="Fqn">The same as <see cref="ShapeMatch{TSymbol}.Fqn"/>.</param>
 /// <param name="Model">User projection of the symbol — cache-safe by constraint.</param>
 /// <param name="Location">Location of the primary declaration, for downstream reporting.</param>
 /// <param name="Violations">Collected <see cref="DiagnosticInfo"/>s emitted by declared shape checks.</param>

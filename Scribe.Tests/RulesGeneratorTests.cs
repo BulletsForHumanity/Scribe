@@ -55,6 +55,21 @@ public class RulesGeneratorTests
             """, fixes: true)).ShouldBe(["WidgetRules", "WidgetRulesFixes", "WidgetRulesAnalyzer"], ignoreOrder: true);
 
     [Fact]
+    public void A_project_with_the_fixes_package_gets_the_fixes_for_the_rules_it_references()
+    {
+        const string friend = """[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Fixes")] """;
+        var rules = Library(Widget.Replace("namespace", friend + "namespace", StringComparison.Ordinal), fixes: false).WithAssemblyName("Rules");
+        var hidden = Library(Widget.Replace("public", "internal", StringComparison.Ordinal), fixes: false).WithAssemblyName("Hidden");
+        var complete = Library(Widget + "public sealed class WidgetRulesFixes;", fixes: false).WithAssemblyName("Complete");
+
+        Types(Library("", fixes: true).WithAssemblyName("Fixes").WithReference(rules)).ShouldBe(["WidgetRulesFixes"]);
+        Types(Library("", fixes: true).WithAssemblyName("Fixes").WithReference(hidden)).ShouldBeEmpty();
+        Types(Library("", fixes: true).WithAssemblyName("Fixes").WithReference(complete)).ShouldBeEmpty();
+        Types(Library("", fixes: false).WithAssemblyName("Fixes").WithReference(rules)).ShouldBeEmpty();
+        Library("", fixes: true).WithAssemblyName("Fixes").WithReference(rules).AssertCached(new RulesGenerator());
+    }
+
+    [Fact]
     public void Nested_classes_in_the_global_namespace_keep_their_names_apart() =>
         Types(Library("""
             using Scribe.Shapes;
@@ -79,7 +94,7 @@ public class RulesGeneratorTests
             """, fixes: false), out var diagnostics);
 
         var warning = diagnostics.ShouldHaveSingleItem();
-        warning.Id.ShouldBe("SCRIBE403");
+        warning.Id.ShouldBe("SCRIBE904");
         warning.Location.SourceSpan.Length.ShouldBe("Rules".Length);
     }
 

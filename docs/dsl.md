@@ -22,7 +22,7 @@ public static class WidgetRules
 }
 ```
 
-`[ScribeRules]` makes Scribe write the analyzer, `WidgetRulesAnalyzer`. If the project also references [`Scribe.Fixes`](../Scribe.Fixes/README.md), it writes `WidgetRulesFixes` too, which offers to add `sealed` in the editor.
+`[ScribeRules]` makes Scribe write the analyzer, `WidgetRulesAnalyzer`. If the project also references [`Scribe.Fixes`](../Scribe.Fixes/README.md), it writes `WidgetRulesFixes` too, also for rules in a project it references. That offers to add `sealed` in the editor.
 
 A shape has three parts:
 
@@ -88,14 +88,33 @@ The first word says how serious it is:
 
 There are rules for modifiers, visibility, kinds, names, namespaces, base types, interfaces, attributes, return types, parameters and accessors. The editor lists them after `Must`.
 
-Each rule has an ID, such as `SCRIBE005`. Set `<ScribeRulePrefix>SHOP</ScribeRulePrefix>` in the project file to report `SHOP005` instead. To change one rule, pass the ID, or a `DiagnosticSpec` for its message and severity too:
+Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file says which IDs your users see instead. It is the ID that the built-in rules count from:
+
+| Setting | `MustBeSealed` reports |
+| --- | --- |
+| `SHOP000` | `SHOP005` |
+| `SHOP0000` | `SHOP0005` |
+| `SHOP9000` | `SHOP9005` |
+
+The built-in rules use 500 IDs from there. Give your own rules any other ID, such as `SHOP500` with the first setting. `SCRIBE905` warns about one inside the range.
+
+| Numbers | Rules about |
+| --- | --- |
+| 1 to 99 | Types |
+| 100 to 199 | Members, parameters and type parameters |
+| 200 to 299 | Attributes |
+| 300 to 399 | Counting and relations |
+| 400 to 489 | Calls and `new` |
+| 490 to 499 | The shape itself |
+
+To change one rule, pass the ID, or a `DiagnosticSpec` for its message and severity too:
 
 ```csharp
 public static readonly TypeShape Command =
     Stencil.Types()
         .Implementing("Shop.ICommand")
-        .MustBeSealed("SHOP100")
-        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP101", Message: "Name '{0}' has to end with Command"))
+        .MustBeSealed("SHOP500")
+        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP501", Message: "Name '{0}' has to end with Command"))
         .CalledA("command");
 ```
 
@@ -108,7 +127,7 @@ public static readonly TypeShape ImmutableEvent =
     Stencil.Types().Implementing("Shop.IEvent").CheckEach(
         find: static (type, _, _) => type.GetMembers().OfType<IPropertySymbol>()
             .Where(static property => property.SetMethod is { IsInitOnly: false }),
-        id: "SHOP102",
+        id: "SHOP502",
         title: "Events don't change",
         message: "'{0}.{1}' must not have a setter",
         messageArgs: static (type, property) => EquatableArray.Create(type.Name, property.Name),
@@ -123,8 +142,8 @@ public static readonly TypeShape ImmutableEvent =
 public static readonly TypeShape Query =
     Stencil.Types().Implementing("Shop.IQuery").When(
         it => it.OfKind(TypeKinds.Class | TypeKinds.Record),
-        then => then.MustBeSealed("SHOP103"),
-        otherwise => otherwise.MustBeReadOnly("SHOP104"));
+        then => then.MustBeSealed("SHOP503"),
+        otherwise => otherwise.MustBeReadOnly("SHOP504"));
 ```
 
 `Stencil.OneOf(a, b)` accepts a type that follows the rules of any of the shapes, and reports once when it follows none.
@@ -157,7 +176,7 @@ public static readonly TypeShape Handler =
     Stencil.Types()
         .DerivedFrom("Shop.Handler`1")
         .Concrete()
-        .MustHaveExactly(1, "SHOP105", s_handleAsync, s_handle)
+        .MustHaveExactly(1, "SHOP505", s_handleAsync, s_handle)
         .CalledA("handler");
 ```
 
@@ -169,8 +188,8 @@ A member shape can also have rules of its own. `DeclaredIn` skips other places, 
 public static readonly MethodShape Applies =
     Stencil.Methods()
         .WithAttribute("Shop.AppliesAttribute`1")
-        .MustBeDeclaredIn(Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate"), "SHOP106")
-        .MustReturn("void", "SHOP107");
+        .MustBeDeclaredIn(Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate"), "SHOP506")
+        .MustReturn("void", "SHOP507");
 ```
 
 `Having(a)` is the marker form: only types that contain a match of `a`.
@@ -183,11 +202,11 @@ Describe an attribute once and use it on any shape:
 
 ```csharp
 private static readonly AttributeShape s_table = Stencil.Attribute("Shop.TableAttribute`1")
-    .TypeArgumentMustBe(0, Stencil.Types().Implementing("Shop.IKey"), "SHOP108")
-    .ArgumentMustNotBeEmpty(0, "SHOP109");
+    .TypeArgumentMustBe(0, Stencil.Types().Implementing("Shop.IKey"), "SHOP508")
+    .ArgumentMustNotBeEmpty(0, "SHOP509");
 
 public static readonly TypeShape Table =
-    Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP110");
+    Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP510");
 ```
 
 `WithAttribute(s_table)` uses it as a marker and checks the arguments too. The rules about arguments point at the argument.
@@ -207,10 +226,10 @@ Relations count like members, from either end. Rules about the link itself go on
 
 ```csharp
 public static readonly TypeShape HandledCommand =
-    Command.MustHaveExactly(1, "SHOP111", Handles);
+    Command.MustHaveExactly(1, "SHOP511", Handles);
 
 public static readonly Relation HandlerPlacement =
-    Handles.SourceMustBeNestedInTarget("SHOP112");
+    Handles.SourceMustBeNestedInTarget("SHOP512");
 ```
 
 | Rule on a relation | Means |
@@ -234,8 +253,8 @@ private static readonly Relation s_applies =
 
 public static readonly Relation AppliedBy =
     Event.RelatedTo(s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0))
-        .TargetMustMatch("SHOP113")
-        .MustBeReturnedBy(s_applies, "SHOP114");
+        .TargetMustMatch("SHOP513")
+        .MustBeReturnedBy(s_applies, "SHOP514");
 ```
 
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
@@ -250,7 +269,7 @@ In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
 
 ```csharp
 public static readonly CallShape Save =
-    Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP115");
+    Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP515");
 ```
 
 | Rule | Means |
@@ -285,23 +304,25 @@ The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes
 `Select` ends a shape with a model: what the generator needs to know about one match. The model must compare by value, so use a record with strings and `EquatableArray`, and never keep a Roslyn symbol in it.
 
 ```csharp
-public sealed record EventModel(string Name, string Fqn);
+public sealed record EventModel(string Name, string FileName);
 
 [Generator(LanguageNames.CSharp)]
 public sealed class EventGenerator : IIncrementalGenerator
 {
     private static readonly Shape<EventModel> s_events =
-        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.Fqn));
+        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.FileName));
 
     public void Initialize(IncrementalGeneratorInitializationContext context) =>
         context.RegisterSourceOutput(s_events.ToProvider(context), static (output, model) =>
         {
             var quill = new Quill();
             quill.Line($"internal static class {model.Name}Info;");
-            output.AddSource(model.Fqn + ".g.cs", quill.Inscribe());
+            output.AddSource(model.FileName + ".g.cs", quill.Inscribe());
         });
 }
 ```
+
+`found` has the names a generator needs. `Name` is the short one. `Fqn` is for generated code: it starts with `global::`, so it works in any namespace. `FileName` is safe to pass to `AddSource`, also for a generic type. `Symbol` has everything else.
 
 | Method | Returns |
 | --- | --- |
@@ -317,14 +338,14 @@ The first three leave rules alone: a type that breaks one still gets its code. T
 public sealed class StrictEventGenerator : IIncrementalGenerator
 {
     private static readonly Shape<EventModel> s_events =
-        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.Fqn));
+        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.FileName));
 
     public void Initialize(IncrementalGeneratorInitializationContext context) =>
         context.RegisterSourceOutput(
             s_events.ToProviderWithLocations(context)
                 .Where(static found => !found.HasErrors)
                 .Select(static (found, _) => found.Model),
-            static (output, model) => output.AddSource(model.Fqn + ".strict.g.cs", $"// {model.Name}"));
+            static (output, model) => output.AddSource(model.FileName + ".strict.g.cs", $"// {model.Name}"));
 }
 ```
 

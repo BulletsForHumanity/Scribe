@@ -23,7 +23,7 @@ public class QueryComprehensionTests
     {
         Shape<Collected> shape =
             from t in Stencil.Types().OfKind(TypeKinds.Class).MustBePartial()
-            select new Collected(t.Fqn);
+            select new Collected(t.FileName);
 
         var diagnostics = RunAnalyzer(shape, "public partial class Widget { }");
 
@@ -35,7 +35,7 @@ public class QueryComprehensionTests
     {
         Shape<Collected> shape =
             from t in Stencil.Types().OfKind(TypeKinds.Class).MustBePartial()
-            select new Collected(t.Fqn);
+            select new Collected(t.FileName);
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 

@@ -34,7 +34,7 @@ internal sealed class TypeDefinition : ShapeDefinition
         Attribute = alternatives.All(rules => rules.Attribute == attribute) ? attribute : null;
     }
 
-    public override string? Prefix => _alternatives[0].Prefix;
+    public override string? FirstRuleId => _alternatives[0].FirstRuleId;
 
     public override bool IncludesReferences { get; }
 
@@ -44,6 +44,9 @@ internal sealed class TypeDefinition : ShapeDefinition
         _alternatives.Any(static rules => rules.MarkerTypes.IsEmpty)
             ? ImmutableArray<string>.Empty
             : _alternatives.SelectMany(static rules => rules.MarkerTypes).Distinct().ToImmutableArray();
+
+    public override IEnumerable<string> NamedTypes =>
+        _alternatives.SelectMany(static rules => rules.Filters).SelectMany(static filter => filter.NamedTypes);
 
     public override ImmutableArray<string> InheritedTypes
     {
@@ -110,7 +113,7 @@ internal sealed class TypeDefinition : ShapeDefinition
             ct.ThrowIfCancellationRequested();
             if (!rules.Matches(type, compilation))
             {
-                failures.Add(ShapeDescriptors.KindMismatch(Prefix).Id);
+                failures.Add(ShapeDescriptors.KindMismatch(FirstRuleId).Id);
                 continue;
             }
 
@@ -148,7 +151,7 @@ internal sealed class TypeDefinition : ShapeDefinition
         // listed too, so rulesets and suppressions can name their IDs.
         return _fusion is null
             ? descriptors
-            : new[] { _fusion, ShapeDescriptors.KindMismatch(Prefix) }.Concat(descriptors);
+            : new[] { _fusion, ShapeDescriptors.KindMismatch(FirstRuleId) }.Concat(descriptors);
     }
 
     private static List<ShapeViolation> Evaluate(

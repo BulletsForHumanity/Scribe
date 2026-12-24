@@ -122,20 +122,20 @@ public sealed partial class Relation : RuleSource
     {
         var target = shape ?? Links.Target;
         var what = target.Definition.DescribeOne();
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE190", "Wrong type", "'{0}' must be {1}"),
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE311", "Wrong type", "'{0}' must be {1}"),
             (source, compilation, ct) => Links.AllFrom(source, compilation, ct)
                 .Where(link => !target.Definition.AppliesTo(link.Target, compilation))
                 .Select(link => new CheckFinding(EquatableArray.Create(link.Target.Name, what), Location: link.Place)));
     }
 
     private Relation SourceNested(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
-        Add(spec, severity, new DiagnosticSpec("SCRIBE191", "Must be nested", "'{0}' must be nested in '{1}'"),
+        Add(spec, severity, new DiagnosticSpec("SCRIBE312", "Must be nested", "'{0}' must be nested in '{1}'"),
             (source, compilation, ct) => Links.From(source, compilation, ct)
                 .Where(static link => !IsInside(link.Source, link.Target))
                 .Select(static link => new CheckFinding(Names(link), Nest(link.Source as INamedTypeSymbol, link.Target))));
 
     private Relation TargetNested(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
-        ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE192", "Must be nested", "'{1}' must be nested in '{0}'"),
+        ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE313", "Must be nested", "'{1}' must be nested in '{0}'"),
             static (link, _, _) => IsInside(link.Target, link.Source) ? null : Names(link),
             static link => Nest(link.Target, link.Source as INamedTypeSymbol));
 
@@ -151,7 +151,7 @@ public sealed partial class Relation : RuleSource
             throw new ArgumentException("Only relations between types can point back. Use Through for what a type contains.", nameof(other));
         }
 
-        return ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE193", "Must point back", "'{1}' must point back at '{0}'"),
+        return ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE314", "Must point back", "'{1}' must point back at '{0}'"),
             (link, compilation, ct) =>
                 other.Links.Source.Definition.AppliesTo(link.Target, compilation)
                 && other.Links.From(link.Target, compilation, ct).Any(back => Same(back.Target, link.Source))
@@ -161,7 +161,7 @@ public sealed partial class Relation : RuleSource
     }
 
     private Relation Unique(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
-        Add(spec, severity, new DiagnosticSpec("SCRIBE194", "Must not repeat", "'{0}' points at '{1}' more than once"),
+        Add(spec, severity, new DiagnosticSpec("SCRIBE315", "Must not repeat", "'{0}' points at '{1}' more than once"),
             (source, compilation, ct) => Links.From(source, compilation, ct)
                 .GroupBy(static link => link.Target, (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default)
                 .SelectMany(static links => links.Skip(1))
@@ -175,7 +175,7 @@ public sealed partial class Relation : RuleSource
             throw new ArgumentNullException(nameof(name));
         }
 
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE195", "Wrong name", "'{0}' must be named '{1}'"),
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE316", "Wrong name", "'{0}' must be named '{1}'"),
             (source, compilation, ct) => Links.From(source, compilation, ct)
                 .GroupBy(static link => link.Carrier, SymbolEqualityComparer.Default)
                 .Select(links => (carrier: links.Key!, names: links.Select(link => name(link.Target)).Distinct().ToList()))
@@ -191,7 +191,7 @@ public sealed partial class Relation : RuleSource
     private Relation NoLoop(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
         Links.Source is not TypeShape
             ? throw new InvalidOperationException("Only relations between types can form a loop. Use Through for what a type contains.")
-            : ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE196", "Must not form a loop", "'{0}' leads back to itself: {1}"),
+            : ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE317", "Must not form a loop", "'{0}' leads back to itself: {1}"),
                 (link, compilation, ct) => PathBack(link, compilation, ct) is { } path
                     ? EquatableArray.Create(link.Source.Name, string.Join(" → ", path.Select(static type => type.Name)))
                     : null);
@@ -253,7 +253,7 @@ public sealed partial class Relation : RuleSource
         DiagnosticSpec defaults,
         Func<ISymbol, Compilation, CancellationToken, IEnumerable<CheckFinding>> find)
     {
-        var diagnostic = RulePrefix.Resolve(spec, defaults, severity);
+        var diagnostic = RuleIds.Resolve(spec, defaults, severity);
         return new(Links, _checks.Add(new ShapeCheck(
             Id: diagnostic.Id!,
             Title: diagnostic.Title!,

@@ -53,7 +53,7 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
     /// </summary>
     /// <remarks>
     ///     A <c>MustImplement</c> or <c>MustExtend</c> check whose type doesn't exist in the
-    ///     compilation can't run. The analyzer reports that once, as <c>SCRIBE036</c>, if the
+    ///     compilation can't run. The analyzer reports that once, as <c>SCRIBE493</c>, if the
     ///     shape matched any type.
     /// </remarks>
     public DiagnosticAnalyzer ToAnalyzer() => _analyzer ??= new ShapeAnalyzer(this);
@@ -182,7 +182,7 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
 
         var violations = Definition.Evaluate(symbol, compilation, ct);
         return new ShapedSymbol<TModel>(
-            Fqn: symbol.ToDisplayString(),
+            Fqn: SymbolNames.InCode(symbol),
             Model: CreateModel(symbol, semanticModel, compilation, ct),
             Location: LocationInfo.From(DeterministicLocations.PrimaryLocation(symbol)),
             Violations: violations.Count == 0

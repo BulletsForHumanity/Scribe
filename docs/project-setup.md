@@ -68,7 +68,7 @@ Set these in the project file of your analyzer or generator:
 
 | Setting | Does |
 | --- | --- |
-| `<ScribeRulePrefix>SHOP</ScribeRulePrefix>` | Reports the built-in rules as `SHOP005` instead of `SCRIBE005`. An ID that you give a rule yourself stays as it is |
+| `<ScribeRuleIds>SHOP000</ScribeRuleIds>` | Reports the built-in rules as `SHOP005` instead of `SCRIBE005`. The value is the ID they count from, so `SHOP9000` gives `SHOP9005`. An ID that you give a rule yourself stays as it is. More in [Rules](dsl.md#rules) |
 | `<ScribeHeader>false</ScribeHeader>` | Leaves the decorative header and the closing line out of generated files |
 | `<ScribeProjectProperty Include="ShopHubs" />` (an item) | Lets your generator read `$(ShopHubs)` of the projects that use it, with [`Condition.ProjectProperty`](writing-generators.md#output-that-depends-on-the-project). Needs the SDK |
 
@@ -226,11 +226,13 @@ If your analyzer has private dependencies (like Scribe), include them alongside 
 
 <Target Name="_AddAnalyzerDependencies" BeforeTargets="_GetPackageFiles">
   <ItemGroup>
-    <None Include="$(OutputPath)Scribe.dll"
+    <None Include="$(OutputPath)Scribe.*.dll"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 </Target>
 ```
+
+Scribe's DLLs have the version in their name, such as `Scribe.0.6.dll`. Two packages built with different versions of Scribe therefore work in the same app. The .NET SDK keeps only one analyzer DLL of each name, so the same can happen with your other dependencies.
 
 ---
 

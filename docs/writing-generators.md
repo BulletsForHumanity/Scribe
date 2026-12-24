@@ -114,12 +114,12 @@ The editor runs generators again as code changes, so a slow one is felt while ty
 
 | ID | Reports | Instead |
 | --- | --- | --- |
-| `SCRIBE400` | A model that holds a Roslyn object, such as an `ISymbol` or a `Location`, in a shape or in a hand-written pipeline | Copy out the strings you need; use `LocationInfo` for a position |
-| `SCRIBE401` | A model that contains a `List`, an array, an `ImmutableArray` or a class without `Equals` | `EquatableArray`, or make the class a record |
+| `SCRIBE901` | A model that holds a Roslyn object, such as an `ISymbol` or a `Location`, in a shape or in a hand-written pipeline | Copy out the strings you need; use `LocationInfo` for a position |
+| `SCRIBE902` | A model that contains a `List`, an array, an `ImmutableArray` or a class without `Equals` | `EquatableArray`, or make the class a record |
 
 A step followed by `WithComparer` is not checked, and neither is a record with its own `Equals`.
 
-**Write fast code.** `SCRIBE402` reports code written to a Quill that is slow for the users of your generator or doesn't work with AOT:
+**Write fast code.** `SCRIBE903` reports code written to a Quill that is slow for the users of your generator or doesn't work with AOT:
 
 | Reports | Instead |
 | --- | --- |

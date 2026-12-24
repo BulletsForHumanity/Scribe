@@ -18,6 +18,8 @@ public static class WidgetRules
 }
 ```
 
+The rules can also be in another project that this one references. Scribe then writes only the code fixes here. The rules have to be visible, so make them public or add `InternalsVisibleTo`.
+
 To write the classes yourself, give both the same rules. Each takes one or more shapes, relations or sets:
 
 ```csharp

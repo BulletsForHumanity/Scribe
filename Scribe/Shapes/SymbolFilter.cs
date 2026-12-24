@@ -33,6 +33,9 @@ internal sealed record SymbolFilter(
     Regex? Name = null,
     Addition? Part = null)
 {
+    /// <summary>Every type that the filter names, also when it isn't needed to pass.</summary>
+    public ImmutableArray<string> NamedTypes { get; init; } = AnyOfTypes;
+
     /// <summary>
     ///     Types of which a match has to use at least one, or empty when no filter names a type.
     /// </summary>
@@ -136,7 +139,10 @@ internal sealed record SymbolFilter(
                 is { } container
             && owner.Definition.AppliesTo(container, compilation),
         owner.Definition.MarkerTypes,
-        Phrase: "in " + owner.Definition.DescribeOne());
+        Phrase: "in " + owner.Definition.DescribeOne())
+    {
+        NamedTypes = owner.Definition.NamedTypes.ToImmutableArray(),
+    };
 
     public static SymbolFilter AnyOf(ImmutableArray<ImmutableArray<SymbolFilter>> alternatives)
     {
@@ -150,6 +156,10 @@ internal sealed record SymbolFilter(
             types.Any(static names => names.IsEmpty)
                 ? ImmutableArray<string>.Empty
                 : types.SelectMany(static names => names).Distinct().ToImmutableArray(),
-            IsInherited: isInherited);
+            IsInherited: isInherited)
+        {
+            NamedTypes = alternatives.SelectMany(static filters => filters)
+                .SelectMany(static filter => filter.NamedTypes).ToImmutableArray(),
+        };
     }
 }

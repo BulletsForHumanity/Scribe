@@ -36,8 +36,17 @@ public readonly ref struct ShapeMatch<TSymbol>
     /// <summary>The symbol's name, without its namespace.</summary>
     public string Name => Symbol.Name;
 
-    /// <summary>The symbol's name with its namespace and containing types.</summary>
-    public string Fqn => Symbol.ToDisplayString();
+    /// <summary>
+    ///     The symbol's name with its namespace and containing types. A type's starts with <c>global::</c>, so
+    ///     generated code can use it in any namespace. For the name of a file, use <see cref="FileName"/>.
+    /// </summary>
+    public string Fqn => SymbolNames.InCode(Symbol);
+
+    /// <summary>
+    ///     The full name in a form that <c>AddSource</c> accepts, also for a generic type. Add the ending
+    ///     yourself: <c>FileName + ".g.cs"</c>.
+    /// </summary>
+    public string FileName => SymbolNames.ForFile(Symbol);
 
     /// <summary>
     ///     Reads the arguments of the attribute that the shape's first <c>WithAttribute</c> names. Reads

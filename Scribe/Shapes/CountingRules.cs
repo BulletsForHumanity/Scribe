@@ -76,7 +76,7 @@ public static partial class CountingRules
 
         var expected = Expect(min, max, parts);
         return Add(shape, spec, severity, new DiagnosticSpec(
-            Id: max == 0 ? "SCRIBE047" : "SCRIBE046",
+            Id: max == 0 ? "SCRIBE302" : "SCRIBE301",
             Title: max == 0 ? "Must not contain" : "Must contain the right number",
             Message: "'{0}' must " + (max == 0 ? "not have {1}" : "have {1}, but has {2}")),
             (owner, compilation, ct) =>
@@ -118,7 +118,7 @@ public static partial class CountingRules
         TShape shape, DiagnosticSpec? spec, DiagnosticSeverity severity, Countable[] parts)
         where TShape : Shape =>
         Add(shape, spec, severity, new DiagnosticSpec(
-            Id: "SCRIBE048",
+            Id: "SCRIBE303",
             Title: "Must contain one of each",
             Message: "'{0}' must have {1}"),
             (owner, compilation, ct) => parts
@@ -142,7 +142,7 @@ public static partial class CountingRules
         Countable[] parts)
         where TShape : Shape
     {
-        var diagnostic = RulePrefix.Resolve(spec, defaults, severity);
+        var diagnostic = RuleIds.Resolve(spec, defaults, severity);
         return (TShape)shape.WithRule(new ShapeCheck(
             Id: diagnostic.Id!,
             Title: diagnostic.Title!,

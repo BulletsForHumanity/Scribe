@@ -13,19 +13,19 @@ namespace Scribe.Ink;
 ///     hand-written pipeline (<c>CreateSyntaxProvider</c>, <c>ForAttributeWithMetadataName</c>,
 ///     <c>Select</c>, <c>SelectMany</c>) produce, including nested models and type arguments.
 ///     <para>
-///         SCRIBE400: the model holds a Roslyn object such as an <c>ISymbol</c> or a <c>Location</c>.
+///         SCRIBE901: the model holds a Roslyn object such as an <c>ISymbol</c> or a <c>Location</c>.
 ///         Those differ in every compilation, and keep the old compilation in memory.
 ///     </para>
 ///     <para>
-///         SCRIBE401: the model holds something that compares by reference, such as a <c>List</c>,
+///         SCRIBE902: the model holds something that compares by reference, such as a <c>List</c>,
 ///         an <c>ImmutableArray</c> or a class without <c>Equals</c>. A new run never equals the last one.
 ///     </para>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
 {
-    public const string RoslynObjectId = "SCRIBE400";
-    public const string ReferenceEqualityId = "SCRIBE401";
+    public const string RoslynObjectId = "SCRIBE901";
+    public const string ReferenceEqualityId = "SCRIBE902";
 
     private static readonly DiagnosticDescriptor RoslynObjectDescriptor = new(
         id: RoslynObjectId,

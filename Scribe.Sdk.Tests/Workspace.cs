@@ -60,6 +60,17 @@ public sealed class Workspace : IDisposable
             .Replace("</packageSourceMapping>", $"<packageSource key=\"{name}\">{mapping}</packageSource></packageSourceMapping>", StringComparison.Ordinal));
     }
 
+    /// <summary>Copies a published package into a local folder, for a project that needs an older version.</summary>
+    public static async Task DownloadAsync(string package, string version, string directory)
+    {
+        using var client = new HttpClient();
+        var id = package.ToLowerInvariant();
+        var content = await client.GetByteArrayAsync(
+            new Uri($"https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg"), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(
+            Path.Combine(directory, $"{package}.{version}.nupkg"), content, TestContext.Current.CancellationToken);
+    }
+
     public Task<ToolResult> RunAsync(params string[] arguments) =>
         Tool.RunAsync(Repository, _nugetPackages, arguments);
 

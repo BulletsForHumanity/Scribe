@@ -39,8 +39,12 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
     internal sealed override IEnumerable<UsageRules> Usages => _rules.Checks.IsEmpty ? [] : [_rules];
 
-    private protected TSelf With(Func<Usage, bool> filter) =>
-        Create(_rules with { Filters = _rules.Filters.Add(filter) });
+    private protected TSelf With(Func<Usage, bool> filter, IEnumerable<string>? namedTypes = null) =>
+        Create(_rules with
+        {
+            Filters = _rules.Filters.Add(filter),
+            NamedTypes = _rules.NamedTypes.AddRange(namedTypes ?? []),
+        });
 
     /// <summary>
     ///     Look only at code inside a match of any of <paramref name="places"/>, such as a type or a
@@ -49,14 +53,14 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     public TSelf Inside(params Shape[] places)
     {
         var definitions = DefinitionsOf(places);
-        return With(usage => usage.IsInside(definitions));
+        return With(usage => usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
     }
 
     /// <summary>Look only at code outside of every match of <paramref name="places"/>.</summary>
     public TSelf NotInside(params Shape[] places)
     {
         var definitions = DefinitionsOf(places);
-        return With(usage => !usage.IsInside(definitions));
+        return With(usage => !usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
     }
 
     /// <summary>Look only at code that passes <paramref name="predicate"/>.</summary>
@@ -88,13 +92,13 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
                     : Finding(usage.Name, Wording.NameOf(usage.Container)));
 
     private TSelf Forbidden(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
-        Add(spec, severity, new DiagnosticSpec("SCRIBE202", "Forbidden code", "'{0}' must not be " + Verb + " here"),
+        Add(spec, severity, new DiagnosticSpec("SCRIBE401", "Forbidden code", "'{0}' must not be " + Verb + " here"),
             static usage => Finding(usage.Name));
 
     private TSelf OnlyInside(DiagnosticSpec? spec, DiagnosticSeverity severity, Shape place)
     {
         var definitions = DefinitionsOf([place]);
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE203", "Code in the wrong place", "'{0}' must only be " + Verb + " in {1}"),
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE402", "Code in the wrong place", "'{0}' must only be " + Verb + " in {1}"),
             usage => usage.IsInside(definitions)
                 ? null
                 : Finding(usage.Name, definitions[0].DescribeOne()));
@@ -116,7 +120,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         }
 
         var links = path.Select(static relation => relation.Links).ToArray();
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE204", "Undeclared use", "'{0}' is " + Verb + " in '{1}', which doesn't declare it"),
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE403", "Undeclared use", "'{0}' is " + Verb + " in '{1}', which doesn't declare it"),
             usage =>
             {
                 if (usage.Target is not { } target
@@ -156,13 +160,13 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         Func<Usage, CheckFinding?> judge,
         RelationLinks[]? declaredBy = null)
     {
-        var diagnostic = RulePrefix.Resolve(spec, defaults, severity);
+        var diagnostic = RuleIds.Resolve(spec, defaults, severity);
         return Create(_rules with
         {
             Expects = _rules.Expects.AddRange((declaredBy ?? []).SelectMany(static links => links.Expects)),
             Checks = _rules.Checks.Add(new UsageCheck(
                 ShapeDescriptors.Create(
-                    RulePrefix.Apply(_rules.Prefix, diagnostic.Id!),
+                    RuleIds.Apply(_rules.FirstRuleId, diagnostic.Id!),
                     diagnostic.Title!,
                     diagnostic.Message!,
                     diagnostic.Severity!.Value),
@@ -200,7 +204,7 @@ public sealed class CallShape : UsageShape<IInvocationOperation, CallShape>
         var name = Shape.ValidName(typeName);
         return With(usage => ((IInvocationOperation)usage.Operation) is var call
             && Owners(call).Any(type => type.AllInterfaces.Concat(SelfAndBases(type))
-                .Any(candidate => MetadataName.Matches(candidate, name))));
+                .Any(candidate => MetadataName.Matches(candidate, name))), [name]);
     }
 
     /// <summary>Look only at methods whose name matches a regular expression.</summary>
@@ -215,7 +219,7 @@ public sealed class CallShape : UsageShape<IInvocationOperation, CallShape>
     {
         var definition = (method ?? throw new ArgumentNullException(nameof(method))).Definition;
         return With(usage => definition.AppliesTo(
-            ((IInvocationOperation)usage.Operation).TargetMethod.OriginalDefinition, usage.Compilation));
+            ((IInvocationOperation)usage.Operation).TargetMethod.OriginalDefinition, usage.Compilation), definition.NamedTypes);
     }
 
     private static IEnumerable<INamedTypeSymbol> Owners(IInvocationOperation call)
@@ -255,7 +259,7 @@ public sealed class CreationShape : UsageShape<IObjectCreationOperation, Creatio
     public CreationShape Of(TypeShape type)
     {
         var definition = (type ?? throw new ArgumentNullException(nameof(type))).Definition;
-        return With(usage => usage.Target is { } target && definition.AppliesTo(target, usage.Compilation));
+        return With(usage => usage.Target is { } target && definition.AppliesTo(target, usage.Compilation), definition.NamedTypes);
     }
 }
 
@@ -266,11 +270,14 @@ internal sealed record UsageRules(
     /// <summary>Types that a rule expects to be declared, for a code fix that creates missing ones.</summary>
     public ImmutableArray<ExpectedType> Expects { get; init; } = ImmutableArray<ExpectedType>.Empty;
 
+    /// <summary>Every type that a filter names.</summary>
+    public ImmutableArray<string> NamedTypes { get; init; } = ImmutableArray<string>.Empty;
+
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
-    public string? Prefix { get; init; }
+    public string? FirstRuleId { get; init; }
 
     public static UsageRules For(OperationKind kind, Assembly author) =>
-        new(kind, ImmutableArray<Func<Usage, bool>>.Empty, ImmutableArray<UsageCheck>.Empty) { Prefix = RulePrefix.Of(author) };
+        new(kind, ImmutableArray<Func<Usage, bool>>.Empty, ImmutableArray<UsageCheck>.Empty) { FirstRuleId = RuleIds.Of(author) };
 
     public void Analyze(OperationAnalysisContext context)
     {

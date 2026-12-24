@@ -28,7 +28,7 @@ public class ShapeToProviderTests
                 .WithAttribute("ThingAttribute")
                 .MustBePartial()
                 .Select<CollectedModel>(ctx => new CollectedModel(
-                    Fqn: ctx.Fqn,
+                    Fqn: ctx.FileName,
                     ViolationCount: 0));
 
             var provider = shape.ToProviderWithLocations(context);
@@ -56,7 +56,7 @@ public class ShapeToProviderTests
             var shape = Stencil.Types().OfKind(TypeKinds.Class)
                 .MustBePartial()
                 .Select<CollectedModel>(ctx => new CollectedModel(
-                    Fqn: ctx.Fqn,
+                    Fqn: ctx.FileName,
                     ViolationCount: 0));
 
             context.RegisterSourceOutput(shape.ToProviderWithLocations(context), (spc, value) =>
@@ -110,10 +110,10 @@ public class ShapeToProviderTests
         result.Diagnostics.IsEmpty.ShouldBeTrue();
 
         CapturingGenerator.Captured.Count.ShouldBe(2);
-        var alpha = CapturingGenerator.Captured.Single(m => m.Fqn == "Alpha");
+        var alpha = CapturingGenerator.Captured.Single(m => m.Fqn == "global::Alpha");
         alpha.Violations.IsEmpty.ShouldBeTrue();
 
-        var beta = CapturingGenerator.Captured.Single(m => m.Fqn == "Beta");
+        var beta = CapturingGenerator.Captured.Single(m => m.Fqn == "global::Beta");
         beta.Violations.Count.ShouldBe(1);
         beta.Violations[0].Id.ShouldBe("SCRIBE001");
     }
@@ -136,7 +136,7 @@ public class ShapeToProviderTests
 
         NoAttributeGenerator.Captured.Count.ShouldBe(2);
         NoAttributeGenerator.Captured.Select(c => c.Fqn).OrderBy(x => x)
-            .ShouldBe(["Alpha", "Beta"]);
+            .ShouldBe(["global::Alpha", "global::Beta"]);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class ShapeToProviderTests
         CSharpGeneratorDriver.Create(generator).RunGenerators(
             compilation, TestContext.Current.CancellationToken);
 
-        captured.ShouldContain("Target:hello");
+        captured.ShouldContain("global::Target:hello");
     }
 
     private readonly record struct ValueModel(string Fqn, string Value);
@@ -184,7 +184,7 @@ public class ShapeToProviderTests
         public void Initialize(IncrementalGeneratorInitializationContext context) =>
             context.RegisterSourceOutput(
                 shape.ToProviderWithLocations(context),
-                static (spc, value) => spc.AddSource(value.Fqn + ".g.cs", "// " + value.Fqn));
+                static (spc, value) => spc.AddSource(value.Fqn.Replace("global::", "") + ".g.cs", "// " + value.Fqn));
     }
 
     private static GeneratorRunResult RunPerType(GeneratorDriver driver, Compilation compilation, out GeneratorDriver next)
@@ -201,7 +201,7 @@ public class ShapeToProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.FileName, 0));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new PerTypeGenerator(shape));
 
         var first = Tree("a.cs", "public partial class Alpha {}");
@@ -226,7 +226,7 @@ public class ShapeToProviderTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
-            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.FileName, 0));
 
         var compilation = MakeCompilation("""
             [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
@@ -242,7 +242,7 @@ public class ShapeToProviderTests
     public void ToProvider_TypeMovesWithinFile_KeepsOutputCached()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
-            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.FileName, 0));
 
         static int Runs(Func<IncrementalGeneratorInitializationContext, Action<Action>> register)
         {

@@ -28,7 +28,7 @@ public class ShapeSeverityVariantsTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -42,7 +42,7 @@ public class ShapeSeverityVariantsTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .CouldBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -55,11 +55,11 @@ public class ShapeSeverityVariantsTests
     public void MustBePartial_ShouldBePartial_and_CouldBePartial_all_share_SCRIBE001()
     {
         var must = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
         var should = Stencil.Types().OfKind(TypeKinds.Class).ShouldBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
         var could = Stencil.Types().OfKind(TypeKinds.Class).CouldBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         const string source = "public class Widget { }";
 
@@ -73,7 +73,7 @@ public class ShapeSeverityVariantsTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         const string source = @"
 #pragma warning disable SCRIBE001
@@ -91,7 +91,7 @@ public class Widget { }
         // ShouldBePartial defaults to Warning, but the caller pins Hidden.
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial(new DiagnosticSpec(Severity: DiagnosticSeverity.Hidden))
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -106,7 +106,7 @@ public class Widget { }
         // `where T : class` constraint, plus severity demotion.
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldImplement<System.IDisposable>()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 

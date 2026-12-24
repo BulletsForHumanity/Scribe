@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -7,7 +9,7 @@ namespace Scribe.Ink;
 
 /// <summary>
 ///     Writes the analyzer and the code fixes for each class marked <c>[ScribeRules]</c>, because Roslyn only
-///     finds those through a class of their own.
+///     finds those through a class of their own. The code fixes can also be in a project that references the rules.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class RulesGenerator : IIncrementalGenerator
@@ -15,7 +17,7 @@ public sealed class RulesGenerator : IIncrementalGenerator
     private const string AttributeName = "Scribe.Shapes.ScribeRulesAttribute";
 
     private static readonly DiagnosticDescriptor s_noRules = new(
-        id: "SCRIBE403",
+        id: "SCRIBE904",
         title: "Class marked [ScribeRules] has no rules",
         messageFormat: "'{0}' has no static field or property with rules that isn't private, so no analyzer is generated",
         category: "Scribe",
@@ -26,7 +28,8 @@ public sealed class RulesGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var classes = context.SyntaxProvider.ForAttributeWithMetadataName(
-            AttributeName, static (_, _) => true, static (ctx, ct) => Read(ctx, ct));
+            AttributeName, static (_, _) => true, static (ctx, ct) =>
+                Read((INamedTypeSymbol)ctx.TargetSymbol, ctx.SemanticModel.Compilation, ct));
 
         context.RegisterSourceOutput(classes, static (output, rules) =>
         {
@@ -43,19 +46,48 @@ public sealed class RulesGenerator : IIncrementalGenerator
                     "[global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer(\"C#\")]"));
             }
 
-            if (rules.WritesFixes)
-            {
-                output.AddSource(rules.HintName + "Fixes.g.cs", Write(
-                    rules, "Fixes", "global::Scribe.Fixes.ShapeCodeFixProvider",
-                    "[global::Microsoft.CodeAnalysis.CodeFixes.ExportCodeFixProvider(\"C#\"), global::System.Composition.Shared]"));
-            }
+            WriteFixes(output, rules);
         });
+
+        // Rules in one project and their fixes in another, which is how to keep Workspaces out of the analyzer.
+        var referenced = context.CompilationProvider.SelectMany(static (compilation, ct) => ReadReferences(compilation, ct));
+        context.RegisterSourceOutput(referenced, static (output, rules) => WriteFixes(output, rules));
     }
 
-    private static RulesClass Read(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static void WriteFixes(SourceProductionContext output, RulesClass rules)
     {
-        var type = (INamedTypeSymbol)context.TargetSymbol;
-        var compilation = context.SemanticModel.Compilation;
+        if (rules.WritesFixes)
+        {
+            output.AddSource(rules.HintName + "Fixes.g.cs", Write(
+                rules, "Fixes", "global::Scribe.Fixes.ShapeCodeFixProvider",
+                "[global::Microsoft.CodeAnalysis.CodeFixes.ExportCodeFixProvider(\"C#\"), global::System.Composition.Shared]"));
+        }
+    }
+
+    private static ImmutableArray<RulesClass> ReadReferences(Compilation compilation, CancellationToken ct)
+    {
+        if (compilation.GetTypeByMetadataName(AttributeName) is not { } attribute
+            || compilation.GetTypeByMetadataName("Scribe.Fixes.ShapeCodeFixProvider") is null)
+        {
+            return ImmutableArray<RulesClass>.Empty;
+        }
+
+        // This runs after every edit, so look only into the few assemblies that use Scribe.
+        return compilation.SourceModule.ReferencedAssemblySymbols
+            .Where(assembly => assembly.Modules.Any(module => module.ReferencedAssemblies.Contains(attribute.ContainingAssembly.Identity)))
+            .SelectMany(static assembly => TypesIn(assembly.GlobalNamespace))
+            .Where(type => type.GetAttributes().Any(data => SymbolEqualityComparer.Default.Equals(data.AttributeClass, attribute)))
+            .Select(type => Read(type, compilation, ct))
+            .Where(static rules => rules.Sources.Length > 0)
+            .ToImmutableArray();
+    }
+
+    private static IEnumerable<INamedTypeSymbol> TypesIn(INamespaceOrTypeSymbol container) =>
+        container.GetMembers().OfType<INamespaceOrTypeSymbol>().SelectMany(static member =>
+            member is INamedTypeSymbol type ? TypesIn(type).Prepend(type) : TypesIn(member));
+
+    private static RulesClass Read(INamedTypeSymbol type, Compilation compilation, CancellationToken ct)
+    {
         var ruleSource = compilation.GetTypeByMetadataName("Scribe.Shapes.RuleSource");
         var shape = compilation.GetTypeByMetadataName("Scribe.Shapes.Shape`1");
         var reference = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -86,10 +118,11 @@ public sealed class RulesGenerator : IIncrementalGenerator
             WritesAnalyzer: !Exists("Analyzer"),
             WritesFixes: writesFixes && !Exists("Fixes"),
             // Only the warning needs a location, and it would run the output again whenever a line moves.
-            Location: sources.Count == 0 ? Position.Of(type.Locations[0]) : null);
+            Location: sources.Count == 0 && type.Locations[0].IsInSource ? Position.Of(type.Locations[0]) : null);
 
         bool Exists(string suffix) =>
-            compilation.Assembly.GetTypeByMetadataName((ns.Length == 0 ? "" : ns + ".") + name + suffix) is not null;
+            new[] { compilation.Assembly, type.ContainingAssembly }.Any(assembly =>
+                assembly.GetTypeByMetadataName((ns.Length == 0 ? "" : ns + ".") + name + suffix) is not null);
 
         bool HoldsRules(ISymbol member)
         {

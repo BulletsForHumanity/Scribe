@@ -32,7 +32,7 @@ public class ShapePhase8PrimitivesTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeAbstract()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -46,7 +46,7 @@ public class ShapePhase8PrimitivesTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeAbstract()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public abstract class Widget { }").ShouldBeEmpty();
     }
@@ -56,7 +56,7 @@ public class ShapePhase8PrimitivesTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeAbstract()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public class Widget { }");
         result.ShouldContain("abstract class Widget");
@@ -67,7 +67,7 @@ public class ShapePhase8PrimitivesTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeStatic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -81,7 +81,7 @@ public class ShapePhase8PrimitivesTests
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeStatic()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public class Widget { }");
         result.ShouldContain("static class Widget");
@@ -93,7 +93,7 @@ public class ShapePhase8PrimitivesTests
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -115,7 +115,7 @@ public class MyBase { }
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -131,7 +131,7 @@ public class MyBase { }
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class MarkerAttribute : System.Attribute { }
@@ -148,7 +148,7 @@ public class MyBase { }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeInNamespace(@"^MyApp\.Domain(\..*)?$")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 namespace MyApp.Other { public class Widget { } }
@@ -164,7 +164,7 @@ namespace MyApp.Other { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeInNamespace(@"^MyApp\.Domain(\..*)?$")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 namespace MyApp.Domain.Things { public class Widget { } }
@@ -177,7 +177,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeAbstract()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public abstract class Widget { }");
         diagnostics.Length.ShouldBe(1);
@@ -190,7 +190,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeAbstract()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var result = await ApplyFirstFix(shape, "public abstract class Widget { }");
         result.ShouldNotContain("abstract");
@@ -202,7 +202,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeGeneric()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget<T> { }");
         diagnostics.Length.ShouldBe(1);
@@ -215,7 +215,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotBeGeneric()
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         RunAnalyzer(shape, "public class Widget { }").ShouldBeEmpty();
     }
@@ -225,7 +225,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget : System.IDisposable { public void Dispose() { } }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -240,7 +240,7 @@ namespace MyApp.Domain.Things { public class Widget { } }
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotImplement("System.IDisposable")
-            .Select<Collected>(ctx => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget : System.IComparable, System.IDisposable { public int CompareTo(object o) => 0; public void Dispose() { } }";
         var result = await ApplyFirstFix(shape, source);

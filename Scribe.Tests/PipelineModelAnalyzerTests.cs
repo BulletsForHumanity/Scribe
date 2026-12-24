@@ -12,16 +12,16 @@ namespace Scribe.Tests;
 public class PipelineModelAnalyzerTests
 {
     [Theory]
-    [InlineData("ISymbol Symbol", "SCRIBE400")]
-    [InlineData("ImmutableArray<Location> Where", "SCRIBE400")]
-    [InlineData("Inner Nested", "SCRIBE400")]
-    [InlineData("ImmutableArray<string> Names", "SCRIBE401")]
-    [InlineData("List<string> Names", "SCRIBE401")]
-    [InlineData("IReadOnlyList<string> Names", "SCRIBE401")]
-    [InlineData("Dictionary<string, int> Counts", "SCRIBE401")]
-    [InlineData("string[] Names", "SCRIBE401")]
-    [InlineData("PlainClass Part", "SCRIBE401")]
-    [InlineData("Holder Nested", "SCRIBE401")]
+    [InlineData("ISymbol Symbol", "SCRIBE901")]
+    [InlineData("ImmutableArray<Location> Where", "SCRIBE901")]
+    [InlineData("Inner Nested", "SCRIBE901")]
+    [InlineData("ImmutableArray<string> Names", "SCRIBE902")]
+    [InlineData("List<string> Names", "SCRIBE902")]
+    [InlineData("IReadOnlyList<string> Names", "SCRIBE902")]
+    [InlineData("Dictionary<string, int> Counts", "SCRIBE902")]
+    [InlineData("string[] Names", "SCRIBE902")]
+    [InlineData("PlainClass Part", "SCRIBE902")]
+    [InlineData("Holder Nested", "SCRIBE902")]
     public async Task Reports_a_member_that_breaks_caching(string member, string id)
     {
         var diagnostics = await RunAsync(HandWritten($"record Model({member});", "Model"));
@@ -46,9 +46,9 @@ public class PipelineModelAnalyzerTests
             "Model"))).ShouldBeEmpty();
 
     [Theory]
-    [InlineData("INamedTypeSymbol", "SCRIBE400")]
-    [InlineData("ImmutableArray<string>", "SCRIBE401")]
-    [InlineData("PlainClass", "SCRIBE401")]
+    [InlineData("INamedTypeSymbol", "SCRIBE901")]
+    [InlineData("ImmutableArray<string>", "SCRIBE902")]
+    [InlineData("PlainClass", "SCRIBE902")]
     public async Task Reports_the_step_when_the_model_itself_breaks_caching(string model, string id) =>
         (await RunAsync(HandWritten("", model))).Select(d => d.Id).ShouldBe([id]);
 
@@ -62,7 +62,7 @@ public class PipelineModelAnalyzerTests
             var d = context.CompilationProvider.Select((c, _) => c.AssemblyName);
             """));
 
-        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE400", "SCRIBE400", "SCRIBE400"]);
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE901", "SCRIBE901", "SCRIBE901"]);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public class PipelineModelAnalyzerTests
             class Use { object M() => {{call}}; }
             """);
 
-        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE400", "SCRIBE401"], ignoreOrder: true);
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE901", "SCRIBE902"], ignoreOrder: true);
     }
 
     private static string HandWritten(string declaration, string model) => Generator(declaration,
