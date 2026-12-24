@@ -48,6 +48,10 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
     private static async Task<string> PackScribeAsync(Workspace workspace)
     {
         var feed = Path.Combine(workspace.Root, "scribe");
+
+        // Packing Scribe builds its companion, but doesn't restore it. A fresh checkout has nothing restored yet.
+        (await Tool.RunAsync(
+            SdkPackage.RepositoryRoot, null, "restore", Path.Combine("Scribe.Ink", "Scribe.Ink.csproj"))).ShouldSucceed();
         foreach (var project in new[] { "Scribe", "Scribe.Fixes" })
         {
             (await Tool.RunAsync(
