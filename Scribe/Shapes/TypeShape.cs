@@ -163,14 +163,10 @@ public sealed partial class TypeShape : Shape
                 EquatableArray.Create(type.Name, wanted, definition.DescribeOne()),
                 // A type that is there and doesn't fit is for the developer to decide about.
                 found.IsEmpty && TypeDraft.Write(companion.Rules, wanted) is { } text
-                    ? FixData.For(FixKind.CreateType, type, $"Create '{wanted}'", ("name", wanted), ("text", VisibilityLike(type) + text))
+                    ? FixData.For(FixKind.CreateType, type, $"Create '{wanted}'", ("name", wanted), ("text", text))
                     : null);
         }
     }
-
-    // Next to a public type, others may need the new one in public code of their own.
-    private static string VisibilityLike(INamedTypeSymbol type) =>
-        type is { DeclaredAccessibility: Accessibility.Public, ContainingType: null } ? "public " : "";
 
     // ───────────────────────────────────────────────────────────────
     //  Predicate helpers (static, closure-free)
