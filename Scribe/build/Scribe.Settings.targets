@@ -35,7 +35,12 @@
   <Target Name="_ScribeCollectForRuleCheck">
     <PropertyGroup>
       <_ScribeRuleCheckDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'scribe-rules'))</_ScribeRuleCheckDir>
-      <_ScribeRuleCheckCompiler Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(RoslynTargetsPath)/bincore/csc.dll')">"$(DOTNET_HOST_PATH)" exec "$(RoslynTargetsPath)/bincore/csc.dll"</_ScribeRuleCheckCompiler>
+      <!-- Visual Studio's MSBuild points next to the compiler of the .NET SDK, at Roslyn\binfx, or has its own csc.exe. -->
+      <_ScribeRuleCheckDotnet>$(DOTNET_HOST_PATH)</_ScribeRuleCheckDotnet>
+      <_ScribeRuleCheckDotnet Condition="'$(_ScribeRuleCheckDotnet)' == '' and Exists('$(NetCoreRoot)/dotnet.exe')">$([MSBuild]::NormalizePath('$(NetCoreRoot)', 'dotnet.exe'))</_ScribeRuleCheckDotnet>
+      <_ScribeRuleCheckCsc Condition="Exists('$(RoslynTargetsPath)/../bincore/csc.dll')">$(RoslynTargetsPath)/../bincore/csc.dll</_ScribeRuleCheckCsc>
+      <_ScribeRuleCheckCsc Condition="Exists('$(RoslynTargetsPath)/bincore/csc.dll')">$(RoslynTargetsPath)/bincore/csc.dll</_ScribeRuleCheckCsc>
+      <_ScribeRuleCheckCompiler Condition="'$(_ScribeRuleCheckDotnet)' != '' and '$(_ScribeRuleCheckCsc)' != ''">"$(_ScribeRuleCheckDotnet)" exec "$(_ScribeRuleCheckCsc)"</_ScribeRuleCheckCompiler>
       <_ScribeRuleCheckCompiler Condition="'$(_ScribeRuleCheckCompiler)' == '' and Exists('$(RoslynTargetsPath)/csc.exe')">"$(RoslynTargetsPath)/csc.exe"</_ScribeRuleCheckCompiler>
     </PropertyGroup>
     <ItemGroup>
@@ -67,6 +72,9 @@
     <MakeDir Directories="$(_ScribeRuleCheckDir)" />
     <WriteLinesToFile File="$(_ScribeRuleCheckDir)Empty.cs" Lines="// Empty, see Scribe.Settings.targets" Overwrite="true" />
     <WriteLinesToFile File="$(_ScribeRuleCheckDir)Empty.rsp" Lines="@(_ScribeRuleCheckLine)" Overwrite="true" />
+    <Message Importance="high"
+             Condition="'$(_ScribeRuleCheckCompiler)' == ''"
+             Text="Scribe found no compiler in '$(RoslynTargetsPath)', so it didn't check whether the rules of $(TargetFileName) load." />
     <Exec Command="$(_ScribeRuleCheckCompiler) /noconfig @&quot;$(_ScribeRuleCheckDir)Empty.rsp&quot;"
           Condition="'$(_ScribeRuleCheckCompiler)' != ''"
           ConsoleToMSBuild="true"
@@ -86,6 +94,6 @@
     <Error Code="SCRIBE908"
            Condition="'@(_ScribeRuleCheckProblem)' != ''"
            Text="The compiler can't load all of $(TargetFileName), so every project that uses it would miss these rules or generators. Set ScribeCheckRules to false to build it anyway." />
-    <Touch Files="$(_ScribeRuleCheckDir)passed" AlwaysCreate="true" />
+    <Touch Files="$(_ScribeRuleCheckDir)passed" AlwaysCreate="true" Condition="'$(_ScribeRuleCheckCompiler)' != ''" />
   </Target>
 </Project>
