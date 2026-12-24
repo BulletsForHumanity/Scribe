@@ -48,7 +48,7 @@ public class ReservedRuleIdAnalyzerTests
 
     private static async Task<IEnumerable<string>> IdsAsync(string rule, string first = "SHOP000") =>
         (await AnalyzerRunner.RunAsync(new ReservedRuleIdAnalyzer(), $$"""
-            using Scribe.Shapes;
+            using Scribe;
             [assembly: Scribe.RuleIds("{{first}}")]
             class Rules { object Rule = {{rule}}; }
             """)).Select(static diagnostic => diagnostic.Id);

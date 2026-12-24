@@ -3,7 +3,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary><see cref="SquiggleLocator"/> for members and parameters.</summary>
 internal static class MemberSquiggleLocator

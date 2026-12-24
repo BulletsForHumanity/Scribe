@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
-using Scribe.Cache;
 
 namespace Scribe.Tests.Cache;
 

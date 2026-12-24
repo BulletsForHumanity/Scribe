@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     An <see cref="ImmutableArray{T}"/> that participates in structural, element-wise

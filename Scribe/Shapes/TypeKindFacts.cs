@@ -3,7 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 internal static class TypeKindFacts
 {

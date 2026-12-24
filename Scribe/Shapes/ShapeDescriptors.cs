@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Builds the descriptors that shapes report through.</summary>
 /// <remarks>

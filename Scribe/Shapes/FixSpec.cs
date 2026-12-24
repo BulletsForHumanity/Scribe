@@ -1,4 +1,4 @@
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     A declarative hint — describing

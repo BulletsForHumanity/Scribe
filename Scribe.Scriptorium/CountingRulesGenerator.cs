@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Scribe.Scriptorium;
 
-/// <summary>Emits every severity and overload of the rules on <c>Scribe.Shapes.CountingRules</c>.</summary>
+/// <summary>Emits every severity and overload of the rules on <c>Scribe.CountingRules</c>.</summary>
 /// <remarks>Runs only while Scribe itself is built. Consumers get the compiled methods.</remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class CountingRulesGenerator : IIncrementalGenerator
@@ -37,7 +37,7 @@ public sealed class CountingRulesGenerator : IIncrementalGenerator
             #nullable enable
             using Microsoft.CodeAnalysis;
 
-            namespace Scribe.Shapes;
+            namespace Scribe;
 
             partial class CountingRules
             {

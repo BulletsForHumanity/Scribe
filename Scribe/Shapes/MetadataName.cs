@@ -2,7 +2,7 @@ using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Compares symbols with the names callers write, so every check and filter accepts the

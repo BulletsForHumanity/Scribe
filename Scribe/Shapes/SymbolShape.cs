@@ -4,9 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Describes something that a type or a method contains. <see cref="Stencil.Methods"/>,

@@ -1,4 +1,4 @@
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Which part of a declaration a diagnostic underlines. Every rule has a default. A part that a

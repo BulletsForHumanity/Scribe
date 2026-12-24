@@ -1,8 +1,7 @@
 using System;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     A cache-safe projection of a single type matched by a <see cref="Shape{TModel}"/>.

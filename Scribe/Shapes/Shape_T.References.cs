@@ -4,9 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 // Types declared in referenced projects and packages.
 public sealed partial class Shape<TModel>

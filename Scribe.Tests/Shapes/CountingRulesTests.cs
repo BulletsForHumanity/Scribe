@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.CodeAnalysis;
-using Scribe.Shapes;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;

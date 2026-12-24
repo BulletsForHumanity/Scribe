@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     A small per-<see cref="Compilation"/> cache of <see cref="INamedTypeSymbol"/>s

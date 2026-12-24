@@ -5,7 +5,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Where a symbol names another type: in an attribute, a base type, its signature and so on.

@@ -1,7 +1,7 @@
 using System;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>What people see of a shape. It never changes what the shape matches.</summary>
 /// <param name="Name">What messages call a match, set with <c>CalledA</c>.</param>

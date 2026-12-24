@@ -4,9 +4,8 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 // Which types a shape looks at, and what it makes of them. Nothing here reports a diagnostic,
 // except the kind rules at the end.

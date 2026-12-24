@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Attributes;
+namespace Scribe;
 
 /// <summary>
 ///     Stack-only, typed reader over a single <see cref="AttributeData"/>. Obtain via

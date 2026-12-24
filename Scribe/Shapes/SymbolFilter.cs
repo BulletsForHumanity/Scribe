@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     One marker of a shape. A symbol that doesn't pass is skipped without a diagnostic.

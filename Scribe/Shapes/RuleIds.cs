@@ -3,10 +3,9 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Scribe.Cache;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Finds and applies the <see cref="RuleIdsAttribute"/> of the assembly that starts a shape.</summary>
 internal static class RuleIds

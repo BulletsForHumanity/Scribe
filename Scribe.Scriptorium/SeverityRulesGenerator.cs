@@ -52,7 +52,7 @@ public sealed class SeverityRulesGenerator : IIncrementalGenerator
             #nullable enable
             using Microsoft.CodeAnalysis;
 
-            namespace Scribe.Shapes;
+            namespace Scribe;
 
 
             """);

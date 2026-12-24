@@ -3,9 +3,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>One thing a check found wrong. A check can report several for the same type or member.</summary>
 /// <param name="MessageArgs">Arguments for the check's message.</param>

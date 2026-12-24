@@ -283,7 +283,7 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsInShapes(IMethodSymbol method) =>
-        IsIn(method.OriginalDefinition.ContainingType, "Scribe.Shapes");
+        IsIn(method.OriginalDefinition.ContainingType, "Scribe");
 
     private static bool IsIn(ISymbol symbol, string ns) =>
         symbol.ContainingNamespace?.ToDisplayString() == ns;

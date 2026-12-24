@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Markers that look at what a symbol contains or is related to, and rules that depend on them.</summary>
 public static class Conditions

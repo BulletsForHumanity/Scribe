@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Scribe.Fixes;
-using Scribe.Shapes;
 using Shouldly;
 using Xunit;
 

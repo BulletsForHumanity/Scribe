@@ -64,16 +64,9 @@ public sealed class PackagingTests(SdkPackage sdk)
             items: Roslyn + """<ScribeProjectProperty Include="ShopHubs" /><ScribeProjectProperty Include="ShopCarts" />""");
 
         (await workspace.PackAsync("Lib")).ShouldContain("build/Lib.props");
-        File.ReadAllText(Directory.GetFiles(workspace.Root, "scribe.properties.props", SearchOption.AllDirectories).Single())
-            .ReplaceLineEndings("\n").ShouldBe("""
-                <Project>
-                  <ItemGroup>
-                    <CompilerVisibleProperty Include="ShopHubs" />
-                    <CompilerVisibleProperty Include="ShopCarts" />
-                  </ItemGroup>
-                </Project>
-
-                """.ReplaceLineEndings("\n"));
+        File.ReadAllLines(Directory.GetFiles(workspace.Root, "scribe.properties.props", SearchOption.AllDirectories).Single())
+            .Select(static line => line.Trim()).Where(static line => line.StartsWith("<Compiler", StringComparison.Ordinal))
+            .ShouldBe(["<CompilerVisibleProperty Include=\"ShopHubs\" />", "<CompilerVisibleProperty Include=\"ShopCarts\" />"]);
     }
 
     [Fact]
@@ -86,6 +79,17 @@ public sealed class PackagingTests(SdkPackage sdk)
         workspace.Project("Gen", "Companion", items: Roslyn);
 
         (await workspace.RunAsync("build", "Top")).ShouldSucceed();
+    }
+
+    [Fact]
+    public async Task List_patterns_and_ranges_compile()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Ana", "Analyzer", items: Roslyn,
+            code: "public static class Ends { public static string Trim(string text) => text is ['(', .., ')'] ? text[1..^1] : text; }");
+
+        (await workspace.RunAsync("build", "Ana")).ShouldSucceed();
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Kinds of type, for <see cref="TypeShape.OfKind"/> and <see cref="TypeShape.MustBeOfKind"/>. Each

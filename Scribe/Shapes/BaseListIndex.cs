@@ -6,9 +6,8 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Finds types that may inherit from a marker, by reading only syntax. Loading the symbol of every

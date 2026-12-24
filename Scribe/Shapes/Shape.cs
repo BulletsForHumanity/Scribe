@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Describes symbols of one kind, such as types or methods: markers say which ones the shape looks

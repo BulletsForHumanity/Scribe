@@ -78,7 +78,7 @@ public class PipelineModelAnalyzerTests
     public async Task Reports_the_models_of_shapes_and_relations(string call)
     {
         var diagnostics = await RunAsync($$"""
-            using System; using System.Collections.Generic; using Microsoft.CodeAnalysis; using Scribe.Shapes;
+            using System; using System.Collections.Generic; using Microsoft.CodeAnalysis; using Scribe;
             record Model(ISymbol Symbol, List<string> Names);
             class Use { object M() => {{call}}; }
             """);
@@ -91,7 +91,7 @@ public class PipelineModelAnalyzerTests
 
     private static string Generator(string declaration, string body) => $$"""
         using System; using System.Collections.Generic; using System.Collections.Immutable;
-        using Microsoft.CodeAnalysis; using Scribe.Cache;
+        using Microsoft.CodeAnalysis; using Scribe;
         record Inner(ISymbol Symbol);
         record Holder(List<int> Items);
         record Tree(string Name, Tree? Child);

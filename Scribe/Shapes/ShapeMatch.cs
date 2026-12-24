@@ -1,8 +1,7 @@
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Attributes;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     A symbol that a shape matched, as <c>Select</c> hands it to you to build a model from.

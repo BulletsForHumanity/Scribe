@@ -4,9 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Types in referenced projects and packages that may have to do with a marker.</summary>
 internal static class ReferencedTypes

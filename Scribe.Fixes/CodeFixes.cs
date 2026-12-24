@@ -1,6 +1,5 @@
 using System;
 using Microsoft.CodeAnalysis.CodeFixes;
-using Scribe.Shapes;
 
 namespace Scribe.Fixes;
 

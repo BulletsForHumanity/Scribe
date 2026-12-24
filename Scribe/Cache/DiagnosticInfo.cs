@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     A cache-safe record of a diagnostic — the ID, severity, message arguments, and

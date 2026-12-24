@@ -3,8 +3,6 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Cache;
-using Scribe.Shapes;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;
@@ -47,7 +45,7 @@ public class RuleIdsTests
         static List<string> Ids(string source)
         {
             using var image = new MemoryStream();
-            var result = new TestProject("using Scribe.Shapes; " + source).WithReference(typeof(Stencil)).WithReference(typeof(Compilation))
+            var result = new TestProject("using Scribe; " + source).WithReference(typeof(Stencil)).WithReference(typeof(Compilation))
                 .WithReference(typeof(CSharpCompilation)).ToCompilation().Emit(image);
             result.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
             var rules = (RuleSource)Assembly.Load(image.ToArray()).GetType("Rules")!.GetField("All")!.GetValue(null)!;
@@ -77,12 +75,12 @@ public class RuleIdsTests
     [Fact]
     public void Only_errors_count_as_errors()
     {
-        var violation = new Scribe.Cache.DiagnosticInfo("X", DiagnosticSeverity.Warning, default, null);
+        var violation = new Scribe.DiagnosticInfo("X", DiagnosticSeverity.Warning, default, null);
 
         Of(violation).HasErrors.ShouldBeFalse();
         Of(violation with { Severity = DiagnosticSeverity.Error }).HasErrors.ShouldBeTrue();
 
-        static ShapedSymbol<string> Of(Scribe.Cache.DiagnosticInfo info) =>
+        static ShapedSymbol<string> Of(Scribe.DiagnosticInfo info) =>
             new("C", "C", null, EquatableArray.Create(info));
     }
 }

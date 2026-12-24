@@ -2,7 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Starts a <see cref="Relation"/> between two shapes.</summary>
 public static class Relating

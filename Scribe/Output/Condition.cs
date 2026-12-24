@@ -1,9 +1,8 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Shapes;
 
-namespace Scribe.Output;
+namespace Scribe;
 
 /// <summary>
 ///     Something about the user's project that decides whether a generator writes a file. Combine conditions

@@ -14,7 +14,7 @@ namespace Scribe.Ink;
 [Generator(LanguageNames.CSharp)]
 public sealed class RulesGenerator : IIncrementalGenerator
 {
-    private const string AttributeName = "Scribe.Shapes.ScribeRulesAttribute";
+    private const string AttributeName = "Scribe.ScribeRulesAttribute";
 
     private static readonly DiagnosticDescriptor s_noRules = new(
         id: "SCRIBE904",
@@ -42,7 +42,7 @@ public sealed class RulesGenerator : IIncrementalGenerator
             if (rules.WritesAnalyzer)
             {
                 output.AddSource(rules.HintName + "Analyzer.g.cs", Write(
-                    rules, "Analyzer", "global::Scribe.Shapes.ShapeAnalyzer",
+                    rules, "Analyzer", "global::Scribe.ShapeAnalyzer",
                     "[global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer(\"C#\")]"));
             }
 
@@ -88,8 +88,8 @@ public sealed class RulesGenerator : IIncrementalGenerator
 
     private static RulesClass Read(INamedTypeSymbol type, Compilation compilation, CancellationToken ct)
     {
-        var ruleSource = compilation.GetTypeByMetadataName("Scribe.Shapes.RuleSource");
-        var shape = compilation.GetTypeByMetadataName("Scribe.Shapes.Shape`1");
+        var ruleSource = compilation.GetTypeByMetadataName("Scribe.RuleSource");
+        var shape = compilation.GetTypeByMetadataName("Scribe.Shape`1");
         var reference = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
         var sources = type.GetMembers()
@@ -153,7 +153,7 @@ public sealed class RulesGenerator : IIncrementalGenerator
             #nullable enable
 
             {ns}{attributes}
-            public sealed class {rules.Name}{suffix}() : {baseType}(new global::Scribe.Shapes.ShapeSet(
+            public sealed class {rules.Name}{suffix}() : {baseType}(new global::Scribe.ShapeSet(
                 {rules.Sources}));
 
             """.Replace("\r\n", "\n");

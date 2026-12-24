@@ -52,7 +52,7 @@ public sealed class ReservedRuleIdAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(static start =>
         {
-            if (start.Compilation.GetTypeByMetadataName("Scribe.Shapes.DiagnosticSpec") is not { } spec)
+            if (start.Compilation.GetTypeByMetadataName("Scribe.DiagnosticSpec") is not { } spec)
             {
                 return;
             }

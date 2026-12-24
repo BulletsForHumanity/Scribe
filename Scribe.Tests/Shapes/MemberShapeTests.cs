@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Scribe.Shapes;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;

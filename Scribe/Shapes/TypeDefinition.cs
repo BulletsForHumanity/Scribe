@@ -4,9 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>A shape of types: one set of rules, or several for a <c>OneOf</c>.</summary>
 internal sealed class TypeDefinition : ShapeDefinition

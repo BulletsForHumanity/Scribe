@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Partial properties and events. Roslyn's own members for them are newer than the version that Scribe

@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Scribe.Fixes;
-using Scribe.Shapes;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;

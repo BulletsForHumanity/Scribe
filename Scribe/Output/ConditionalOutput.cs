@@ -1,8 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Scribe.Shapes;
 
-namespace Scribe.Output;
+namespace Scribe;
 
 /// <summary>Output that depends on a <see cref="Condition"/>.</summary>
 public static class ConditionalOutput

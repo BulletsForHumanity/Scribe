@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>The immutable rules of a member shape.</summary>
 internal sealed record MemberRules(

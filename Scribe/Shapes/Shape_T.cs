@@ -5,10 +5,8 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Attributes;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     A shape with a model, made by <see cref="TypeShape.Select{TModel}"/>. A generator gets the

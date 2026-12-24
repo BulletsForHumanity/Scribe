@@ -5,8 +5,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
 {
     private const string Rules = """
         using Microsoft.CodeAnalysis;
-        using Scribe.Output;
-        using Scribe.Shapes;
+        using Scribe;
 
         namespace Shop;
 
@@ -105,11 +104,11 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         using var workspace = sdk.CreateWorkspace();
         var version = await PackScribeAsync(workspace);
         await Workspace.DownloadAsync("BulletsForHumanity.Scribe", "0.5.11", Path.Combine(workspace.Root, "scribe"));
-        foreach (var (name, scribe, roslyn, shape) in new[]
+        foreach (var (name, scribe, roslyn, ns, shape) in new[]
         {
             // Each generator needs a method that the other's Scribe doesn't have.
-            ("New", version, "4.8.0", "Stencil.Types()"),
-            ("Old", "0.5.11", "5.3.0", "Stencil.ExposeAnyType()"),
+            ("New", version, "4.8.0", "Scribe", "Stencil.Types()"),
+            ("Old", "0.5.11", "5.3.0", "Scribe.Shapes", "Stencil.ExposeAnyType()"),
         })
         {
             workspace.Project(
@@ -120,7 +119,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
                 """,
                 $$"""
                 using Microsoft.CodeAnalysis;
-                using Scribe.Shapes;
+                using {{ns}};
 
                 [Generator]
                 public sealed class {{name}}Generator : IIncrementalGenerator
@@ -150,6 +149,21 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         workspace.Write("App/Code.cs", "public class Uses { public object[] Both = [typeof(New), typeof(Old)]; }");
 
         (await workspace.RunAsync("build", "App")).ShouldSucceed();
+    }
+
+    [Fact]
+    public async Task A_setting_that_would_disable_the_rules_stops_the_build_of_the_library()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        var version = await PackScribeAsync(workspace);
+        workspace.Project(
+            "Rules", "Analyzer", "<ScribeRuleIds>SHOP9500</ScribeRuleIds>",
+            $"""
+            <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
+            <PackageReference Include="BulletsForHumanity.Scribe.Fixes" Version="{version}" PrivateAssets="all" />
+            """);
+
+        (await workspace.RunAsync("build", "Rules")).Output.ShouldContain("error SCRIBE906");
     }
 
     [Fact]

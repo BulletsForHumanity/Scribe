@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
-using Scribe.Shapes;
 
-namespace Scribe.Attributes;
+namespace Scribe;
 
 /// <summary>
 ///     Typed, cache-safe single-attribute reader. Replaces the manual

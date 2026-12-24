@@ -2,9 +2,8 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Scribe.Cache;
 
-namespace Scribe.Output;
+namespace Scribe;
 
 /// <summary>A partial method without a body that the user marked with an attribute, for a generator to fill in.</summary>
 /// <param name="Name">The method's name.</param>

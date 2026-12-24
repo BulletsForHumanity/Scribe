@@ -24,7 +24,7 @@ public class ShapeModelAnalyzerTests
     public void Flags_ISymbol_field_on_projection_model()
     {
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 
 public record struct Bad(INamedTypeSymbol Symbol);
@@ -52,7 +52,7 @@ public class Use
     public void Flags_SyntaxNode_property_on_projection_model()
     {
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 
 public sealed record Bad
@@ -83,7 +83,7 @@ public class Use
     public void Flags_Compilation_and_Location_together()
     {
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 
 public record struct Bad(Compilation Comp, Location Loc);
@@ -110,8 +110,7 @@ public class Use
     public void Does_not_flag_cache_safe_model()
     {
         const string source = @"
-using Scribe.Shapes;
-using Scribe.Cache;
+using Scribe;
 
 public record struct Good(string Fqn, string Name, LocationInfo? Where);
 
@@ -133,7 +132,7 @@ public class Use
     public void Ignores_static_members_and_constants()
     {
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 
 public record struct Model(string Fqn)
@@ -161,7 +160,7 @@ public class Use
     {
         // ITypeSymbol : INamespaceOrTypeSymbol : ISymbol — inheritance must be walked.
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 
 public record struct Bad(ITypeSymbol T);
@@ -207,7 +206,7 @@ public class Use
     public void Flags_roslyn_types_on_query_syntax_models()
     {
         const string source = @"
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 public record struct Bad(ISymbol Symbol);
 public class Use
@@ -227,8 +226,7 @@ public class Use
 
     private static string ModelSource(string parameters, string shape) => $@"
 using System.Collections.Immutable;
-using Scribe.Cache;
-using Scribe.Shapes;
+using Scribe;
 using Microsoft.CodeAnalysis;
 public sealed record Inner(ISymbol Symbol);
 public sealed record Tree(string Name, Tree? Child);
@@ -259,8 +257,8 @@ public class Use
             if (refs.OfType<PortableExecutableReference>().Any(r => string.Equals(r.FilePath, asm.Location, System.StringComparison.OrdinalIgnoreCase))) return;
             refs.Add(MetadataReference.CreateFromFile(asm.Location));
         }
-        AddIfMissing(typeof(Scribe.Shapes.Stencil).Assembly);
-        AddIfMissing(typeof(Scribe.Cache.LocationInfo).Assembly);
+        AddIfMissing(typeof(Scribe.Stencil).Assembly);
+        AddIfMissing(typeof(Scribe.LocationInfo).Assembly);
         AddIfMissing(typeof(Microsoft.CodeAnalysis.ISymbol).Assembly);
         var compilation = CSharpCompilation.Create(
             assemblyName: "TestAssembly",

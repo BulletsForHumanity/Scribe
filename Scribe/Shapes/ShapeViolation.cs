@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     One failed check. Generators keep only <see cref="ToInfo"/>; analyzers also use

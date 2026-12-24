@@ -6,8 +6,6 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Cache;
-using Scribe.Shapes;
 
 namespace Scribe.Tests.Shapes;
 

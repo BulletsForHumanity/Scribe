@@ -1,6 +1,4 @@
 using Microsoft.CodeAnalysis;
-using Scribe.Output;
-using Scribe.Shapes;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;
@@ -114,7 +112,7 @@ public class OutputTests
     {
         using var image = new MemoryStream();
         new TestProject("""
-            using Microsoft.CodeAnalysis; using Scribe.Output;
+            using Microsoft.CodeAnalysis; using Scribe;
             [assembly: Scribe.NoScribeHeader]
             public class Filler : IIncrementalGenerator
             {

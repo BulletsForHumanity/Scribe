@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Selective override for a <see cref="TypeShape"/> check's default diagnostic

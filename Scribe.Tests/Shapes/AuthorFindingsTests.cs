@@ -1,5 +1,4 @@
 using Microsoft.CodeAnalysis;
-using Scribe.Shapes;
 using Scribe.Testing;
 
 namespace Scribe.Tests.Shapes;

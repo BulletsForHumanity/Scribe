@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis;
 namespace Scribe.Scriptorium;
 
 /// <summary>
-///     Emits the checks on the shapes in <c>Scribe.Shapes</c> from <see cref="TypeCheckTable"/> and
+///     Emits the checks on the shapes in <c>Scribe</c> from <see cref="TypeCheckTable"/> and
 ///     <see cref="MemberCheckTable"/>.
 ///     Each <c>Must*</c> row also gets <c>Should*</c> (warning) and <c>Could*</c> (info)
 ///     variants, and each <c>MustNot*</c> row a <c>ShouldNot*</c> (warning) variant.
@@ -40,9 +40,9 @@ public sealed class ShapeChecksGenerator : IIncrementalGenerator
         Line(sb, 0, "using System.Linq;");
         Line(sb, 0, "using System.Text.RegularExpressions;");
         Line(sb, 0, "using Microsoft.CodeAnalysis;");
-        Line(sb, 0, "using Scribe.Cache;");
+        Line(sb, 0, "using Scribe;");
         Line(sb, 0, "");
-        Line(sb, 0, "namespace Scribe.Shapes;");
+        Line(sb, 0, "namespace Scribe;");
         Line(sb, 0, "");
         Line(sb, 0, $"partial class {owner}");
         Line(sb, 0, "{");

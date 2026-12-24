@@ -6,7 +6,6 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Scribe.Fixes;
 using Scribe.Ink;
-using Scribe.Shapes;
 using Scribe.Testing;
 
 namespace Scribe.Tests.Shapes;
@@ -100,7 +99,7 @@ public class DslDocumentationTests
         var source = $$"""
             using System; using System.Linq; using System.Threading.Tasks;
             using Microsoft.CodeAnalysis; using Microsoft.CodeAnalysis.Diagnostics;
-            using Scribe; using Scribe.Cache; using Scribe.Shapes;
+            using Scribe; using Scribe; using Scribe;
             [ScribeRules] public static class ShopRules { {{string.Concat(blocks.Except(types))}} }
             {{string.Concat(types)}}
             """;

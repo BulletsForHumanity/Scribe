@@ -41,7 +41,7 @@ This makes a small rule library: every `IWidget` has to be sealed.
 **3.** Write a rule in `Rules/WidgetRules.cs`:
 
 ```csharp
-using Scribe.Shapes;
+using Scribe;
 
 namespace Shop;
 

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Something that has rules: a shape, a relation between shapes, a rule about calls, or a <see cref="ShapeSet"/> of them.</summary>
 public abstract class RuleSource

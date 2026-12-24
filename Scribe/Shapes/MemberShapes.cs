@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>Describes methods, constructors, operators or conversions.</summary>
 public sealed partial class MethodShape : MemberShape<IMethodSymbol, MethodShape>

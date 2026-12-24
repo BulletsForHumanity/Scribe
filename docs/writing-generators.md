@@ -306,7 +306,7 @@ public static partial class Setup
 `FillMarkedMethods` finds these methods and writes everything but the statements:
 
 ```csharp
-using Scribe.Output;
+using Scribe;
 
 [Generator(LanguageNames.CSharp)]
 public sealed class WidgetRegistrationGenerator : IIncrementalGenerator

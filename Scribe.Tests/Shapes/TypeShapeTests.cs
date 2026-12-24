@@ -2,8 +2,6 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Scribe.Cache;
-using Scribe.Shapes;
 
 namespace Scribe.Tests.Shapes;
 

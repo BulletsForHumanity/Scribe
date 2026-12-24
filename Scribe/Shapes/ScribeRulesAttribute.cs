@@ -1,4 +1,4 @@
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Ships the rules in this class. Scribe writes an analyzer for them, and code fixes too when the project

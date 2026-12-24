@@ -6,7 +6,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Reports what is wrong with every match of the rules it is given. Derive from it to ship an analyzer.

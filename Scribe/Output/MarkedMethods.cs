@@ -2,7 +2,7 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Output;
+namespace Scribe;
 
 /// <summary>Writes the bodies of partial methods that the user marked with an attribute.</summary>
 public static class MarkedMethods

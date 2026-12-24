@@ -6,7 +6,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>One kind of symbol that a type or a method contains, and how to find it.</summary>
 /// <param name="Noun">What messages call it.</param>

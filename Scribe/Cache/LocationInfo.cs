@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     A cache-safe stand-in for <see cref="Location"/>. Captures file path and spans

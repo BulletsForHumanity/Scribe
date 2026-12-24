@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Scribe.Fixes;
 using Scribe.Ink;
-using Scribe.Shapes;
 using Scribe.Testing;
 
 namespace Scribe.Tests;
@@ -15,7 +14,7 @@ namespace Scribe.Tests;
 public class RulesGeneratorTests
 {
     private const string Widget = """
-        using Scribe.Shapes;
+        using Scribe;
         namespace Shop;
         [ScribeRules]
         public static class WidgetRules
@@ -72,7 +71,7 @@ public class RulesGeneratorTests
     [Fact]
     public void Nested_classes_in_the_global_namespace_keep_their_names_apart() =>
         Types(Library("""
-            using Scribe.Shapes;
+            using Scribe;
             static class A { [ScribeRules] internal static class Rules { internal static readonly TypeShape @class = Stencil.Types().MustBeSealed(); } }
             static class B { [ScribeRules] internal static class Rules { internal static readonly TypeShape One = Stencil.Types().MustBeSealed(); } }
             """, fixes: false)).ShouldBe(["A", "B", "ARulesAnalyzer", "BRulesAnalyzer"], ignoreOrder: true);
@@ -80,7 +79,7 @@ public class RulesGeneratorTests
     [Fact]
     public void A_class_split_over_two_files_is_generated_once() =>
         Types(Library("""
-            using Scribe.Shapes;
+            using Scribe;
             [ScribeRules] static partial class Rules { internal static readonly TypeShape One = Stencil.Types().MustBeSealed(); }
             static partial class Rules { internal static readonly TypeShape Two = Stencil.Types().MustBePartial(); }
             """, fixes: false)).ShouldBe(["Rules", "RulesAnalyzer"]);
@@ -89,7 +88,7 @@ public class RulesGeneratorTests
     public void A_class_without_visible_rules_gets_a_warning()
     {
         Generate(Library("""
-            using Scribe.Shapes;
+            using Scribe;
             [ScribeRules] static class Rules { static readonly TypeShape s_one = Stencil.Types().MustBeSealed(); }
             """, fixes: false), out var diagnostics);
 
