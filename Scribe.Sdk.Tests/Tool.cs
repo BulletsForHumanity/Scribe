@@ -56,9 +56,9 @@ internal static class Tool
         var project = Path.Combine(directory, arguments[1], arguments[1] + ".csproj");
         return arguments[0] switch
         {
-            "restore" => [project, "-t:Restore"],
-            "build" => [project, "-restore"],
-            "pack" => [project, "-restore", "-t:Pack", "-p:Configuration=Release", "-p:PackageOutputPath=" + arguments[3]],
+            "restore" => [project, "-t:Restore", .. arguments[2..]],
+            "build" => [project, "-restore", .. arguments[2..]],
+            "pack" => [project, "-restore", "-t:Pack", "-p:Configuration=Release", "-p:PackageOutputPath=" + arguments[3], .. arguments[4..]],
             _ => throw new ArgumentException($"No MSBuild equivalent for 'dotnet {arguments[0]}'.", nameof(arguments)),
         };
     }

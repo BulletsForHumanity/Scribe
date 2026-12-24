@@ -87,7 +87,8 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
             """);
         workspace.Write("App/Code.cs", "namespace Shop; public interface IWidget; public class Gear : IWidget;");
 
-        // A shared compiler may already have loaded Scribe.dll for another test, which hides that it is missing.
+        // A shared compiler remembers where another test's Scribe.dll was. That can hide that ours is missing, or
+        // look in a folder that is deleted by now.
         var app = await workspace.RunAsync("build", "App", "-p:UseSharedCompilation=false");
 
         app.Output.ShouldContain("error SHOP001", customMessage: app.Output);
