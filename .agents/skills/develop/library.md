@@ -81,7 +81,7 @@ Measure a change to selection, relations or caching, before and after:
 - **A simple `Must*` check is a row in `TypeCheckTable.cs` or `MemberCheckTable.cs`.** `Should*`, `Could*` and the overloads are generated from it. Write one by hand only when a row can't express it.
 - Pick a free diagnostic ID in the group of its topic by searching the code for `"SCRIBE`. Never reuse or renumber an ID, because users suppress them by number.
 - Names decide behaviour: a filter skips silently, while `Must*`, `Should*` and `Could*` report an error, a warning and a suggestion. A method that does one but reads like the other is a bug.
-- **The diagnostic is always the last argument**, after shapes, relations and numbers. `params` can't come before it, which is why those overloads are generated.
+- **The diagnostic is always the last argument**, after shapes, relations and numbers. `params` can't come before it, which is why those overloads are generated. A shape comes before the name it has to have, as in `MustBeAccompaniedBy(shape, named: …)`.
 - One word order for all counting rules: `MustHaveExactly(1, A, B)`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustNotHave`. Don't invent a new name for a special case.
 - Shapes never change. Every method returns a new one.
 - Rules that need the whole project, such as relations, share one index per compilation. Add to it instead of walking the types again.
