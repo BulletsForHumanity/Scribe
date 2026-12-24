@@ -66,6 +66,14 @@ public static class XmlDoc
                 break;
             }
 
+            // <param name="x"/> has no content and no closing tag.
+            if (rawXml[contentStart - 1] == '/')
+            {
+                result[paramName] = "";
+                pos = contentStart + 1;
+                continue;
+            }
+
             contentStart++; // skip '>'
             var contentEnd = rawXml.IndexOf("</param>", contentStart, StringComparison.Ordinal);
             if (contentEnd < 0)
@@ -151,7 +159,7 @@ public static class XmlDoc
     }
 
     /// <summary>
-    ///     XML-escapes characters that are meaningful in XML attribute values and text content.
+    ///     XML-escapes the characters that are meaningful in text content. Quotes are left alone.
     /// </summary>
     public static string XmlEscape(string text) =>
         text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");

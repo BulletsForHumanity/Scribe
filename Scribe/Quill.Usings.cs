@@ -1,4 +1,5 @@
-using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Scribe;
 
@@ -93,200 +94,150 @@ public sealed partial class Quill
         return ns.Replace(".", "") + typeName;
     }
 
-    // ── Global Reference Resolution ─────────────────────────────────────
+    // ── Type References ──────────────────────────────────────────────────
 
     private const string GlobalPrefix = "global::";
 
     /// <summary>
-    ///     Replaces <c>global::Ns.Type</c> references in the body with short names
-    ///     when <c>Ns</c> matches a namespace already registered via <see cref="Using"/>
-    ///     or <see cref="Usings"/>. Unmatched <c>global::</c> references are left as-is.
-    ///     Registered namespaces are tried longest-first (by segment count) so that
-    ///     <c>System.Text.Json</c> is preferred over <c>System.Text</c>.
+    ///     Shortens each marked type reference and adds the using it needs. The marker is an
+    ///     <c>@</c> before the type name: <c>global::System.Net.Http.@HttpClient</c> becomes
+    ///     <c>HttpClient</c>, with <c>using System.Net.Http;</c>.
     /// </summary>
     /// <remarks>
-    ///     A using directive does not import child namespaces, so a reference is shortened only
-    ///     when the segment after <c>Ns</c> is a type. With just <c>System</c> registered,
-    ///     <c>global::System.Text.Json.JsonSerializer</c> stays qualified. See
-    ///     <see cref="IsTypeSegment"/> for how the two are told apart. References also stay
-    ///     qualified inside string literals, and when two registered namespaces or an alias would
-    ///     give them the same short name.
+    ///     A reference keeps its full name, without the marker, when the short name could mean
+    ///     something else in this file: see <see cref="FindShortenedNamespaces"/>. The same goes for
+    ///     one inside a string literal. References without a marker are never changed. Before a C#
+    ///     keyword the <c>@</c> is an ordinary escape, not a marker.
     /// </remarks>
-    private void ResolveGlobalReferences()
+    private void ResolveTypeReferences()
     {
-        if (_usings.Count == 0)
-            return;
-
         var body = _body.ToString();
-        if (body.IndexOf(GlobalPrefix, StringComparison.Ordinal) < 0)
+        var references = FindMarkedReferences(body);
+        if (references.Count == 0)
             return;
 
-        // Sort registered namespaces longest-first by segment count, then by length,
-        // so "System.Text.Json.Serialization" is tried before "System.Text.Json".
-        var orderedNamespaces = new List<string>(_usings.Count);
-        foreach (var ns in _usings)
-        {
-            // Skip alias entries ("AliasName = Ns.Type") — they are not plain namespaces.
-            if (ns.IndexOf('=') >= 0)
-                continue;
-            orderedNamespaces.Add(ns);
-        }
-
-        orderedNamespaces.Sort((a, b) =>
-        {
-            var aSeg = CountDots(a) + 1;
-            var bSeg = CountDots(b) + 1;
-            if (bSeg != aSeg)
-                return bSeg.CompareTo(aSeg);
-            return b.Length.CompareTo(a.Length);
-        });
-
-        var references = FindReferences(body);
-
-        // Every path referenced in full, e.g. "Ns.Type" from "global::Ns.Type x".
-        var referencedPaths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (_, path) in references)
-            referencedPaths.Add(path);
-
-        // The namespace each short name would come from, or null when there is more than one.
-        var coverings = new string?[references.Count];
-        var namespaceByShortName = new Dictionary<string, string?>(StringComparer.Ordinal);
-        for (var i = 0; i < references.Count; i++)
-        {
-            var path = references[i].Path;
-            if (FindCoveringNamespace(path, orderedNamespaces, referencedPaths) is not { } ns)
-                continue;
-
-            coverings[i] = ns;
-            var shortName = ShortName(path, ns);
-            namespaceByShortName[shortName] =
-                !_aliases.ContainsKey(shortName)
-                && (!namespaceByShortName.TryGetValue(shortName, out var other) || other == ns)
-                    ? ns
-                    : null;
-        }
+        var shortened = FindShortenedNamespaces(body, references);
 
         _body.Clear();
         var copied = 0;
-        for (var i = 0; i < references.Count; i++)
+        foreach (var reference in references)
         {
-            var (at, path) = references[i];
-            if (coverings[i] is not { } ns || namespaceByShortName[ShortName(path, ns)] is null)
-                continue;
+            var isShortened = !reference.InLiteral
+                && shortened.TryGetValue(reference.Name, out var ns)
+                && ns == reference.Namespace;
 
-            _body.Append(body, copied, at - copied);
-            copied = at + GlobalPrefix.Length + ns.Length + 1;
+            // Both forms drop the marker. The short one drops the qualifier before it as well.
+            _body.Append(body, copied, (isShortened ? reference.Start : reference.Marker) - copied);
+            copied = reference.Marker + 1;
+
+            if (isShortened)
+                _usings.Add(reference.Namespace);
         }
 
         _body.Append(body, copied, body.Length - copied);
     }
 
-    /// <summary>Finds each <c>global::</c> reference outside string and character literals.</summary>
-    private static List<(int At, string Path)> FindReferences(string body)
+    /// <summary>
+    ///     Maps each short name that is safe to use to the namespace it comes from. Left out are
+    ///     names marked in two namespaces, and names that are also an alias, a type declared in this
+    ///     file, or a segment of the file's namespace.
+    /// </summary>
+    private Dictionary<string, string> FindShortenedNamespaces(string body, List<TypeReference> references)
     {
-        var references = new List<(int At, string Path)>();
+        var namespaces = new Dictionary<string, string>(StringComparer.Ordinal);
+        var taken = new HashSet<string>(_aliases.Keys, StringComparer.Ordinal);
+        if (_namespace is not null)
+            taken.UnionWith(_namespace.Split('.'));
+
+        foreach (Match declaration in TypeDeclaration.Matches(body))
+            taken.Add(declaration.Groups[1].Value);
+
+        foreach (var reference in references)
+        {
+            if (reference.InLiteral)
+                continue;
+
+            if (!namespaces.TryGetValue(reference.Name, out var ns))
+                namespaces.Add(reference.Name, reference.Namespace);
+            else if (ns != reference.Namespace)
+                taken.Add(reference.Name);
+        }
+
+        foreach (var name in taken)
+            namespaces.Remove(name);
+
+        return namespaces;
+    }
+
+    // May also match prose in a comment, which only means that a name stays qualified.
+    private static readonly Regex TypeDeclaration = new(
+        @"\b(?:record\s+class|record\s+struct|record|class|struct|interface|enum)\s+@?(\w+)", RegexOptions.CultureInvariant);
+
+    /// <summary>Finds each <c>global::</c> reference that has a marked type name.</summary>
+    private static List<TypeReference> FindMarkedReferences(string body)
+    {
+        var references = new List<TypeReference>();
+        var at = body.IndexOf(GlobalPrefix, StringComparison.Ordinal);
+        if (at < 0)
+            return references;
+
         var literals = CSharpLiterals.Find(body);
         var literal = 0;
-        var at = body.IndexOf(GlobalPrefix, StringComparison.Ordinal);
         while (at >= 0)
         {
             while (literal < literals.Count && literals[literal].End <= at)
                 literal++;
 
-            var next = at + GlobalPrefix.Length;
-            if (literal < literals.Count && literals[literal].Start <= at)
-                next = literals[literal].End;
-            else
-                references.Add((at, ReadPath(body, next)));
+            var inLiteral = literal < literals.Count && literals[literal].Start <= at;
+            if (ReadMarkedReference(body, at, inLiteral) is { } reference)
+                references.Add(reference);
 
-            at = body.IndexOf(GlobalPrefix, next, StringComparison.Ordinal);
+            at = body.IndexOf(GlobalPrefix, at + GlobalPrefix.Length, StringComparison.Ordinal);
         }
 
         return references;
     }
 
-    /// <summary>The type name in <paramref name="path"/> once <paramref name="ns"/> is removed.</summary>
-    private static string ShortName(string path, string ns)
+    /// <summary>Reads the reference at <paramref name="start"/>, or <see langword="null"/> when no name in it is marked.</summary>
+    private static TypeReference? ReadMarkedReference(string body, int start, bool inLiteral)
     {
-        var start = ns.Length + 1;
-        var end = path.IndexOf('.', start);
-        return end < 0 ? path.Substring(start) : path.Substring(start, end - start);
-    }
-
-    /// <summary>Reads the dotted identifier path at <paramref name="start"/>, without a trailing dot.</summary>
-    private static string ReadPath(string body, int start)
-    {
-        var end = start;
-        while (end < body.Length)
+        var path = start + GlobalPrefix.Length;
+        var segment = path;
+        while (segment < body.Length)
         {
-            if (IsIdentifierChar(body[end]))
+            var isEscaped = body[segment] == '@';
+            var nameStart = isEscaped ? segment + 1 : segment;
+            var end = nameStart;
+            while (end < body.Length && SyntaxFacts.IsIdentifierPartCharacter(body[end]))
                 end++;
-            else if (body[end] == '.' && end > start && end + 1 < body.Length && IsIdentifierChar(body[end + 1]))
-                end += 2;
-            else
-                break;
-        }
 
-        return body.Substring(start, end - start);
-    }
+            if (end == nameStart)
+                return null;
 
-    private static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '@';
+            // A type in the global namespace has no using to add, so a marker there means nothing.
+            var name = body.Substring(nameStart, end - nameStart);
+            if (isEscaped && segment > path && !IsKeyword(name))
+                return new TypeReference(start, segment, body.Substring(path, segment - 1 - path), name, inLiteral);
 
-    private string? FindCoveringNamespace(
-        string path, List<string> orderedNamespaces, HashSet<string> referencedPaths)
-    {
-        foreach (var ns in orderedNamespaces)
-        {
-            if (path.Length <= ns.Length + 1
-                || path[ns.Length] != '.'
-                || !path.StartsWith(ns, StringComparison.Ordinal))
-            {
-                continue;
-            }
+            if (end >= body.Length || body[end] != '.')
+                return null;
 
-            // "Ns.Type" with nothing after it: the last segment is the type.
-            var segmentEnd = path.IndexOf('.', ns.Length + 1);
-            if (segmentEnd < 0 || IsTypeSegment(ns, path.Substring(0, segmentEnd), referencedPaths))
-                return ns;
+            segment = end + 1;
         }
 
         return null;
     }
 
-    /// <summary>
-    ///     Decides whether <paramref name="candidate"/> (<paramref name="ns"/> plus one segment) is a
-    ///     type, as in <c>global::System.Guid.Empty</c>, or a child namespace, as in
-    ///     <c>global::System.Text.StringBuilder</c>. When neither can be shown, the answer is
-    ///     <see langword="false"/>: a qualified reference always compiles.
-    /// </summary>
-    private bool IsTypeSegment(string ns, string candidate, HashSet<string> referencedPaths)
-    {
-        if (SystemNamespaces.Contains(candidate))
-            return false;
+    private static bool IsKeyword(string name) =>
+        SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None
+        || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None;
 
-        foreach (var registered in _usings)
-        {
-            if (registered.StartsWith(candidate, StringComparison.Ordinal)
-                && (registered.Length == candidate.Length || registered[candidate.Length] == '.'))
-            {
-                return false;
-            }
-        }
-
-        return ns == "System"
-            || ns.StartsWith("System.", StringComparison.Ordinal)
-            || referencedPaths.Contains(candidate);
-    }
-
-    private static int CountDots(string s)
-    {
-        var count = 0;
-        for (var i = 0; i < s.Length; i++)
-        {
-            if (s[i] == '.')
-                count++;
-        }
-
-        return count;
-    }
+    /// <summary>A marked reference in the body.</summary>
+    /// <param name="Start">Where <c>global::</c> starts.</param>
+    /// <param name="Marker">Where the <c>@</c> is.</param>
+    /// <param name="Namespace">The namespace, as in <c>System.Net.Http</c>.</param>
+    /// <param name="Name">The type name, without the marker.</param>
+    /// <param name="InLiteral">Whether the reference is the text of a string literal.</param>
+    private readonly record struct TypeReference(
+        int Start, int Marker, string Namespace, string Name, bool InLiteral);
 }

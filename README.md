@@ -84,9 +84,8 @@ using Scribe;
 
 var q = new Quill();
 q.FileNamespace("MyApp.Generated");
-q.Using("System");
 
-using (q.Block("public partial record struct Amount : global::System.IParsable<Amount>")
+using (q.Block("public partial record struct Amount : global::System.@IParsable<Amount>")
         .Summary("A strongly-typed decimal wrapper."))
 {
     using (q.Block("public static Amount Create(decimal value)")
@@ -96,7 +95,7 @@ using (q.Block("public partial record struct Amount : global::System.IParsable<A
     {
         q.Lines("""
             if (value == default)
-                throw new global::System.ArgumentException("Value cannot be default.", nameof(value));
+                throw new global::System.@ArgumentException("Value cannot be default.", nameof(value));
             return new Amount(value);
             """);
     }
@@ -140,7 +139,7 @@ public partial record struct Amount : IParsable<Amount>
 // I HAVE SPOKEN
 ```
 
-Because `q.Using("System")` was registered, `Inscribe()` shortens `global::System.IParsable` and `global::System.ArgumentException` to their simple names. Quill only shortens references whose namespace was explicitly registered — the [`SCRIBE300`](docs/quill-reference.md#tooling--scribe300) analyzer catches forgotten registrations.
+The `@` marks the type name in a full reference. `Inscribe()` shortens `global::System.@IParsable` to `IParsable` and adds `using System;`. See [Type References](docs/quill-reference.md#type-references).
 
 ### Shapes
 
@@ -205,7 +204,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` marker substitution for structural shells |
-| **WellKnownFqns** | Pre-defined `global::` constants for common BCL types |
+| **WellKnownFqns** | Full names of common BCL types, for comparing with symbols |
 | **Naming** | PascalCase/kebab-case conversion, string escaping, XML summary extraction |
 | **XmlDoc** | XML documentation extraction and normalisation from Roslyn doc comments |
 | **SyntaxPredicates** | Ready-made predicates for `CreateSyntaxProvider` (`IsPartialRecord`, `IsPartialClass`, etc.) |

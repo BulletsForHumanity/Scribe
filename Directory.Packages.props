@@ -18,7 +18,6 @@
          or runner.visualstudio); CodeCoverage is the native MTP coverage collector.
          CtrfReport (alpha-only so far) writes the CTRF report CI publishes: xunit 4.0.4's own
          CTRF writer reports success here but produces no file. -->
-    <PackageVersion Include="Bogus" Version="35.6.5" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CtrfReport" Version="1.0.0-alpha.26561.10" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />

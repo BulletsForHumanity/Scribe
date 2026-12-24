@@ -420,6 +420,31 @@ public sealed partial class TypeShape
         where T : Attribute
         => WithAttribute(MetadataName.Of(typeof(T)));
 
+    /// <summary>
+    ///     Look only at types that pass <paramref name="predicate"/>. Other types are skipped
+    ///     silently; use <see cref="Check"/> to report them. Several filters all have to pass.
+    /// </summary>
+    /// <remarks>
+    ///     Unlike <see cref="Where(Func{TypeFocus, bool})"/>, which reports a type that fails.
+    /// </remarks>
+    public TypeShape Matching(Func<INamedTypeSymbol, bool> predicate)
+    {
+        if (predicate is null)
+        {
+            throw new ArgumentNullException(nameof(predicate));
+        }
+
+        return With(_rules with { Filters = _rules.Filters.Add(predicate) });
+    }
+
+    /// <summary>
+    ///     Look only at types that can have instances of their own. Interfaces, abstract classes
+    ///     and static classes are skipped silently.
+    /// </summary>
+    public TypeShape Concrete() =>
+        Matching(static type =>
+            type.TypeKind != TypeKind.Interface && !type.IsAbstract && !type.IsStatic);
+
     private TypeShape AddCheck(
         string defaultId,
         string defaultTitle,
@@ -443,9 +468,9 @@ public sealed partial class TypeShape
             Severity: spec?.Severity ?? defaultSeverity,
             SquiggleAt: spec?.Target ?? defaultSquiggle,
             FixKind: spec?.Fix?.Kind ?? defaultFix,
-            Predicate: (focus, comp, ct) => predicate(focus.Symbol, comp, ct),
-            MessageArgs: focus => messageArgs(focus.Symbol),
-            FixProperties: properties is null ? null : _ => properties,
+            Find: (focus, comp, ct) => predicate(focus.Symbol, comp, ct)
+                ? []
+                : [new CheckFinding(messageArgs(focus.Symbol), properties)],
             RequiredType: requiredType));
     }
 
@@ -606,9 +631,76 @@ public sealed partial class TypeShape
             Severity: severity,
             SquiggleAt: squiggle,
             FixKind: fix,
-            Predicate: (focus, comp, ct) => predicate(focus.Symbol, comp, ct),
-            MessageArgs: focus => args(focus.Symbol),
-            FixProperties: properties is null ? null : focus => properties(focus.Symbol),
+            Find: (focus, comp, ct) => predicate(focus.Symbol, comp, ct)
+                ? []
+                : [new CheckFinding(args(focus.Symbol), properties?.Invoke(focus.Symbol))],
+            CustomFixTag: customFixTag));
+    }
+
+    /// <summary>
+    ///     Register a custom type-level check that returns what is wrong. Each finding is
+    ///     reported, with its own message, location and fix data. Prefer this over
+    ///     <see cref="Check"/> when the message or the fix needs what the check found: the
+    ///     search runs once, and one type can have several findings.
+    /// </summary>
+    /// <typeparam name="TFinding">What the search returns, such as an attribute or a type.</typeparam>
+    /// <param name="find">Returns every offender, or nothing when the shape is satisfied.</param>
+    /// <param name="id">Diagnostic ID (e.g. <c>WORD9000</c>).</param>
+    /// <param name="title">One-line diagnostic title.</param>
+    /// <param name="message">Message format for <paramref name="messageArgs"/>.</param>
+    /// <param name="messageArgs">Builds the message arguments from the type and one finding.</param>
+    /// <param name="severity">Severity (defaults to <see cref="DiagnosticSeverity.Warning"/>).</param>
+    /// <param name="squiggle">Anchor for findings without a <paramref name="location"/>.</param>
+    /// <param name="fix">Auto-fix kind. <see cref="FixKind.Custom"/> pairs with <paramref name="customFixTag"/>.</param>
+    /// <param name="customFixTag">Tag for lookup when <paramref name="fix"/> is <see cref="FixKind.Custom"/>.</param>
+    /// <param name="properties">
+    ///     Optional <see cref="Diagnostic.Properties"/> for a code fix. The analyzer adds its reserved keys
+    ///     (<c>fixKind</c>, <c>squiggleAt</c>, <c>customFixTag</c>) afterwards, and they win on collision.
+    /// </param>
+    /// <param name="location">
+    ///     Optional location of a finding, such as the attribute that is wrong. Where it returns
+    ///     <see langword="null"/>, <paramref name="squiggle"/> applies. It must be in the compilation's own source.
+    /// </param>
+    public TypeShape CheckEach<TFinding>(
+        Func<INamedTypeSymbol, Compilation, CancellationToken, IEnumerable<TFinding>> find,
+        string id,
+        string title,
+        string message,
+        Func<INamedTypeSymbol, TFinding, EquatableArray<string>> messageArgs,
+        DiagnosticSeverity severity = DiagnosticSeverity.Warning,
+        SquiggleAt squiggle = SquiggleAt.Identifier,
+        FixKind fix = FixKind.None,
+        string? customFixTag = null,
+        Func<INamedTypeSymbol, TFinding, ImmutableDictionary<string, string?>>? properties = null,
+        Func<TFinding, Location?>? location = null)
+    {
+        if (find is null)
+        {
+            throw new ArgumentNullException(nameof(find));
+        }
+
+        if (messageArgs is null)
+        {
+            throw new ArgumentNullException(nameof(messageArgs));
+        }
+
+        if (string.IsNullOrEmpty(id))
+        {
+            throw new ArgumentException("Diagnostic id must not be empty.", nameof(id));
+        }
+
+        return WithCheck(new ShapeCheck(
+            Id: InternPool.Intern(id),
+            Title: title,
+            MessageFormat: message,
+            Severity: severity,
+            SquiggleAt: squiggle,
+            FixKind: fix,
+            Find: (focus, comp, ct) => CheckFinding.From(
+                find(focus.Symbol, comp, ct),
+                finding => messageArgs(focus.Symbol, finding),
+                properties is null ? null : finding => properties(focus.Symbol, finding),
+                location),
             CustomFixTag: customFixTag));
     }
 
@@ -651,12 +743,59 @@ public sealed partial class TypeShape
             throw new ArgumentNullException(nameof(match));
         }
 
+        var args = messageArgs ?? (static (type, member) => EquatableArray.Create(type.Name, member.Name));
+
+        return WithMemberCheck(spec, (type, member) => match(member)
+            ? [new CheckFinding(args(type, member), properties?.Invoke(type, member))]
+            : []);
+    }
+
+    /// <summary>
+    ///     Look at every declared member of each matched type and report what
+    ///     <paramref name="find"/> returns. Prefer this over the yes-or-no form when the message or
+    ///     the fix needs what was found, or when one member can have several problems.
+    /// </summary>
+    /// <remarks>Implicitly declared members and members without source are skipped.</remarks>
+    /// <typeparam name="TFinding">What the search returns, such as an attribute or a type.</typeparam>
+    /// <param name="find">Returns everything wrong with a member, or nothing.</param>
+    /// <param name="spec">Diagnostic descriptor.</param>
+    /// <param name="messageArgs">Builds the message arguments from the type, the member and one finding.</param>
+    /// <param name="properties">Optional <see cref="Diagnostic.Properties"/> for a code fix.</param>
+    /// <param name="location">
+    ///     Optional location of a finding. Where it returns <see langword="null"/>,
+    ///     <see cref="MemberDiagnosticSpec.Squiggle"/> applies.
+    /// </param>
+    public TypeShape ForEachMember<TFinding>(
+        Func<ISymbol, IEnumerable<TFinding>> find,
+        MemberDiagnosticSpec spec,
+        Func<INamedTypeSymbol, ISymbol, TFinding, EquatableArray<string>> messageArgs,
+        Func<INamedTypeSymbol, ISymbol, TFinding, ImmutableDictionary<string, string?>>? properties = null,
+        Func<TFinding, Location?>? location = null)
+    {
+        if (find is null)
+        {
+            throw new ArgumentNullException(nameof(find));
+        }
+
+        if (messageArgs is null)
+        {
+            throw new ArgumentNullException(nameof(messageArgs));
+        }
+
+        return WithMemberCheck(spec, (type, member) => CheckFinding.From(
+            find(member),
+            finding => messageArgs(type, member, finding),
+            properties is null ? null : finding => properties(type, member, finding),
+            location));
+    }
+
+    private TypeShape WithMemberCheck(
+        MemberDiagnosticSpec spec, Func<INamedTypeSymbol, ISymbol, IEnumerable<CheckFinding>> find)
+    {
         if (string.IsNullOrEmpty(spec.Id))
         {
             throw new ArgumentException("MemberDiagnosticSpec.Id must not be empty.", nameof(spec));
         }
-
-        var args = messageArgs ?? (static (type, member) => EquatableArray.Create(type.Name, member.Name));
 
         var check = new MemberCheck(
             Id: InternPool.Intern(spec.Id),
@@ -666,9 +805,7 @@ public sealed partial class TypeShape
             SquiggleAt: spec.Squiggle,
             FixKind: spec.Fix,
             CustomFixTag: spec.CustomFixTag,
-            Match: match,
-            MessageArgs: args,
-            FixProperties: properties);
+            Find: find);
         return With(_rules with { MemberChecks = _rules.MemberChecks.Add(check) });
     }
 }

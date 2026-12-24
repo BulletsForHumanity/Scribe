@@ -17,7 +17,7 @@ namespace Scribe.Cache;
 ///     </para>
 ///     <para>
 ///         Convert at the boundary: use <see cref="From(Location)"/> when entering the pipeline
-///         and <see cref="ToLocation"/> when materialising a diagnostic for reporting.
+///         and <see cref="ToLocation()"/> when materialising a diagnostic for reporting.
 ///     </para>
 /// </remarks>
 public readonly record struct LocationInfo(
@@ -50,4 +50,24 @@ public readonly record struct LocationInfo(
 
     /// <summary>Materialise back into a Roslyn <see cref="Location"/> for reporting.</summary>
     public Location ToLocation() => Location.Create(FilePath, TextSpan, LineSpan);
+
+    /// <summary>
+    ///     Rebuild the location inside the tree it came from. Only such a location honours
+    ///     <c>#pragma warning</c> and per-file severities. Falls back to <see cref="ToLocation()"/>.
+    /// </summary>
+    /// <param name="trees">Trees to look in. The first with the same path and room for the span wins.</param>
+    internal Location ToLocation(IEnumerable<SyntaxTree> trees)
+    {
+        foreach (var tree in trees)
+        {
+            if (tree.FilePath == FilePath
+                && TextSpan.End <= tree.Length
+                && tree.GetLineSpan(TextSpan).Span == LineSpan)
+            {
+                return Location.Create(tree, TextSpan);
+            }
+        }
+
+        return ToLocation();
+    }
 }

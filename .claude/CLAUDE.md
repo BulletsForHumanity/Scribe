@@ -51,6 +51,8 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 **Read the relevant doc before writing code.** If unsure which doc applies, read the README first.
 
+**Changing code?** Follow the `develop` skill in `.claude/skills/develop/`. It covers the order of work, style, tests and docs for the library and for the SDK.
+
 ---
 
 ## Terminology
@@ -67,7 +69,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. |
 | **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations), each guarded by the framework version that added the real type. |
 | **LocalDev** | Build infrastructure (MSBuild props/targets) for multi-repo local NuGet package development. Auto-packs, generates version overrides, registers local package sources. |
-| **QuillUsingsAnalyzer** | `Scribe.Ink` analyzer (`SCRIBE300`, `Info`) that flags `global::Ns.Type` references emitted into a Quill when no `Using(Ns)` registration on the same containing type covers them. Includes a code fix that inserts a sibling `q.Using("...")` statement. See `docs/design-quill-using-analyzer.md`. |
+| **Type marker** | The `@` in `global::Ns.@Type`. Quill shortens a marked reference and adds its using. Unmarked references are never changed. |
 
 ---
 
@@ -93,7 +95,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 ### Testing
 
-- xUnit v3, Shouldly for assertions, Bogus for data generation.
+- xUnit v3, Shouldly for assertions.
 - Test projects follow the pattern `Scribe.Tests`.
 - `Scribe.Sdk.Tests` packs the SDK and builds small projects with it. Change an SDK or LocalDev build file, add a test there.
 
@@ -111,6 +113,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 When you change code, verify:
 
 - [ ] **README.md** — Does the main README need updating?
+- [ ] **docs/** — Does a page describe what you changed? The `develop` skill lists which page covers what.
 - [ ] **Package READMEs** — Do any package READMEs need updating?
 - [ ] **This file** — Does the terminology table or compass need a new entry?
 
@@ -122,9 +125,10 @@ If any answer is yes, make the doc change in the same commit. Not later. Now.
 
 ```bash
 dotnet build Scribe.slnx
-dotnet test --solution Scribe.slnx
-dotnet test --solution Scribe.slnx --filter-class "*QuillTests"
-dotnet test --solution Scribe.slnx --filter-method "*QuillTests.MethodName"
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj --filter-class "*QuillTests"
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj --filter-method "*QuillTests.MethodName"
+dotnet test --project Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj   # slow, for SDK and LocalDev changes
 ```
 
 Run these from the repository root. `global.json` there selects Microsoft.Testing.Platform, so the VSTest forms (`dotnet test Scribe.slnx`, `--filter "FullyQualifiedName~…"`) are rejected.
@@ -153,7 +157,7 @@ This repository uses [Conventional Commits](https://www.conventionalcommits.org/
 | `chore` | Maintenance tasks (cleanup, tooling, etc.) |
 | `revert` | Reverting a previous commit |
 
-**Scopes (optional):** `scribe`, `docs`, `ci`, `deps`
+**Scopes (optional):** `scribe`, `sdk`, `docs`, `ci`, `deps`
 
 **Rules:**
 
@@ -184,10 +188,11 @@ git config core.hooksPath .githooks
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| **Build & Test** (`build-test.yml`) | Push to `master`, PRs to `master` | Restore → Build (Release) → Test → Upload packages as artefact |
-| **Release** (`release.yml`) | Manual dispatch from `master` | Build → Test → Push to NuGet → Tag commit → Create GitHub Release with notes derived from conventional commits |
+| **Build & Test (Core)** (`build-test-core.yml`) | Push to `master` and PRs that touch the library | Restore → Build (Release) → Test → Pack and upload packages (not on PRs) |
+| **Build & Test (SDK)** (`build-test-sdk.yml`) | Push to `master` and PRs that touch the SDK or LocalDev | Build, then test on Linux, Windows and Visual Studio's MSBuild. Packs and uploads the package (not on PRs) |
+| **Release (Core)** (`release-core.yml`), **Release (SDK)** (`release-sdk.yml`) | Manual dispatch from `master` | Download packages from the latest build → Push to NuGet → Tag commit → Create GitHub Release with notes derived from conventional commits |
 
-**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json`). Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
+**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json` for the library, `Scribe.Sdk/version.json` for the SDK). Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
 
 **Release notes** are derived automatically from conventional commit messages since the last tag.
 

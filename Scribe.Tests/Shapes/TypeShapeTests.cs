@@ -51,12 +51,12 @@ public class TypeShapeTests
         var focus = new TypeFocus(symbol, symbol.ToDisplayString(), origin: null);
         foreach (var check in builder.Checks)
         {
-            if (!check.Predicate(focus, compilation, ct))
+            foreach (var finding in check.Find(focus, compilation, ct))
             {
                 diags.Add(new DiagnosticInfo(
                     Id: check.Id,
                     Severity: check.Severity,
-                    MessageArgs: check.MessageArgs(focus),
+                    MessageArgs: finding.MessageArgs,
                     Location: null));
             }
         }
@@ -87,12 +87,12 @@ public class TypeShapeTests
         var diags = new System.Collections.Generic.List<DiagnosticInfo>();
         foreach (var check in builder.Checks)
         {
-            if (!check.Predicate(focus, compilation, ct))
+            foreach (var finding in check.Find(focus, compilation, ct))
             {
                 diags.Add(new DiagnosticInfo(
                     Id: check.Id,
                     Severity: check.Severity,
-                    MessageArgs: check.MessageArgs(focus),
+                    MessageArgs: finding.MessageArgs,
                     Location: null));
             }
         }

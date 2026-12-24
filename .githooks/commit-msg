@@ -6,7 +6,7 @@
 #         <type>: <subject>
 #
 # Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-# Allowed scopes (optional): scribe, docs, ci, deps
+# Allowed scopes (optional): scribe, sdk, docs, ci, deps
 #
 # Install: copy or symlink to .git/hooks/commit-msg
 #          or use: git config core.hooksPath .githooks
@@ -25,7 +25,7 @@ if ! echo "$MSG" | grep -qE "$PATTERN"; then
   echo "  Got:       $MSG"
   echo ""
   echo "  Allowed types:  feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
-  echo "  Allowed scopes: scribe, docs, ci, deps (optional)"
+  echo "  Allowed scopes: scribe, sdk, docs, ci, deps (optional)"
   echo ""
   echo "  Examples:"
   echo "    feat(scribe): add new quill builder method"

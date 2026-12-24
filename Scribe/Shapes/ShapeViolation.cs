@@ -13,6 +13,7 @@ namespace Scribe.Shapes;
 /// <param name="FocusPath">Lens path to the offender, or <see langword="null"/> at the root.</param>
 /// <param name="Check">The failed type-level check, if this came from one.</param>
 /// <param name="MemberCheck">The failed member check, if this came from one.</param>
+/// <param name="Finding">What <paramref name="Check"/> or <paramref name="MemberCheck"/> found.</param>
 /// <param name="Member">The offending member when <paramref name="MemberCheck"/> is set.</param>
 internal readonly record struct ShapeViolation(
     DiagnosticDescriptor Descriptor,
@@ -21,7 +22,8 @@ internal readonly record struct ShapeViolation(
     string? FocusPath = null,
     ShapeCheck? Check = null,
     MemberCheck? MemberCheck = null,
-    ISymbol? Member = null)
+    ISymbol? Member = null,
+    CheckFinding Finding = default)
 {
     /// <summary>The cache-safe form carried through a generator pipeline.</summary>
     public DiagnosticInfo ToInfo() =>
