@@ -55,9 +55,10 @@ The SDK sets all required properties, includes `Stubs.cs` polyfills, and configu
 | `IncludeSymbols` | `false` | PDB is embedded in the DLL |
 | `DebugType` | `embedded` | IDE debugging support |
 | `Nullable` | `enable` | Null-safety |
+| `GenerateDocumentationFile` | `true` for a `Library`, otherwise `false` | A Library ships its XML docs; bundled DLLs don't need them |
 | `CopyLocalLockFileAssemblies` | `true` | Enables private dependency bundling |
 
-You can override these in your `.csproj`, except `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies`. The SDK sets those itself, because the packaging of analyzers depends on them. They don't apply to a `Library`.
+You can override all of these in your `.csproj`. To multi-target, set `TargetFrameworks`; the `TargetFramework` default then steps aside. `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies` don't apply to a `Library`.
 
 ### Stubs.cs opt-out
 
@@ -75,7 +76,7 @@ The SDK auto-includes `Stubs.cs` polyfills. If you provide your own, opt out:
 
 - Your analyzer DLL is placed in `analyzers/dotnet/cs/`
 - Private dependencies (like Scribe) are bundled alongside
-- Roslyn SDK DLLs are excluded (provided by the compiler host)
+- Roslyn and the packages only Roslyn needs are left out, because the compiler host provides them. Add `<ScribeSdkHostPackage Include="Some.Package" />` to leave out another one.
 
 ---
 
@@ -134,7 +135,7 @@ If your generator also needs a net10.0 target (e.g. for test projects that refer
 <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
 ```
 
-The `Stubs.cs` polyfills are guarded by `#if !NET5_0_OR_GREATER` and automatically deactivate on modern targets.
+Each polyfill in `Stubs.cs` turns itself off on the framework version that added the real type.
 
 ---
 
@@ -176,8 +177,12 @@ For a generator or analyzer that only serves its own solution, set the project t
 Reference it from the projects that use it:
 
 ```xml
-<ProjectReference Include="..\MyMeta\MyMeta.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+<ScribeMeta Include="..\MyMeta\MyMeta.csproj" PackageId="MyOrg.MyMeta" />
 ```
+
+This is a project reference, so the generator is always built from the source in your solution. In a project that doesn't use the Scribe SDK, write the `ProjectReference` yourself, with `OutputItemType="Analyzer"` and `ReferenceOutputAssembly="false"`.
+
+If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in the consuming project. It then uses the package that each Debug build of the generator writes to `$(ScribeRoot)/.artifacts/packages`. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
 
 ---
 
@@ -226,11 +231,11 @@ Scribe ships `Stubs.cs` with internal polyfill types that enable modern C# featu
 | `[SkipLocalsInit]` | C# 9 | `SkipLocalsInitAttribute` |
 | `[CallerArgumentExpression]` | C# 10 | `CallerArgumentExpressionAttribute` |
 | Interpolated string handlers | C# 10 | `InterpolatedStringHandlerAttribute` |
-| `required` members | C# 11 | `RequiredMemberAttribute`, `CompilerFeatureRequiredAttribute` |
+| `required` members | C# 11 | `RequiredMemberAttribute`, `CompilerFeatureRequiredAttribute`, `SetsRequiredMembersAttribute` |
 | `scoped ref` | C# 11 | `ScopedRefAttribute` |
 | Nullable annotations | — | `NotNull`, `MaybeNull`, `AllowNull`, `NotNullWhen`, etc. |
 
-Copy `Stubs.cs` into your own netstandard2.0 generator project to use these features. The polyfills are guarded by `#if !NET5_0_OR_GREATER` and deactivate automatically on modern targets.
+Copy `Stubs.cs` into your own netstandard2.0 generator project to use these features. Each polyfill turns itself off on the framework version that added the real type.
 
 ---
 
@@ -254,7 +259,7 @@ This is slow. LocalDev automates the entire cycle: build MyFramework once and My
 LocalDev uses MSBuild props/targets shipped inside the Scribe NuGet package. When activated:
 
 1. The **producer** (MyFramework) auto-packs on build and writes packages to a shared `/.artifacts/packages/` directory.
-2. The producer generates a version override file (`/.artifacts/MyFramework.Directory.Packages.targets`) that pins the local package version.
+2. Each package gets its own version override file (`/.artifacts/<PackageId>.Directory.Packages.targets`) that pins the version just built. When one local package depends on another, it asks for exactly that version.
 3. The **consumer** (MyApp) adds the shared packages directory as a NuGet source and imports the override file, so `dotnet restore` resolves the locally-built package.
 
 ### Setup
@@ -271,21 +276,16 @@ In the consumer's `Directory.Build.props`, point `ScribeRoot` to the shared work
 
 #### 2. Configure the producer
 
-In the producer's `Directory.Build.props`, set the producer name and package IDs *before* importing Scribe's LocalDev files:
+In the producer's `Directory.Build.props`, set the producer name *before* importing Scribe's LocalDev files:
 
 ```xml
 <PropertyGroup>
   <ScribeRoot>$(MSBuildThisFileDirectory)..</ScribeRoot>
   <ScribesName>MyFramework</ScribesName>
-  <ScribeLocalDevPackageNames>MyFramework</ScribeLocalDevPackageNames>
 </PropertyGroup>
 ```
 
-`$(ScribesName)` drives three things:
-
-- **Sentinel detection:** matches `.$(ScribesName).scribe` (lowercased, e.g. `.myframework.scribe`) at `$(ScribeRoot)`.
-- **Auto-pack trigger:** the MSBuild project whose name equals `$(ScribesName)` is the one that packs.
-- **Override file name:** generated as `$(ScribesName).Directory.Packages.targets`.
+`$(ScribesName)` names the sentinel file: `.$(ScribesName).scribe`, lowercased, at `$(ScribeRoot)`. While it exists, every packable project in the repository packs itself on build.
 
 `$(ScribeName)` (non-possessive) is accepted as a typo-tolerant alias.
 
@@ -316,7 +316,7 @@ Activation is **per-producer**:
 2. **MSBuild property:** `dotnet build -p:IsLocalScribe=true` — activates consumer infra only; pair with a sentinel or `-p:IsLocalProducer=true` to enable a producer.
 3. **Props file:** Set `<IsLocalScribe>true</IsLocalScribe>` in `Directory.Build.props` or `Directory.Solution.props`.
 
-Building a producer **without** its sentinel triggers automatic cleanup: the producer's stale `-dev.*` packages and its override file are deleted from `.artifacts/`.
+Building a producer **without** its sentinel cleans up after it: each project deletes its own `-dev.*` packages and override file from `.artifacts/`.
 
 ### Provided Properties
 
@@ -332,8 +332,7 @@ Building a producer **without** its sentinel triggers automatic cleanup: the pro
 | Property | Set by | Purpose |
 | ---------- | -------- | --------- |
 | `$(ScribeRoot)` | Consumer | Shared workspace root |
-| `$(ScribesName)` | Producer | Producer name — drives sentinel detection, auto-pack trigger, and override file name. `$(ScribeName)` is accepted as a typo alias. |
-| `$(ScribeLocalDevPackageNames)` | Producer | Semicolon-separated NuGet package IDs to include in the override file |
+| `$(ScribesName)` | Producer | Producer name — drives sentinel detection. `$(ScribeName)` is accepted as a typo alias. |
 
 ### Chaining
 
