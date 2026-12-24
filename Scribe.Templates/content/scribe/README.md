@@ -10,6 +10,8 @@ Your own C# rules and code fixes, written with [Scribe](https://github.com/Bulle
 
 Build it, and the sample reports `TMPL002`. Open it in your editor, and the lightbulb repairs the code.
 
+The attribute `[Key]` is written into every project that uses the library. If one of them shows its internals to another, through `InternalsVisibleTo`, the second gets the warning `CS0436`. Put the attribute into a small package of its own then.
+
 Then change a rule and build again. To add another shape with a test, run this here:
 
 ```bash

@@ -27,11 +27,13 @@ internal enum ValueAbilities
 // Type: a type reference for Quill.
 // Abilities: what its type can do. Text can do everything the framework has.
 // Json: the suffix of the reader's method, such as Int32, or null.
-internal sealed record ValueMember(string Name, string Type, bool IsText, bool IsNullable, ValueAbilities Abilities, string? Json)
+// JsonType: Type, without the ? of a class, which typeof doesn't accept.
+internal sealed record ValueMember(
+    string Name, string Type, bool IsText, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
 {
     /// <summary>Whether the default format would lose something, as it does with fractions of a second.</summary>
-    public bool IsTime => Type is "global::System.@DateTime" or "global::System.@DateTimeOffset"
-        or "global::System.@DateOnly" or "global::System.@TimeOnly";
+    public bool IsTime => Type is "global::System.DateTime" or "global::System.DateTimeOffset"
+        or "global::System.DateOnly" or "global::System.TimeOnly";
 
     /// <summary>Whether it can be text and back, which the key of a JSON object has to be.</summary>
     public bool CanBeText => IsText || Can(ValueAbilities.Parsable | ValueAbilities.Formattable);
@@ -69,7 +71,7 @@ internal sealed record ValueType(
         "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
         "IParsable", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
         "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "MaybeNullWhen",
-        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter",
+        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
     };
 
     private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
@@ -80,6 +82,8 @@ internal sealed record ValueType(
         var type = match.Symbol;
         var compilation = match.Compilation;
         var problems = new List<ValueProblem>();
+        var lenient = (features & ValueFeatures.WherePossible) != 0;
+        features &= ValueFeatures.All;
         var members = ValuesOf(type);
         var values = members.Select(member => Describe(member, compilation)).ToArray();
         var constructor = members.Length == 1 && TakesValue(type, TypeOf(members[0]));
@@ -91,10 +95,12 @@ internal sealed record ValueType(
 
         if (WhyNever(type, compilation) is { } never)
         {
+            lenient = false;
             Refuse(features, "generated code", never);
         }
         else if (values.Length == 0)
         {
+            lenient = false;
             Refuse(features, "generated code", "it has no field or automatic property");
         }
         else
@@ -108,7 +114,7 @@ internal sealed record ValueType(
             var onlyOne = values.Length > 1 ? "it needs exactly one value, but has " + values.Length : null;
             var create = onlyOne ?? (constructor || CanInitialize(type, members[0])
                 ? null
-                : $"it needs a constructor that takes '{single.Type.Replace("global::", "").Replace("@", "")}'");
+                : $"it needs a constructor that takes '{single.Type.Replace("global::", "")}'");
             if ((create ?? (single.Can(ValueAbilities.Parsable) ? null
                 : Exists(compilation, "System.IParsable`1") ? $"the type of '{single.Name}' can't be parsed" : "it needs .NET 7 or later")) is { } noParsing)
             {
@@ -153,11 +159,12 @@ internal sealed record ValueType(
 
         void Refuse(ValueFeatures refused, string what, string reason)
         {
-            if ((features & refused) != 0)
+            if ((features & refused) != 0 && !lenient)
             {
                 problems.Add(new ValueProblem(what, reason));
-                features &= ~refused;
             }
+
+            features &= ~refused;
         }
     }
 
@@ -234,9 +241,10 @@ internal sealed record ValueType(
 
         var name2 = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
         return new ValueMember(
-            name2, MarkedMethod.Marked(type.ToDisplayParts(s_type)), isText,
+            name2, type.ToDisplayString(s_type), isText,
             type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
-            abilities, JsonMethod(type));
+            abilities, JsonMethod(type),
+            type.WithNullableAnnotation(type.IsReferenceType ? NullableAnnotation.None : type.NullableAnnotation).ToDisplayString(s_type));
     }
 
     private static string? JsonMethod(ITypeSymbol type) =>

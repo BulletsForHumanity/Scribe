@@ -117,6 +117,60 @@ public sealed partial class Relation : RuleSource
                 new DiagnosticSpec(id, title, message),
                 (link, _, _) => predicate(link.Source, link.Target) ? null : Names(link));
 
+    /// <summary>Add your own rule that needs the compilation, or whose message says more than the two names.</summary>
+    /// <param name="predicate">Whether the source and the target are fine together.</param>
+    /// <param name="id">Diagnostic ID.</param>
+    /// <param name="title">One-line title.</param>
+    /// <param name="message">Message.</param>
+    /// <param name="messageArgs">What <paramref name="message"/> names. Without it, the source and the target.</param>
+    /// <param name="severity">Severity.</param>
+    public Relation Check(
+        Func<ISymbol, INamedTypeSymbol, Compilation, bool> predicate,
+        string id,
+        string title,
+        string message,
+        Func<ISymbol, INamedTypeSymbol, Compilation, EquatableArray<string>>? messageArgs = null,
+        DiagnosticSeverity severity = DiagnosticSeverity.Warning) =>
+        predicate is null
+            ? throw new ArgumentNullException(nameof(predicate))
+            : ForEachLink(
+                null,
+                severity,
+                new DiagnosticSpec(id, title, message),
+                (link, compilation, _) => predicate(link.Source, link.Target, compilation)
+                    ? null
+                    : messageArgs?.Invoke(link.Source, link.Target, compilation) ?? Names(link));
+
+    /// <summary>
+    ///     The types that <paramref name="source"/> points at, for an analyzer of your own. It is empty when
+    ///     <paramref name="source"/> doesn't match the relation's source.
+    /// </summary>
+    /// <param name="source">Usually a type.</param>
+    /// <param name="compilation">The compilation that <paramref name="source"/> is from.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    public IReadOnlyList<INamedTypeSymbol> TargetsOf(
+        ISymbol source, Compilation compilation, CancellationToken cancellationToken = default) =>
+        Links.Source.IsMatch(source, compilation)
+            ? Links.From(source, compilation, cancellationToken)
+                .Select(static link => link.Target)
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+                .ToList()
+            : [];
+
+    /// <summary>
+    ///     What points at <paramref name="target"/>, for an analyzer of your own. The project is searched once
+    ///     for each compilation, and also its references when the relation's source includes them.
+    /// </summary>
+    /// <param name="target">The type that is pointed at.</param>
+    /// <param name="compilation">The compilation to search.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    public IReadOnlyList<ISymbol> SourcesOf(
+        INamedTypeSymbol target, Compilation compilation, CancellationToken cancellationToken = default) =>
+        Links.To((target ?? throw new ArgumentNullException(nameof(target))).OriginalDefinition, compilation, cancellationToken)
+            .Select(static link => link.Source)
+            .Distinct(SymbolEqualityComparer.Default)
+            .ToList()!;
+
     private Relation TargetMatches(DiagnosticSpec? spec, DiagnosticSeverity severity, TypeShape? shape)
     {
         var target = shape ?? Links.Target;
@@ -163,8 +217,14 @@ public sealed partial class Relation : RuleSource
         Add(spec, severity, new DiagnosticSpec("SCRIBE315", "Must not repeat", "'{0}' points at '{1}' more than once"),
             (source, compilation, ct) => Links.From(source, compilation, ct)
                 .GroupBy(static link => link.Target, (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default)
-                .SelectMany(static links => links.Skip(1))
-                .Select(static link => new CheckFinding(Names(link), Location: link.Place)));
+                .SelectMany(links => links.Skip(1).Select(link => Repeated(links.First().Written(ct), link, link.Written(ct)))));
+
+    private static CheckFinding Repeated(string first, RelationLink link, string second) =>
+        new(EquatableArray.Create(Wording.NameOf(link.Source), link.Target.Name, first, second),
+            link.IsAttribute
+                ? FixData.For(FixKind.RemoveRepeated, null, "Remove [" + second + "]", ("first", first))
+                : null,
+            link.Place);
 
     private Relation NamedAfter(
         DiagnosticSpec? spec, DiagnosticSeverity severity, Func<INamedTypeSymbol, string> name)

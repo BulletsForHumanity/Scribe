@@ -11,6 +11,7 @@ Well-known kinds of generators and analyzers, each written with Scribe in a few 
 | [Every request has one handler](#every-request-has-one-handler) | MediatR, Mediator |
 | [Banned APIs](#banned-apis) | BannedApiAnalyzers |
 | [Async mistakes](#async-mistakes) | AsyncFixer, VS Threading Analyzers |
+| [Overloads nobody writes](#overloads-nobody-writes) | Scribe itself, for the code of your own project |
 
 To start a library of your own, run `dotnet new scribe`, see [Scribe.Templates](../Scribe.Templates/README.md).
 
@@ -41,25 +42,36 @@ public sealed class IdGenerator : IIncrementalGenerator
 `color.ToName()` without the reflection that `ToString()` uses on an enum:
 
 ```csharp
-public sealed record EnumModel(string Type, string Name, string FileName, EquatableArray<string> Members);
+public sealed record EnumModel(string Type, string Namespace, string Name, string FileName, EquatableArray<string> Members);
 
 [Generator]
 public sealed class EnumGenerator : IIncrementalGenerator
 {
     private static readonly Shape<EnumModel> s_enums =
         Stencil.Types().OfKind(TypeKinds.Enum).WithAttribute("Shop.FastNamesAttribute").Select<EnumModel>(static found =>
-            new EnumModel(found.Fqn, found.Name, found.FileName, EquatableArray.From(
-                found.Symbol.GetMembers().OfType<IFieldSymbol>()
-                    .GroupBy(static member => member.ConstantValue).Select(static same => same.First().Name))));
+            new EnumModel(
+                found.Fqn,
+                found.Symbol.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
+                found.Symbol.ContainingType?.Name + found.Name,
+                found.FileName,
+                // Two members can have the same value, and a member can be called @event.
+                EquatableArray.From(found.Symbol.GetMembers().OfType<IFieldSymbol>()
+                    .GroupBy(static member => member.ConstantValue)
+                    .Select(static same => same.First().ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))));
 
     public void Initialize(IncrementalGeneratorInitializationContext context) =>
         context.RegisterSourceOutput(s_enums.ToProvider(context), static (output, model) =>
         {
             var quill = new Quill();
+            if (model.Namespace != "")
+            {
+                quill.FileNamespace(model.Namespace);
+            }
+
             using (quill.Block($"internal static class {model.Name}Names"))
             using (quill.SwitchExpr($"public static string ToName(this {model.Type} value) => value switch"))
             {
-                quill.LinesFor(model.Members, member => $"{model.Type}.{member} => \"{member}\",");
+                quill.LinesFor(model.Members, member => $"{model.Type}.{member} => nameof({model.Type}.{member}),");
                 quill.Line("_ => value.ToString(),");
             }
 
@@ -149,7 +161,7 @@ public static class RequestRules
         Handler.RelatedTo(Request, via => via.Interface("Shop.IHandler`1").TypeArgument(0));
 
     public static readonly TypeShape HandledRequest =
-        Request.MustHaveExactly(1, "SHOP011", Handles);
+        Request.MustHaveExactly(1, Handles, "SHOP011");
 }
 ```
 
@@ -183,3 +195,64 @@ public static class AsyncRules
         Stencil.Reads().On("System.Threading.Tasks.Task`1").Named("^Result$").ShouldNotExist("SHOP031");
 }
 ```
+
+## Overloads nobody writes
+
+A generator doesn't have to be a library. A small one in your own solution can take over code that is tedious to write and easy to forget. Scribe does it for itself: every rule takes a `DiagnosticSpec`, and a generator adds the overload that takes an ID and a message instead.
+
+Here, a method that takes an `OrderId` also gets a version that takes text. You write this:
+
+```text
+public static partial class Orders
+{
+    [FromText] public static Order Find(OrderId id) => ...;
+}
+```
+
+and can call `Orders.Find("42")`:
+
+```csharp
+public sealed record OverloadModel(
+    string Namespace, string Class, string Method, string Returns, string Parameters, string Arguments);
+
+[Generator]
+public sealed class FromTextGenerator : IIncrementalGenerator
+{
+    private const string Text = "global::Shop.OrderId";
+
+    private static readonly Shape<OverloadModel> s_methods =
+        Stencil.Methods().WithAttribute("Shop.FromTextAttribute").MustBeStatic("SHOP040").Select<OverloadModel>(static found =>
+            new OverloadModel(
+                found.Symbol.ContainingNamespace.ToDisplayString(),
+                found.Symbol.ContainingType.Name,
+                found.Name,
+                TypeOf(found.Symbol.ReturnType),
+                string.Join(", ", found.Symbol.Parameters.Select(static parameter =>
+                    $"{(TypeOf(parameter.Type) == Text ? "string" : TypeOf(parameter.Type))} {parameter.Name}")),
+                string.Join(", ", found.Symbol.Parameters.Select(static parameter =>
+                    TypeOf(parameter.Type) == Text ? $"{Text}.Parse({parameter.Name}, null)" : parameter.Name))));
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(s_methods.ToCollectedProvider(context), static (output, methods) =>
+        {
+            foreach (var type in methods.GroupBy(static method => (method.Namespace, method.Class)))
+            {
+                var quill = new Quill().FileNamespace(type.Key.Namespace);
+                using (quill.Block($"partial class {type.Key.Class}"))
+                {
+                    foreach (var method in type)
+                    {
+                        quill.Line($"public static {method.Returns} {method.Method}({method.Parameters}) =>")
+                            .Line($"    {method.Method}({method.Arguments});");
+                    }
+                }
+
+                output.AddSource($"{type.Key.Namespace}.{type.Key.Class}.FromText.g.cs", quill.Inscribe());
+            }
+        });
+
+    private static string TypeOf(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+}
+```
+
+`dotnet new scribe --local` sets up a project for this next to your code. Nothing gets published. The next method with `[FromText]` has its overload as soon as you save.

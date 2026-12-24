@@ -117,11 +117,11 @@ public class OneOfTests
         var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract();
 
         var shape = Stencil.OneOf(
-                fusionSpec: new DiagnosticSpec(
+                [readonlyStruct, abstractRecord],
+                new DiagnosticSpec(
                     Id: "CUST800",
                     Severity: DiagnosticSeverity.Warning,
-                    Message: "Expected [{0}] alternatives; none matched: {1}"),
-                alternatives: new[] { readonlyStruct, abstractRecord })
+                    Message: "Expected [{0}] alternatives; none matched: {1}"))
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public record Widget;";

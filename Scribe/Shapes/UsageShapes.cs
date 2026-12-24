@@ -78,7 +78,10 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     /// <param name="predicate">Whether the operation satisfies the rule.</param>
     /// <param name="id">Diagnostic ID.</param>
     /// <param name="title">One-line title.</param>
-    /// <param name="message">Message. <c>{0}</c> is what is used and <c>{1}</c> the member that uses it.</param>
+    /// <param name="message">
+    ///     Message. <c>{0}</c> is what is used and <c>{1}</c> the member that uses it. For calls and other uses
+    ///     of a member, <c>{2}</c> is the type it is used on.
+    /// </param>
     /// <param name="severity">Severity.</param>
     public TSelf Check(
         Func<TOperation, ISymbol, bool> predicate,
@@ -91,11 +94,11 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
             : Add(null, severity, new DiagnosticSpec(id, title, message), usage =>
                 predicate((TOperation)usage.Operation, usage.Container)
                     ? null
-                    : Finding(usage.Name, Wording.NameOf(usage.Container)));
+                    : Finding(usage.Name, Wording.NameOf(usage.Container), usage.Owner));
 
     private TSelf Forbidden(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
         Add(spec, severity, new DiagnosticSpec("SCRIBE401", "Forbidden code", "'{0}' must not be " + Verb + " here"),
-            static usage => Finding(usage.Name));
+            static usage => Finding(usage.Name, usage.Owner));
 
     private TSelf OnlyInside(DiagnosticSpec? spec, DiagnosticSeverity severity, Shape place)
     {
@@ -103,7 +106,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         return Add(spec, severity, new DiagnosticSpec("SCRIBE402", "Code in the wrong place", "'{0}' must only be " + Verb + " in {1}"),
             usage => usage.IsInside(definitions)
                 ? null
-                : Finding(usage.Name, definitions[0].DescribeOne()));
+                : Finding(usage.Name, definitions[0].DescribeOne(), usage.Owner));
     }
 
     private TSelf Declared(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation[] path)
@@ -144,7 +147,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
                 return reached.Contains(target.OriginalDefinition, SymbolEqualityComparer.Default)
                     ? null
-                    : Finding(usage.Name, Wording.NameOf(start)) with
+                    : Finding(usage.Name, Wording.NameOf(start), usage.Owner) with
                     {
                         // Only clear when there is one place to declare it.
                         Properties = declaring.Count == 1 && declaring[0] is INamedTypeSymbol owner
@@ -178,7 +181,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
     private protected static CheckFinding Finding(params string[] args) => new(EquatableArray.Create(args));
 
-    private static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
+    private protected static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
         places is null || places.Length == 0 || places.Contains(null!)
             ? throw new ArgumentException("At least one shape is needed, and none may be null.", nameof(places))
             : places.Select(static place => place.Definition).ToArray();
@@ -201,13 +204,52 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
     ///     that inherits from it. An extension method counts as a method of what it extends.
     /// </summary>
     /// <param name="typeName">CLR metadata name.</param>
-    public TSelf On(string typeName)
+    /// <param name="otherTypeNames">More types. A member of any of them will do.</param>
+    public TSelf On(string typeName, params string[] otherTypeNames)
     {
-        var name = Shape.ValidName(typeName);
+        string[] names = [Shape.ValidName(typeName), .. (otherTypeNames ?? []).Select(Shape.ValidName)];
         return With(
-            usage => Owners(usage).Any(type => type.AllInterfaces.Concat(SelfAndBases(type))
-                .Any(candidate => MetadataName.Matches(candidate, name))),
-            [name]);
+            usage => Owners(usage).Any(type => SelfAndBases(type).Concat(type.AllInterfaces).Any(candidate =>
+                names.Any(name => MetadataName.Matches(candidate, name))
+                && (usage.Extended is not null || Has(candidate, type, usage.Member!)))),
+            names);
+    }
+
+    /// <summary>
+    ///     Look only at members of types that match <paramref name="type"/>, whether they are declared there or
+    ///     only used on one. Only the markers of the shape count.
+    /// </summary>
+    /// <param name="type">For example every type that implements an interface.</param>
+    /// <param name="otherTypes">More shapes. A match of any of them will do.</param>
+    public TSelf On(TypeShape type, params TypeShape[] otherTypes)
+    {
+        var definitions = DefinitionsOf([type, .. otherTypes ?? []]);
+        return With(
+            usage => Owners(usage).Any(owner => definitions.Any(definition => definition.AppliesTo(owner, usage.Compilation))),
+            definitions.SelectMany(static definition => definition.NamedTypes));
+    }
+
+    // A class that implements IDisposable can have a Reset. That one isn't a member of IDisposable.
+    private static bool Has(INamedTypeSymbol owner, INamedTypeSymbol type, ISymbol member) =>
+        SelfAndOverridden(member).Any(declared => SelfAndBases(owner).Concat(owner.AllInterfaces).Any(candidate =>
+            SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, declared.ContainingType.OriginalDefinition)))
+        || (owner.TypeKind == TypeKind.Interface
+            && owner.GetMembers().Any(promised =>
+                type.FindImplementationForInterfaceMember(promised) is { } found
+                && SelfAndOverridden(member).Contains(found, SymbolEqualityComparer.Default)));
+
+    private static IEnumerable<ISymbol> SelfAndOverridden(ISymbol member)
+    {
+        for (var current = member; current is not null; current = current switch
+        {
+            IMethodSymbol method => method.OverriddenMethod,
+            IPropertySymbol property => property.OverriddenProperty,
+            IEventSymbol raised => raised.OverriddenEvent,
+            _ => null,
+        })
+        {
+            yield return current;
+        }
     }
 
     /// <summary>Look only at members whose name matches a regular expression.</summary>
@@ -224,15 +266,7 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
     }
 
     private static IEnumerable<INamedTypeSymbol> Owners(Usage usage) =>
-        new ITypeSymbol?[]
-            {
-                usage.Member!.ContainingType,
-                usage.Instance?.Type,
-                usage.Member is IMethodSymbol { IsExtensionMethod: true } method
-                    ? (method.ReducedFrom ?? method).Parameters[0].Type
-                    : null,
-            }
-            .OfType<INamedTypeSymbol>();
+        new[] { usage.Member!.ContainingType, usage.Instance?.Type, usage.Extended }.OfType<INamedTypeSymbol>();
 
     private static IEnumerable<INamedTypeSymbol> SelfAndBases(INamedTypeSymbol type)
     {
@@ -538,6 +572,27 @@ internal sealed class Usage
             IMemberReferenceOperation reference => reference.Instance,
             _ => null,
         };
+
+    /// <summary>The type that <see cref="Member"/> extends, if it is an extension method.</summary>
+    public ITypeSymbol? Extended =>
+        Member switch
+        {
+            IMethodSymbol { IsExtensionMethod: true } method => (method.ReducedFrom ?? method).Parameters[0].Type,
+            // A static member of an extension block has no parameter to look at, only the type in front of it.
+            { IsStatic: true, ContainingType.TypeKind: ExtensionBlock } => Unwrapped(Operation.Syntax) is MemberAccessExpressionSyntax access
+                ? Operation.SemanticModel?.GetSymbolInfo(access.Expression).Symbol as ITypeSymbol
+                : null,
+            _ => null,
+        };
+
+    // TypeKind.Extension, which Roslyn has since 5.0.
+    private const TypeKind ExtensionBlock = (TypeKind)14;
+
+    private static SyntaxNode Unwrapped(SyntaxNode syntax) =>
+        syntax is InvocationExpressionSyntax call ? call.Expression : syntax;
+
+    /// <summary>For messages: the type that <see cref="Member"/> is used on.</summary>
+    public string Owner => (Instance?.Type ?? Extended ?? Member?.ContainingType)?.Name ?? "";
 
     /// <summary>The lambda or local function.</summary>
     public IMethodSymbol? Function =>

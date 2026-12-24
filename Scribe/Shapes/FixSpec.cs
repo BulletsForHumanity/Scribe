@@ -92,6 +92,9 @@ public enum FixKind
     /// <summary>Remove the <c>virtual</c> modifier.</summary>
     RemoveVirtualModifier,
 
+    /// <summary>Remove one of two attributes that name the same type. Only the rule itself can say which.</summary>
+    RemoveRepeated,
+
     /// <summary>
     ///     Your own fix. The rule names a tag, and <c>ToCodeFixes</c> gets the fix for that tag.
     /// </summary>

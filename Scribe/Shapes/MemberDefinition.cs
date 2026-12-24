@@ -30,7 +30,7 @@ internal sealed class MemberDefinition : ShapeDefinition
 
     public MemberDefinition(MemberRules rules, string? name)
     {
-        _rules = rules;
+        _rules = name is null ? rules : rules with { Checks = rules.Checks.Select(check => check.CalledA(name)).ToImmutableArray() };
         _name = name;
     }
 
@@ -59,7 +59,7 @@ internal sealed class MemberDefinition : ShapeDefinition
         && _rules.Filters.All(members._rules.Filters.Contains);
 
     protected override ShapeDefinition Without(ICollection<ShapeCheck> checks) =>
-        new MemberDefinition(_rules with { Checks = _rules.Checks.RemoveAll(checks.Contains) }, _name);
+        new MemberDefinition(_rules with { Checks = _rules.Checks.RemoveAll(check => checks.Contains(check.Unnamed)) }, _name);
 
     public override string Describe(bool plural) =>
         _name is not null

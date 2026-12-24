@@ -47,13 +47,13 @@ public static class CommandRules
 
     public static readonly TypeShape Handler =
         Stencil.Types().DerivedFrom("Shop.Handler`1").Concrete()
-            .MustHaveExactly(1, "SHOP010", Stencil.Methods().Named("^Handle(Async)?$"));
+            .MustHaveExactly(1, Stencil.Methods().Named("^Handle(Async)?$"), "SHOP010");
 
     public static readonly Relation Handles =
         Handler.RelatedTo(Command, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
 
     public static readonly TypeShape HandledCommand =
-        Command.MustHaveExactly(1, "SHOP011", Handles);
+        Command.MustHaveExactly(1, Handles, "SHOP011");
 }
 ```
 

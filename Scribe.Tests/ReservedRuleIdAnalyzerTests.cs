@@ -10,7 +10,7 @@ public class ReservedRuleIdAnalyzerTests
     [Theory]
     [InlineData("Stencil.Types().MustBeSealed(\"SHOP100\")")]
     [InlineData("Stencil.Types().MustBeSealed(new DiagnosticSpec(Id: \"SHOP999\"))")]
-    [InlineData("Stencil.Types().MustHaveExactly(1, \"SHOP005\", Stencil.Methods())")]
+    [InlineData("Stencil.Types().MustHaveExactly(1, Stencil.Methods(), \"SHOP005\")")]
     [InlineData("Stencil.Types().Check((_, _, _) => true, id: \"SHOP101\", title: \"\", message: \"\")")]
     public async Task Reports_an_ID_of_the_built_in_rules(string rule) =>
         (await IdsAsync(rule)).ShouldBe(["SCRIBE905"]);

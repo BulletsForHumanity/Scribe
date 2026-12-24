@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
 
@@ -8,6 +9,9 @@ namespace Scribe.Scriptorium;
 [Generator(LanguageNames.CSharp)]
 public sealed class CountingRulesGenerator : IIncrementalGenerator
 {
+    /// <summary>How many parts can stand before a diagnostic without brackets.</summary>
+    private const int MostParts = 4;
+
     private static readonly (string Name, string Parameters, string Call, string Doc)[] s_rules =
     [
         ("HaveExactly", "int count", "Count(shape, count, count", "Require exactly <paramref name=\"count\"/> matches of any of <paramref name=\"parts\"/>."),
@@ -61,22 +65,37 @@ public sealed class CountingRulesGenerator : IIncrementalGenerator
                 var separator = parameters.Length == 0 ? "" : ", ";
                 foreach (var kind in new[] { "Shape", "Relation" })
                 {
-                    sb.Append(
-                        $$"""
+                    var start = $$"""
                             /// <summary>{{doc}}{{level}}</summary>
                             public static TShape {{prefix}}{{name}}<TShape>(
-                                this TShape shape{{separator}}{{parameters}}, params {{kind}}[] parts)
+                                this TShape shape{{separator}}{{parameters}}
+                        """;
+                    sb.Append(
+                        $$"""
+                        {{start}}, params {{kind}}[] parts)
                                 where TShape : Shape =>
                                 {{call}}, null, DiagnosticSeverity.{{severity}}, parts);
 
-                            /// <summary>{{doc}}{{level}}</summary>
-                            public static TShape {{prefix}}{{name}}<TShape>(
-                                this TShape shape{{separator}}{{parameters}}, DiagnosticSpec spec, params {{kind}}[] parts)
+                        {{start}}, {{kind}}[] parts, DiagnosticSpec spec)
                                 where TShape : Shape =>
                                 {{call}}, spec, DiagnosticSeverity.{{severity}}, parts);
 
 
                         """);
+
+                    // C# wants params last, but a diagnostic reads better at the end. So the first few get their own overloads.
+                    for (var count = 1; count <= MostParts; count++)
+                    {
+                        var parts = Enumerable.Range(1, count).Select(static number => "part" + number).ToList();
+                        sb.Append(
+                            $$"""
+                            {{start.Replace("any of <paramref name=\"parts\"/>", "any of the parts").Replace("<paramref name=\"parts\"/>", "the parts")}}, {{string.Join(", ", parts.Select(part => kind + " " + part))}}, DiagnosticSpec spec)
+                                    where TShape : Shape =>
+                                    {{call}}, spec, DiagnosticSeverity.{{severity}}, [{{string.Join(", ", parts)}}]);
+
+
+                            """);
+                    }
                 }
             }
         }

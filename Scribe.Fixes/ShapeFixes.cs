@@ -47,7 +47,10 @@ internal sealed class ShapeFixes
         [FixKind.AddMissing] = new AddMissingFix(),
         [FixKind.NestInside] = new NestInsideFix(),
         [FixKind.RenameTo] = new RenameFix(),
+        [FixKind.RemoveRepeated] = new RemoveRepeatedFix(first: false),
     };
+
+    private static readonly RemoveRepeatedFix s_removeFirst = new(first: true);
 
     private readonly Dictionary<string, IShapeCustomFix> _customFixes = new(StringComparer.Ordinal);
     private readonly CreateTypeFix _createType;
@@ -94,6 +97,21 @@ internal sealed class ShapeFixes
             FixKind.CreateType => (_createType, kind.ToString()),
             _ => s_fixes.TryGetValue(kind, out var fix) ? (fix, kind.ToString()) : null,
         };
+    }
+
+    /// <summary>Every fix to choose from. The one that <see cref="For"/> returns comes first.</summary>
+    public IEnumerable<(IShapeFix Fix, string Key)> AllFor(Diagnostic diagnostic)
+    {
+        if (For(diagnostic) is not { } usual)
+        {
+            yield break;
+        }
+
+        yield return usual;
+        if (usual.Fix is RemoveRepeatedFix)
+        {
+            yield return (s_removeFirst, "RemoveFirst");
+        }
     }
 
     public static string? Value(Diagnostic diagnostic, params string[] keys) =>

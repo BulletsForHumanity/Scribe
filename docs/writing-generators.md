@@ -208,7 +208,7 @@ q.Line("throw new global::System.@ArgumentException(\"bad\");");
 //         using System;
 ```
 
-References without the marker stay as they are. Leave type names that come from the consumer's code unmarked, so that they can't clash.
+References without the marker stay as they are. Leave type names that come from the consumer's code unmarked, so that they can't clash. `FillMarkedMethods` and `Implement` do the same with the user's types.
 
 When two marked types share a short name, Quill leaves both qualified. For shorter output, register each with `q.Alias`:
 
@@ -326,6 +326,20 @@ public sealed class WidgetRegistrationGenerator : IIncrementalGenerator
 
 `method` describes the signature. `method.Takes("Some.Type")` asks about the first parameter, for an attribute that works on more than one type. The body is also written when there is nothing to register, because the user's project doesn't compile without it.
 
+When the attribute has settings, read them first. The body gets the result:
+
+```csharp
+// [AddWidgets(Lifetime = "Scoped")]
+context.FillMarkedMethods(
+    "Shop.AddWidgetsAttribute",
+    static (ref attribute) => attribute.Named("Lifetime", "Singleton"),
+    s_widgets.ToCollectedProvider(context),
+    static (quill, method, lifetime, widgets) =>
+        quill.LinesFor(widgets, widget => $"{method.Parameters[0].Name}.Add{lifetime}<{widget.Fqn}>();"));
+```
+
+`ToMarkedMethods` returns the methods instead, for anything that needs all of them at once.
+
 ---
 
 ## Output That Depends on the Project
@@ -375,6 +389,8 @@ Your user writes one line:
 | `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary. Needs System.Text.Json 7 |
 
 The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. The other three need exactly one.
+
+A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
 - **Validation:** add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.

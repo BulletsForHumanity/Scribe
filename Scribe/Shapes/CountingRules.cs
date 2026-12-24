@@ -20,14 +20,16 @@ namespace Scribe;
 ///     <c>IncludingInherited()</c>.</para>
 ///     <para>With a <see cref="Relation"/>, what is counted is what the symbol is related to, from either end:
 ///     <c>Command.MustHaveExactly(1, Handles)</c>. That is always reported on the symbol itself.</para>
-///     <para>Pass your own diagnostic before the shapes: <c>MustHaveExactly(1, "SHOP020", Handler)</c>.</para>
+///     <para>Your own diagnostic goes last: <c>MustHaveExactly(1, Handler, "SHOP020")</c>. With more than four
+///     shapes, put them in brackets.</para>
 ///     <para>Scribe.Scriptorium generates the methods.</para>
 /// </remarks>
 public static partial class CountingRules
 {
     /// <summary>
     ///     What messages call a match of this shape, such as <c>apply method</c>. Without it they describe
-    ///     the markers: <c>method with [Applies]</c>.
+    ///     the markers: <c>method with [Applies]</c>. A message that starts with "Type" or "Member" starts with
+    ///     this name instead.
     /// </summary>
     /// <param name="shape">The shape to name.</param>
     /// <param name="name">A noun in the singular, without an article.</param>

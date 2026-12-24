@@ -32,6 +32,29 @@ public class UsageShapeTests
     private static readonly CallShape s_append = Stencil.Calls().On("Shop.IStore").Named("^Append");
 
     [Fact]
+    public Task Only_members_that_the_named_type_has_count() =>
+        Check(
+            new ShapeSet(
+                Stencil.Calls().On("System.IDisposable").MustNotExist("T1"),
+                Stencil.Calls().On("Base").MustNotExist("T2")),
+            """
+            class Base { public virtual void Run() { } public void Stay() { } }
+            class Special : Base { public override void Run() { } public void Extra() { } }
+            class Resource : IDisposable { public virtual void Dispose() { } public void Reset() { } }
+            class Better : Resource { public override void Dispose() { } }
+            interface ILease : IDisposable { void Extend(); }
+            class C
+            {
+                void M(Special s, Better b, ILease l)
+                {
+                    s.{|T2:Run|}(); s.{|T2:Stay|}(); s.Extra();
+                    b.{|T1:Dispose|}(); b.Reset();
+                    l.{|T1:Dispose|}(); l.Extend();
+                }
+            }
+            """);
+
+    [Fact]
     public Task Calls_can_be_forbidden() =>
         Check(
             s_append.MustNotExist("T1"),
@@ -46,6 +69,45 @@ public class UsageShapeTests
                 void Append(int x) { }
             }
             """);
+
+    [Fact]
+    public Task Calls_can_be_on_every_type_of_a_shape() =>
+        Check(
+            Stencil.Calls().On(Stencil.Types().Implementing("System.IDisposable")).MustNotExist("T1"),
+            """
+            class Resource : IDisposable { public void Dispose() { } public void Reset() { } public static Resource Create() => new(); }
+            class C { void M(Resource r, object o) { r.{|T1:Reset|}(); r.{|T1:Dispose|}(); Resource.{|T1:Create|}(); o.ToString(); } }
+            """);
+
+    [Fact]
+    public Task Calls_can_be_on_one_of_several_types() =>
+        Check(
+            Stencil.Calls().On("Shop.IStore", "Shop.ICache").Named("^(Load|Clear)$").MustNotExist("T1"),
+            """
+            namespace Shop { interface ICache { void Clear(); } }
+            class A { void M(IStore i, ICache c) { i.{|T1:Load|}(); c.{|T1:Clear|}(); Clear(); } void Clear() { } }
+            """);
+
+    [Theory]
+    [InlineData("void M(Store s) => s.Append(1);", "Append on Store")]
+    [InlineData("void M(IStore s) => s.AppendAll();", "AppendAll on IStore")]
+    [InlineData("void M() => Extensions.AppendAll(null);", "AppendAll on IStore")]
+    public async Task Messages_can_name_what_it_is_called_on(string code, string expected)
+    {
+        var project = new TestProject(Contracts + "class A { " + code + " }");
+
+        string[] messages =
+        [
+            .. await MessagesAsync(s_append.MustNotExist("T1", "{0} on {1}")),
+            .. await MessagesAsync(s_append.MustBeInside(s_handler, "T1", "{0} on {2}")),
+            .. await MessagesAsync(s_append.Check(static (_, _) => false, "T1", "Title", "{0} on {2}")),
+        ];
+
+        messages.ShouldBe([expected, expected, expected]);
+
+        async Task<IEnumerable<string>> MessagesAsync(CallShape rules) =>
+            (await project.AnalyzeAsync(rules.ToAnalyzer())).Select(static found => found.GetMessage(CultureInfo.InvariantCulture));
+    }
 
     [Fact]
     public Task Code_has_its_place() =>

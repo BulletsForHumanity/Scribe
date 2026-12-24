@@ -28,6 +28,10 @@ public class CodeFixTests
         { s_type.MustBeRecord(), "/// <summary>Doc.</summary>\nsealed class Widget(int Size) { }", "/// <summary>Doc.</summary>\nsealed record Widget(int Size) { }" },
         { s_type.MustBeRecord(), "readonly struct Widget { }", "readonly record struct Widget { }" },
         { s_type.MustBeValueType(), "public sealed class Widget { }", "public struct Widget { }" },
+        { s_type.MustBeReadOnly(), "partial record struct Widget(int Size);", "readonly partial record struct Widget(int Size);" },
+        { s_type.MustBeAbstract(), "sealed class Widget;", "abstract class Widget;" },
+        { s_type.MustBePublic(), "file class Widget;", "public class Widget;" },
+        { s_type.MustHaveParameterlessConstructor(), "class Widget\n{\n    // Why.\n    private Widget() { }\n}", "class Widget\n{\n    // Why.\n    public Widget() { }\n}" },
         { s_type.MustBeValueType(), "sealed record Widget(int Size);", "record struct Widget(int Size);" },
     };
 
@@ -39,6 +43,47 @@ public class CodeFixTests
 
         changed.Source.ShouldBe(after);
         (await changed.AllowingCompilerErrors().AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    public static TheoryData<RuleSource, string> Unfixable => new()
+    {
+        { s_type.MustBeSealed(), "class Widget; class Special : Widget;" },
+        { s_type.MustBeSealed(), "class Widget { public virtual void Run() { } }" },
+        { s_type.MustHaveParameterlessConstructor(), "class Widget(int size) { int Size => size; }" },
+        { s_type.MustHaveParameterlessConstructor(), "record Widget(int Size);" },
+        { s_type.MustExtend("System.Exception"), "class Other; class Widget : Other;" },
+        { s_type.MustExtend("System.Exception"), "interface Widget;" },
+        { s_type.MustExtend("System.Exception"), "struct Widget;" },
+        { s_type.MustExtend("System.Exception"), "record Widget;" },
+        { s_type.MustBePrivate(), "class Widget;" },
+        { s_type.MustBePublic(), "partial class Widget; internal partial class Widget;" },
+        { s_type.MustBeStatic(), "class Widget { int _size; }" },
+        { s_type.MustBeReadOnly(), "struct Widget { public int Size { get; set; } }" },
+        { s_type.MustNotBeAbstract(), "abstract class Widget { public abstract void Run(); }" },
+        { s_type.MustBeValueType(), "class Other; class Widget : Other;" },
+        { s_type.MustBeInterface(), "class Widget { int _size; }" },
+        { Stencil.Methods().Named("Run$").MustBePublic(), "interface IRun { public void Run(); } class Widget : IRun { void IRun.Run() { } }" },
+        { Stencil.Methods().Named("^Run$").DeclaredIn(s_type).MustBePublic(), "class Other { protected virtual void Run() { } } class Widget : Other { protected override void Run() { } }" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unfixable))]
+    public async Task A_fix_that_would_not_compile_is_not_offered(RuleSource rule, string source)
+    {
+        var error = await Should.ThrowAsync<TestFailedException>(() => new TestProject(source)
+            .FixAsync(new ShapeCodeFixProvider(rule), new ShapeAnalyzer(rule)));
+
+        error.Message.ShouldContain("there are 0");
+    }
+
+    [Fact]
+    public async Task Fix_all_skips_what_it_can_not_fix()
+    {
+        var shape = Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed();
+
+        var changed = await new TestProject("class A; class B : A;").FixAllAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+
+        changed.Source.ShouldBe("class A; sealed class B : A;");
     }
 
     public static TheoryData<RuleSource, string, string> MemberFixes => new()
@@ -199,6 +244,26 @@ public class RelationFixTests
         (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("Remove [Uses(typeof(Order))]", "[AppliedBy<Order>]")]
+    [InlineData("Remove [AppliedBy<Order>]", "[Uses(typeof(Order))]")]
+    public async Task Either_attribute_of_a_pair_can_go(string title, string left)
+    {
+        var rules = s_appliedBy.MustNotRepeat();
+        var project = Project("/// <summary>Why.</summary>\n[AppliedBy<Order>, Uses(typeof(Order))]\npublic class Placed : IEvent { }")
+            .WithFile("Order.cs", """
+                namespace Shop;
+                public class Order : IAggregate { }
+                [AppliedBy<Order>] [Uses(typeof(Order))] public class Sent : IEvent { }
+                """);
+
+        var changed = await project.FixAllAsync(rules.ToCodeFixes(), rules.ToAnalyzer(), title);
+
+        changed["Shop.cs"].ShouldContain("/// <summary>Why.</summary>\n" + left + "\npublic class Placed", customMessage: changed["Shop.cs"]);
+        changed["Order.cs"].ShouldContain("public class Order : IAggregate { }\n" + left);
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task The_other_side_of_a_relation_is_added_in_its_own_file()
     {
@@ -228,6 +293,25 @@ public class RelationFixTests
         (await otherFile.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
         otherFile["Shop.cs"].ShouldContain("public partial class Pay : ICommand");
         otherFile["PayHandler.cs"].ShouldStartWith("namespace Shop;\n\npartial class Pay\n{\n");
+    }
+
+    [Fact]
+    public async Task A_type_that_moves_takes_its_uses_along()
+    {
+        var rules = s_handles.SourceMustBeNestedInTarget();
+
+        var changed = await Project("""
+            public class Pay : ICommand { }
+            public class PayHandler : Handler<Pay> { public static PayHandler Make() => new PayHandler(); }
+            /// <summary><see cref="PayHandler"/></summary>
+            public class Uses { PayHandler? One = PayHandler.Make(); System.Collections.Generic.List<Shop.PayHandler> Many = [new global::Shop.PayHandler()]; }
+            """).WithFile("Other.cs", "class Other { Shop.PayHandler? Handler; }").FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+        changed["Shop.cs"].ShouldContain("Pay.PayHandler? One = Pay.PayHandler.Make(); System.Collections.Generic.List<Shop.Pay.PayHandler> Many = [new global::Shop.Pay.PayHandler()]");
+        changed["Shop.cs"].ShouldContain("cref=\"Pay.PayHandler\"");
+        changed["Shop.cs"].ShouldContain("static PayHandler Make() => new PayHandler()");
+        changed["Other.cs"].ShouldBe("class Other { Shop.Pay.PayHandler? Handler; }");
     }
 
     private static TestProject Project(string source) =>

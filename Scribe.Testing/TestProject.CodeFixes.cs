@@ -28,7 +28,7 @@ public sealed partial class TestProject
         using var workspace = new AdhocWorkspace();
         var project = Open(workspace);
         var diagnostics = await FixableAsync(project, fix, analyzer).ConfigureAwait(false);
-        var action = await ChooseAsync(project, fix, diagnostics[0], title).ConfigureAwait(false);
+        var action = await ChooseAsync(project, fix, diagnostics, title).ConfigureAwait(false);
         return await ApplyAsync(project, action).ConfigureAwait(false);
     }
 
@@ -50,7 +50,7 @@ public sealed partial class TestProject
         using var workspace = new AdhocWorkspace();
         var project = Open(workspace);
         var diagnostics = await FixableAsync(project, fix, analyzer).ConfigureAwait(false);
-        var chosen = await ChooseAsync(project, fix, diagnostics[0], title).ConfigureAwait(false);
+        var chosen = await ChooseAsync(project, fix, diagnostics, title).ConfigureAwait(false);
         var action = await fixAll.GetFixAsync(new FixAllContext(
                 project,
                 fix,
@@ -103,16 +103,29 @@ public sealed partial class TestProject
                 + string.Join(Environment.NewLine, reported.Select(CompilerErrors.Describe)));
     }
 
+    // The first diagnostic with an action decides. Some rules have no fix.
     private static async Task<CodeAction> ChooseAsync(
-        Project project, CodeFixProvider fix, Diagnostic diagnostic, string? title)
+        Project project, CodeFixProvider fix, ImmutableArray<Diagnostic> diagnostics, string? title)
     {
         var actions = new List<CodeAction>();
-        var document = project.GetDocument(diagnostic.Location.SourceTree)!;
-        await fix.RegisterCodeFixesAsync(new CodeFixContext(
-                document, diagnostic, (action, _) => actions.Add(action), CancellationToken.None))
-            .ConfigureAwait(false);
+        var matching = actions;
+        var diagnostic = diagnostics[0];
+        foreach (var candidate in diagnostics)
+        {
+            var document = project.GetDocument(candidate.Location.SourceTree)!;
+            var offered = new List<CodeAction>();
+            await fix.RegisterCodeFixesAsync(new CodeFixContext(
+                    document, candidate, (action, _) => offered.Add(action), CancellationToken.None))
+                .ConfigureAwait(false);
+            actions.AddRange(offered);
+            matching = title is null ? offered : offered.FindAll(action => action.Title == title);
+            if (matching.Count > 0)
+            {
+                diagnostic = candidate;
+                break;
+            }
+        }
 
-        var matching = title is null ? actions : actions.FindAll(action => action.Title == title);
         return matching.Count == 1
             ? matching[0]
             : throw new TestFailedException(

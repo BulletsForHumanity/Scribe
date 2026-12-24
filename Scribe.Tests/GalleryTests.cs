@@ -21,13 +21,14 @@ public class GalleryTests
             public class ServiceAttribute : Attribute; public class AddServicesAttribute : Attribute;
             public interface IRequest; public interface IHandler<T>;
             public class IServiceCollection { public void AddScoped<T>() { } }
+            public class FromTextAttribute : Attribute; public record OrderId { public static OrderId Parse(string text, IFormatProvider? provider) => new(); }
         }
 
         """;
 
     [Theory]
     [InlineData("IdGenerator", "[Id] public readonly partial record struct OrderId(Guid Value) { static bool Smaller(OrderId a) => a < Parse(\"\", null); }")]
-    [InlineData("EnumGenerator", "class C { string Name = Color.Blue.ToName(); } [FastNames] enum Color { Red, Blue, Rot = Red }")]
+    [InlineData("EnumGenerator", "class C { string Name = Color.Blue.ToName(); } [FastNames] enum Color { Red, Blue, Rot = Red, @event } namespace App { [FastNames] enum Color { None } class Door { [FastNames] internal enum Color { None } } }")]
     [InlineData("NotifyGenerator", """
         namespace App
         {
@@ -40,6 +41,17 @@ public class GalleryTests
         }
         """)]
     [InlineData("ServiceGenerator", "static partial class Setup { [AddServices] public static partial void AddShop(IServiceCollection services); } [Service] class Basket;")]
+    [InlineData("FromTextGenerator", """
+        namespace App
+        {
+            static partial class Orders
+            {
+                [FromText] public static int Find(OrderId id, bool closed) => 1;
+                [FromText] public static List<int> FindAll(OrderId first, OrderId last) => [];
+                static object Used => (Find("42", true), FindAll("1", "2"));
+            }
+        }
+        """)]
     public void A_generator_works(string generator, string code)
     {
         var project = new TestProject(Contracts + code);

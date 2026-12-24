@@ -36,4 +36,10 @@ public enum ValueFeatures
 
     /// <summary>Everything.</summary>
     All = Equality | Comparison | Parsing | Formatting | Json,
+
+    /// <summary>
+    ///     Leave out what the type of the value can't do, without an error. With <see cref="All"/>, a key around an
+    ///     <c>enum</c> is compared and written as JSON, but not parsed.
+    /// </summary>
+    WherePossible = 32,
 }

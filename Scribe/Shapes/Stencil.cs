@@ -145,9 +145,16 @@ public static partial class Stencil
     public static OneOfTypeShape OneOf(params TypeShape[] alternatives) =>
         new(alternatives, fusionSpec: null);
 
-    /// <summary>
-    ///     Compose alternatives, with your own <see cref="DiagnosticSpec"/> for the diagnostic.
-    /// </summary>
-    public static OneOfTypeShape OneOf(DiagnosticSpec fusionSpec, params TypeShape[] alternatives) =>
-        new(alternatives, fusionSpec);
+    /// <summary>Compose two alternatives, with your own diagnostic for when neither fits.</summary>
+    /// <param name="first">One alternative. Use brackets for more than two.</param>
+    /// <param name="second">The other one.</param>
+    /// <param name="spec">The diagnostic.</param>
+    public static OneOfTypeShape OneOf(TypeShape first, TypeShape second, DiagnosticSpec spec) =>
+        new([first, second], spec);
+
+    /// <summary>Compose alternatives, with your own diagnostic for when none of them fits.</summary>
+    /// <param name="alternatives">Two or more shapes, each with its own markers and rules.</param>
+    /// <param name="spec">The diagnostic.</param>
+    public static OneOfTypeShape OneOf(TypeShape[] alternatives, DiagnosticSpec spec) =>
+        new(alternatives, spec);
 }

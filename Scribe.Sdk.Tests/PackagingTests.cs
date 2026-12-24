@@ -63,10 +63,31 @@ public sealed class PackagingTests(SdkPackage sdk)
             "Gen", "Companion",
             items: Roslyn + """<ScribeProjectProperty Include="ShopHubs" /><ScribeProjectProperty Include="ShopCarts" />""");
 
-        (await workspace.PackAsync("Lib")).ShouldContain("build/Lib.props");
+        var files = await workspace.PackAsync("Lib");
+        files.ShouldContain("build/Lib.props");
+        files.ShouldContain("buildTransitive/Lib.props");
         File.ReadAllLines(Directory.GetFiles(workspace.Root, "scribe.properties.props", SearchOption.AllDirectories).Single())
             .Select(static line => line.Trim()).Where(static line => line.StartsWith("<Compiler", StringComparison.Ordinal))
             .ShouldBe(["<CompilerVisibleProperty Include=\"ShopHubs\" />", "<CompilerVisibleProperty Include=\"ShopCarts\" />"]);
+    }
+
+    [Fact]
+    public async Task An_older_SDK_gets_an_error_that_names_the_one_it_needs()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Ana", "Analyzer", items: Roslyn);
+
+        var build = await workspace.RunAsync("build", "Ana", "-p:NETCoreSdkVersion=9.0.306");
+
+        // Visual Studio compiles with its own compiler, so there the SDK's age doesn't matter.
+        if (Tool.IsVisualStudio)
+        {
+            build.Output.ShouldNotContain("needs the .NET SDK 10");
+            return;
+        }
+
+        build.Output.ShouldContain("needs the .NET SDK 10 or newer, and this is 9.0.306");
+        build.Output.ShouldNotContain("CS1617");
     }
 
     [Fact]

@@ -47,6 +47,7 @@ public sealed partial class Quill()
     private readonly Dictionary<string, string> _aliasLookup = new(StringComparer.Ordinal); // "Ns.Type" → alias
     private int _indent;
     private string? _namespace;
+    private EquatableArray<string>? _namesOfUser; // Set by InUserCode.
 
     private string? _header = Assembly.GetCallingAssembly()
         .GetCustomAttribute<ScribeHeaderAttribute>()
@@ -252,19 +253,19 @@ public sealed partial class Quill()
         result.Append("#nullable enable").Append(NewLine);
         result.Append(NewLine);
 
-        if (_usings.Count > 0)
-        {
-            foreach (var u in _usings.OrderBy(static x => x, StringComparer.Ordinal))
-                result.Append("using ").Append(u).Append(';').Append(NewLine);
+        var hasNamespace = _namespace is { Length: > 0 };
+        var usingsInside = hasNamespace && _namesOfUser is not null;
+        if (!usingsInside)
+            AppendUsings(static name => name);
 
-            result.Append(NewLine);
-        }
-
-        if (_namespace is { Length: > 0 })
+        if (hasNamespace)
         {
             result.Append("namespace ").Append(_namespace).Append(';').Append(NewLine);
             result.Append(NewLine);
         }
+
+        if (usingsInside)
+            AppendUsings(FromTheRoot);
 
         TrimTrailingBlankLines();
         result.Append(_body);
@@ -276,6 +277,28 @@ public sealed partial class Quill()
         }
 
         return result.ToString();
+
+        void AppendUsings(Func<string, string> write)
+        {
+            if (_usings.Count == 0)
+                return;
+
+            foreach (var u in _usings.OrderBy(static x => x, StringComparer.Ordinal))
+                result.Append("using ").Append(write(u)).Append(';').Append(NewLine);
+
+            result.Append(NewLine);
+        }
+
+        // Inside a namespace, System could also be a namespace next to it.
+        static string FromTheRoot(string directive)
+        {
+            var name = directive.StartsWith("static ", StringComparison.Ordinal) ? "static ".Length
+                : directive.IndexOf("= ", StringComparison.Ordinal) is >= 0 and var equals ? equals + 2
+                : 0;
+            return string.CompareOrdinal(directive, name, GlobalPrefix, 0, GlobalPrefix.Length) == 0
+                ? directive
+                : directive.Insert(name, GlobalPrefix);
+        }
     }
 
     // ── Header rendering ────────────────────────────────────────────────

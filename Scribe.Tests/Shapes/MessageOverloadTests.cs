@@ -34,7 +34,7 @@ public class MessageOverloadTests
             .MustBeSealed("SHOP001", "'{0}' is a gear, so seal it")
             .ShouldBeNamed("Wheel$", "SHOP002", "'{0}' should end like {1}")
             .MustImplement<IDisposable>("SHOP003", "Dispose of '{0}'")
-            .MustHaveExactly(1, "SHOP004", "'{0}' can't handle anything", method);
+            .MustHaveExactly(1, method, "SHOP004", "'{0}' can't handle anything");
 
         var diagnostics = await new TestProject("class Gear;").AnalyzeAsync(shape.ToAnalyzer());
 

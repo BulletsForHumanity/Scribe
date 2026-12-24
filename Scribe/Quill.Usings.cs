@@ -99,6 +99,18 @@ public sealed partial class Quill
     private const string GlobalPrefix = "global::";
 
     /// <summary>
+    ///     The code joins a namespace of the user, where a short name can mean something else than it does here.
+    ///     Usings then go below the namespace, because there they win over the user's global usings. Without a
+    ///     namespace nothing wins over those, so every name stays complete.
+    /// </summary>
+    /// <param name="names">Names that mean something of the user's where the code goes.</param>
+    internal Quill InUserCode(EquatableArray<string> names)
+    {
+        _namesOfUser = names;
+        return this;
+    }
+
+    /// <summary>
     ///     Shortens each marked type reference and adds the using it needs. The marker is an
     ///     <c>@</c> before the type name: <c>global::System.Net.Http.@HttpClient</c> becomes
     ///     <c>HttpClient</c>, with <c>using System.Net.Http;</c>.
@@ -140,7 +152,7 @@ public sealed partial class Quill
     /// <summary>
     ///     Maps each short name that is safe to use to the namespace it comes from. Left out are
     ///     names marked in two namespaces, and names that are also an alias, a type declared in this
-    ///     file, or a segment of the file's namespace.
+    ///     file, a segment of the file's namespace, or a name of the user's.
     /// </summary>
     private Dictionary<string, string> FindShortenedNamespaces(string body, List<TypeReference> references)
     {
@@ -148,6 +160,14 @@ public sealed partial class Quill
         var taken = new HashSet<string>(_aliases.Keys, StringComparer.Ordinal);
         if (_namespace is not null)
             taken.UnionWith(_namespace.Split('.'));
+
+        if (_namesOfUser is { } names)
+        {
+            if (string.IsNullOrEmpty(_namespace))
+                return namespaces;
+
+            taken.UnionWith(names);
+        }
 
         foreach (Match declaration in TypeDeclaration.Matches(body))
             taken.Add(declaration.Groups[1].Value);

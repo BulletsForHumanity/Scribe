@@ -69,35 +69,24 @@ public sealed partial class TypeShape : Shape
     ///     disjunction with <see cref="OneOfTypeShape.Select{TModel}"/>.
     /// </summary>
     /// <param name="others">Additional alternatives. At least one must be supplied.</param>
-    public OneOfTypeShape OneOf(params TypeShape[] others)
-    {
-        if (others is null || others.Length == 0)
-        {
-            throw new ArgumentException("OneOf requires at least one sibling alternative.", nameof(others));
-        }
-
-        var all = new TypeShape[others.Length + 1];
-        all[0] = this;
-        Array.Copy(others, 0, all, 1, others.Length);
-        return new OneOfTypeShape(all, fusionSpec: null);
-    }
+    public OneOfTypeShape OneOf(params TypeShape[] others) => OneOfThisAnd(others, fusionSpec: null);
 
     /// <summary>
-    ///     Overload of <see cref="OneOf(TypeShape[])"/> that accepts a
-    ///     <see cref="DiagnosticSpec"/> override for the fused diagnostic.
+    ///     Like <see cref="OneOf(TypeShape[])"/>, with your own diagnostic for when none of them fits.
     /// </summary>
-    public OneOfTypeShape OneOf(DiagnosticSpec fusionSpec, params TypeShape[] others)
-    {
-        if (others is null || others.Length == 0)
-        {
-            throw new ArgumentException("OneOf requires at least one sibling alternative.", nameof(others));
-        }
+    /// <param name="other">The other alternative. Use brackets for several.</param>
+    /// <param name="spec">The diagnostic.</param>
+    public OneOfTypeShape OneOf(TypeShape other, DiagnosticSpec spec) => OneOfThisAnd([other], spec);
 
-        var all = new TypeShape[others.Length + 1];
-        all[0] = this;
-        Array.Copy(others, 0, all, 1, others.Length);
-        return new OneOfTypeShape(all, fusionSpec);
-    }
+    /// <inheritdoc cref="OneOf(TypeShape, DiagnosticSpec)"/>
+    /// <param name="others">Additional alternatives. At least one must be supplied.</param>
+    /// <param name="spec">The diagnostic.</param>
+    public OneOfTypeShape OneOf(TypeShape[] others, DiagnosticSpec spec) => OneOfThisAnd(others, spec);
+
+    private OneOfTypeShape OneOfThisAnd(TypeShape[] others, DiagnosticSpec? fusionSpec) =>
+        others is null || others.Length == 0
+            ? throw new ArgumentException("OneOf requires at least one sibling alternative.", nameof(others))
+            : new OneOfTypeShape([this, .. others], fusionSpec);
 
     private TypeShape AddCheck(
         string defaultId,

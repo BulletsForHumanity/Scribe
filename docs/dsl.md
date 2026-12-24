@@ -98,7 +98,7 @@ Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file 
 | `SHOP0000` | `SHOP0005` | `SHOP0000` to `SHOP0999` |
 | `SHOP000` | `SHOP005` | `SHOP000` to `SHOP999`, so every ID with three digits |
 
-Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects.
+Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects. `SCRIBE907` does the same for a pattern that isn't a regular expression, an empty name and an impossible count. It sees only constants.
 
 Two rules may share an ID when they belong together, such as the right name and the right place of a handler. Users can then only turn them off together.
 
@@ -110,6 +110,8 @@ Two rules may share an ID when they belong together, such as the right name and 
 | 300 to 399 | Counting and relations |
 | 400 to 489 | What code does |
 | 490 to 499 | The shape itself |
+
+A rule about a modifier that is missing or wrong points at the modifiers or the keyword, such as `class`. Most others point at the name. A rule about an argument, parameter or link points at exactly that.
 
 To change one rule, pass the ID, or the ID and a message. A `DiagnosticSpec` also changes the severity, the place that is reported and the code fix. In a message, `{0}` is usually the name of the match:
 
@@ -180,11 +182,11 @@ public static readonly TypeShape Handler =
     Stencil.Types()
         .DerivedFrom("Shop.Handler`1")
         .Concrete()
-        .MustHaveExactly(1, "SHOP1005", s_handleAsync, s_handle)
+        .MustHaveExactly(1, s_handleAsync, s_handle, "SHOP1005")
         .CalledA("handler");
 ```
 
-`FixByAdding` lets a code fix write the missing member. An ID goes before the shapes.
+`FixByAdding` lets a code fix write the missing member. Like everywhere, the ID goes last. With more than four shapes, put them in brackets.
 
 A member shape can also have rules of its own. `DeclaredIn` skips other places, and `MustBeDeclaredIn` reports them:
 
@@ -230,7 +232,7 @@ Relations count like members, from either end. Rules about the link itself go on
 
 ```csharp
 public static readonly TypeShape HandledCommand =
-    Command.MustHaveExactly(1, "SHOP1011", Handles);
+    Command.MustHaveExactly(1, Handles, "SHOP1011");
 
 public static readonly Relation HandlerPlacement =
     Handles.SourceMustBeNestedInTarget("SHOP1012");
@@ -241,9 +243,10 @@ public static readonly Relation HandlerPlacement =
 | `TargetMustMatch()` | What is named has to match the target shape. Otherwise the reference is reported |
 | `MustBeReturnedBy(other)` | The target has to point back |
 | `SourceMustBeNestedInTarget()`, `TargetMustBeNestedInSource()` | One sits inside the other |
-| `MustNotRepeat()` | No target twice from the same source |
+| `MustNotRepeat()` | No target twice from the same source. With several paths, that also means only one of these attributes for each target |
 | `MustNotLoop()` | The links never lead back to the start |
 | `MustBeNamed(target => …)` | The name follows from the target |
+| `Check((source, target) => …)` | Your own condition for the two |
 
 `Through` is for a link that starts at a member. Here an event names the aggregate that applies it, and a method of that aggregate has to name the event:
 
@@ -264,6 +267,19 @@ public static readonly Relation AppliedBy =
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
 
 In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
+
+### In an analyzer of your own
+
+Some rules need more than a shape can say. The shapes can still find the types for them:
+
+| Call | Returns |
+| --- | --- |
+| `Command.IsMatch(symbol, compilation)` | Whether the markers match |
+| `Command.FindIn(compilation)` | Every match in the project. After `IncludingReferences()`, the ones in references too |
+| `Handles.TargetsOf(handler, compilation)` | The commands of a handler |
+| `Handles.SourcesOf(command, compilation)` | The handlers of a command |
+
+The project is searched once for each compilation, so you can ask as often as you like.
 
 ---
 
@@ -305,6 +321,10 @@ public static readonly LambdaShape LostError =
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
 | `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
+
+`On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
+
+In your own messages, `{0}` is what is used. For calls and other uses of a member, the last argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
 
 These rules see one place at a time and don't follow values through a method.
 
@@ -360,7 +380,17 @@ public sealed class EventGenerator : IIncrementalGenerator
 | `ToReferencedProvider(context)` | Only the matches in references |
 | `ToProviderWithLocations(context)` | Models with their location and what is wrong with them |
 
-The first three leave rules alone: a type that breaks one still gets its code. That is usually right, because missing code causes errors that hide the real one. To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
+The first three leave rules alone: a type that breaks one still gets its code. That is usually right, because missing code causes errors that hide the real one.
+
+There is one exception. When your code adds a second part to a type and the user forgot `partial`, the compiler reports CS0260 and throws away everything that analyzers found, also your `MustBePartial`. Let the generator report the rule itself:
+
+```text
+s_events.ReportMissingPartial(context);
+```
+
+The user then gets your message in the build. An editor runs analyzers as well, so there it can appear twice. `Implement` has its own error for this.
+
+To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
 
 ```csharp
 [Generator(LanguageNames.CSharp)]
@@ -386,5 +416,5 @@ For code that goes into a method the user marked, for output that depends on a p
 
 ## What it doesn't do
 
-- **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an operation analyzer of your own.
+- **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an [analyzer of your own](#in-an-analyzer-of-your-own).
 - **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.

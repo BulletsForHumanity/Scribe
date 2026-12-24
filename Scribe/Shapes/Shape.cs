@@ -25,6 +25,17 @@ public abstract class Shape : RuleSource
 
     private protected abstract ShapeDefinition CreateDefinition();
 
+    /// <summary>
+    ///     Whether this shape looks at <paramref name="symbol"/>, for an analyzer of your own. Only markers
+    ///     count: a symbol that breaks a rule still matches.
+    /// </summary>
+    /// <param name="symbol">Any symbol. One of another kind doesn't match.</param>
+    /// <param name="compilation">The compilation that <paramref name="symbol"/> is from.</param>
+    public bool IsMatch(ISymbol symbol, Compilation compilation) =>
+        Definition.AppliesTo(
+            symbol ?? throw new ArgumentNullException(nameof(symbol)),
+            compilation ?? throw new ArgumentNullException(nameof(compilation)));
+
     /// <summary>Whether a match of this shape can declare a match of <paramref name="part"/>.</summary>
     internal bool CanContain(Shape part) =>
         this is TypeShape
