@@ -16,7 +16,7 @@ public class SkillTests
     [Fact]
     public async Task The_rules_report_and_the_generator_writes()
     {
-        await new TestProject(Contracts + "partial {|SHOP001:class|} Big : IOrder; sealed {|SHOP002:class|} Small : IOrder;")
+        await new TestProject(Contracts + "partial {|SHOP001:class|} Big : IOrder; sealed {|SHOP002:class|} Small : IOrder { void Log() => System.Console.{|SHOP003:WriteLine|}(); }")
             .AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("OrderRulesAnalyzer"));
         await new TestProject(Contracts + "class {|SHOP011:Lost|} : ICommand; class Pay : ICommand; class {|SHOP010:PayHandler|} : Handler<Pay>;")
             .AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("CommandRulesAnalyzer"));

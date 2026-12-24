@@ -46,6 +46,7 @@ The rules in `.claude/CLAUDE.md` apply. In addition:
 - **Warnings are errors.** Fix the cause. Suppress only a false positive, at the narrowest scope, with a comment that says why.
 - **Comments explain why**, not what. XML docs on public members say what a caller needs: behaviour, `null`, and what happens on bad input.
 - **Say it in the name.** Public names use plain words that a C# developer already knows.
+- **Multi-line text is one raw string literal**, not strings joined with `+` or a row of `Line` calls.
 - **Keep it small.** No new abstraction for a single use, no option that nothing needs, no leftover code from an earlier attempt.
 - **Files** are UTF-8 without BOM, with LF line endings and a final newline.
 - **Examples** in code, tests and docs use `Thing`, `Widget` or `Order`. Never name an application or framework built with Scribe.
@@ -68,7 +69,7 @@ The docs are part of the change. Search `docs/`, both READMEs and `.claude/CLAUD
 | Anything a first-time user sees | `README.md`. `ScribePackagesTests` builds its quick start |
 | Commands, layout or a rule in this skill | This skill |
 
-Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit.
+Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit, and copy setup instructions into an empty folder exactly as printed.
 
 ## Tools
 
@@ -87,7 +88,7 @@ dotnet test --project Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj -c Release       
 
 The older `--filter "FullyQualifiedName~…"` is rejected here. `Scribe.Sdk.Tests` packs the SDK and builds real projects, so it is slow. It also packs the library and builds the README's quick start, so skip it only when neither packaging nor the quick start changed.
 
-If a repository that uses Scribe is checked out next to this one, build it against your change before a pull request that touches the public surface: `docs/project-setup.md`, "Local Development". Its tests find what these don't.
+If a repository that uses Scribe is checked out next to this one, build it against your change before a pull request that touches the public surface: `docs/project-setup.md`, "Local Development". Its tests find what these don't. A plain refactoring there should leave its generated files unchanged: build before and after with `-p:EmitCompilerGeneratedFiles=true` and compare.
 
 - Clone both repositories side by side into an empty folder and create the `.<name>.scribe` files there, so your normal checkouts don't switch to local packages.
 - If you set `NUGET_PACKAGES`, keep `.nuget` in the path. `Scribe.Tests` depends on it, and fails with CS0433 otherwise.
@@ -99,3 +100,9 @@ If a repository that uses Scribe is checked out next to this one, build it again
 - The title of the pull request has the same form. It becomes the commit on `master` when the branch has more than one commit.
 - The pull request says what changed for a user, what breaks, and what you tested. Say plainly what you couldn't test, such as the Visual Studio editor.
 - Merging and releasing are the maintainer's.
+
+## After a release
+
+The library and the SDK are released by two workflows, each from the packages of the last green build on `master`. Versions count commits, so a merge in between changes them. `dotnet nbgv get-version` in the root and in `Scribe.Sdk/` shows both.
+
+NuGet lists a new version several minutes after the workflow is green. Only then raise the SDK version in `global.json`, the READMEs and `docs/`, and update the repositories that use Scribe.
