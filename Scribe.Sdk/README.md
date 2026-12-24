@@ -9,7 +9,7 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.15"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.16"
   }
 }
 ```
