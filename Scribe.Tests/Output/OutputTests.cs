@@ -177,6 +177,40 @@ public class OutputTests
         file.ShouldNotContain("SPOKEN");
     }
 
+    [Fact]
+    public void A_filled_method_gets_the_settings_of_its_attribute()
+    {
+        var files = new TestProject("""
+            class FillAttribute<T> : System.Attribute { public string Prefix { get; set; } }
+            partial class Setup
+            {
+                [Fill<int>(Prefix = "a")] partial void First();
+                [Fill<string>] partial void Second();
+            }
+            """).Generate(new SettingsReader()).AssertCompiles().Files.Values.ToList();
+
+        files.Count.ShouldBe(2);
+        files.ShouldContain(static file => file.Contains("void First()") && file.Contains("_ = \"a Int32\";"));
+        files.ShouldContain(static file => file.Contains("void Second()") && file.Contains("_ = \"none String\";"));
+    }
+
+    [Fact]
+    public void Settings_are_cached() =>
+        new TestProject("""
+            class FillAttribute<T> : System.Attribute { public string Prefix { get; set; } }
+            partial class Setup { [Fill<int>] partial void First(); }
+            """).AssertCached(new SettingsReader());
+
+    private sealed class SettingsReader : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context) =>
+            context.FillMarkedMethods(
+                "FillAttribute`1",
+                static (ref attribute) => attribute.Named("Prefix", "none") + " " + attribute.TypeArg(0)?.Name,
+                context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName),
+                static (quill, _, settings, _) => quill.Line($"_ = \"{settings}\";"));
+    }
+
     private sealed class Filler : IIncrementalGenerator
     {
         private static readonly Shape<string> s_things =
