@@ -207,4 +207,4 @@ git config core.hooksPath .githooks
 
 **Secrets required for release:**
 
-- `NUGET_API_KEY` — NuGet.org API key for package publishing
+- `NUGET_USER` — nuget.org user name (not the email address) of whoever created the trusted publishing policies. There is one policy for each release workflow, so renaming a workflow file breaks its releases
