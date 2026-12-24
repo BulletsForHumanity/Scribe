@@ -28,6 +28,24 @@ A mistake here breaks nothing visible. The generator just gets slow, so check it
 - Data from referenced projects is keyed on `ReferenceSetComparer`, and that step never reads the current project's own assembly.
 - Test it: run, make an unrelated edit, run again, and assert the step was cached. `Scribe.Tests/Shapes/PrismIncrementalityTests.cs` shows how.
 
+## Performance
+
+Scribe has to be fast itself, and the obvious way to use it has to be the fast way. A slower option gets a name that says what it costs, and its docs say when to use it. The user side is in `docs/writing-generators.md`, "Keeping It Fast".
+
+- **Reading symbols is the expensive part.** After every edit there is a new compilation, and the first symbol lookup on a type makes Roslyn work its base types and members out again. Do everything that syntax can answer first, and ask for symbols only for the types that are left.
+- **Finding types by attribute is indexed, by interface or base class it isn't.** `ForAttributeWithMetadataName` asks Roslyn's index. Reading `AllInterfaces` of every type after every edit is what Roslyn's [generator cookbook](https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md) warns against. Skipping types without a base list doesn't help enough. Compare the names in base lists first, and follow them through indirect bases, `using` aliases and referenced projects, so that no type is missed.
+- **Share the source.** Rules, relations and shapes that need the same types use one walk per compilation, not one each. Never put a walk over all types inside a check that runs per type or per rule.
+- **Keep positions out of models.** A location changes when a line is added above it, and after `Collect()` that renders every type again. Locations belong in a separate step that only reports diagnostics.
+- **Collect late.** Render per type where you can. `Collect()` ties all types together.
+- **An analyzer runs on the open file while the user types.** Per type, it may do only cheap work. Build anything that needs the whole project once per compilation, and only when a rule first asks for it.
+- **Generated code** uses no reflection and no `dynamic`, and keeps a `Regex` or `JsonSerializerOptions` in a static field. `SCRIBE402` finds some of these, not all.
+
+Measure a change to selection, relations or caching, before and after:
+
+- Use a project of about 5,000 types where few match, and an edit inside a method body, not only a first run.
+- Compare with the same run with an empty rule: the compiler's own work is a large part of the total.
+- Take the median of several runs after a warm-up. Timings vary too much for a limit in a test, so test what ran again instead.
+
 ## Emitting partial types
 
 - Emit each type once, even when the user splits it over several files. A second file with the same hint name makes the whole generator fail, and the only sign is the warning CS8785.
