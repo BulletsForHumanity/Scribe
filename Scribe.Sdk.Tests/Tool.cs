@@ -9,6 +9,8 @@ public sealed record ToolResult(string Command, int ExitCode, string Output)
 
 internal static class Tool
 {
+    public static bool IsVisualStudio => _msbuild is not null;
+
     // Set in CI to run the workspaces through Visual Studio's MSBuild, which runs on .NET Framework.
     private static readonly string? _msbuild = Environment.GetEnvironmentVariable("SCRIBE_SDK_TESTS_MSBUILD") is { Length: > 0 } path
         ? path

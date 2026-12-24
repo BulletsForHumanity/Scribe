@@ -79,6 +79,13 @@ public sealed class PackagingTests(SdkPackage sdk)
 
         var build = await workspace.RunAsync("build", "Ana", "-p:NETCoreSdkVersion=9.0.306");
 
+        // Visual Studio compiles with its own compiler, so there the SDK's age doesn't matter.
+        if (Tool.IsVisualStudio)
+        {
+            build.Output.ShouldNotContain("needs the .NET SDK 10");
+            return;
+        }
+
         build.Output.ShouldContain("needs the .NET SDK 10 or newer, and this is 9.0.306");
         build.Output.ShouldNotContain("CS1617");
     }
