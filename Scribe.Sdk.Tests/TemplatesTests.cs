@@ -69,9 +69,9 @@ public sealed class TemplatesTests(SdkPackage sdk)
             .Where(static file => !Regex.IsMatch(file, @"[\\/](obj|bin)[\\/]"))
             .Where(static file => Regex.IsMatch(file + File.ReadAllText(file), @"Template.Rules|TMPL|0\.0\.0-|#if|#endif"));
 
-    private static async Task<Templates> InstallAsync(Workspace workspace)
+    private async Task<Templates> InstallAsync(Workspace workspace)
     {
-        await ScribePackagesTests.PackScribeAsync(workspace, "Scribe.Testing", "Scribe.Templates");
+        await sdk.AddScribeAsync(workspace);
         var templates = new Templates(workspace);
         var package = Directory.GetFiles(Path.Combine(workspace.Root, "scribe"), "*.Templates.*.nupkg").Single();
         await templates.RunAsync(".", "install", package);

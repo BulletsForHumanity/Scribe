@@ -63,32 +63,11 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         return workspace.RunInAsync("Old", "build");
     }
 
-    internal static async Task<string> PackScribeAsync(Workspace workspace, params string[] others)
-    {
-        var feed = Path.Combine(workspace.Root, "scribe");
-
-        // Packing Scribe builds its companion, but doesn't restore it. A fresh checkout has nothing restored yet.
-        (await Tool.RunAsync(
-            SdkPackage.RepositoryRoot, null, "restore", Path.Combine("Scribe.Ink", "Scribe.Ink.csproj"))).ShouldSucceed();
-        foreach (var project in others.Prepend("Scribe.Fixes").Prepend("Scribe"))
-        {
-            (await Tool.RunAsync(
-                SdkPackage.RepositoryRoot, null, "pack", Path.Combine(project, project + ".csproj"), "-c", "Release", "-o", feed,
-                "-p:TemplateSdkVersion=" + workspace.SdkVersion))
-                .ShouldSucceed();
-        }
-
-        var version = Path.GetFileNameWithoutExtension(
-            Directory.GetFiles(feed, "BulletsForHumanity.Scribe.Fixes.*.nupkg").Single())["BulletsForHumanity.Scribe.Fixes.".Length..];
-        workspace.AddFeed("scribe", feed, ["BulletsForHumanity.Scribe", "BulletsForHumanity.Scribe.Fixes", .. others.Select(static other => "BulletsForHumanity." + other)]);
-        return version;
-    }
-
     [Fact]
     public async Task The_quick_start_in_the_readme_works()
     {
         using var workspace = sdk.CreateWorkspace();
-        var version = await PackScribeAsync(workspace);
+        var version = await sdk.AddScribeAsync(workspace);
         using (var package = await System.IO.Compression.ZipFile.OpenReadAsync(
             Path.Combine(workspace.Root, "scribe", $"BulletsForHumanity.Scribe.{version}.nupkg"), TestContext.Current.CancellationToken))
         {
@@ -128,7 +107,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
     public async Task Libraries_with_incompatible_versions_of_Scribe_work_in_one_app()
     {
         using var workspace = sdk.CreateWorkspace();
-        var version = await PackScribeAsync(workspace);
+        var version = await sdk.AddScribeAsync(workspace);
         await Workspace.DownloadAsync("BulletsForHumanity.Scribe", "0.5.11", Path.Combine(workspace.Root, "scribe"));
         foreach (var (name, scribe, roslyn, ns, shape) in new[]
         {
@@ -181,7 +160,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
     public async Task A_setting_that_would_disable_the_rules_stops_the_build_of_the_library()
     {
         using var workspace = sdk.CreateWorkspace();
-        var version = await PackScribeAsync(workspace);
+        var version = await sdk.AddScribeAsync(workspace);
         workspace.Project(
             "Rules", "Analyzer", "<ScribeRuleIds>SHOP9500</ScribeRuleIds>",
             $"""
@@ -196,7 +175,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
     public async Task A_rule_library_ships_its_rules_and_fixes_under_its_own_IDs()
     {
         using var workspace = sdk.CreateWorkspace();
-        var version = await PackScribeAsync(workspace);
+        var version = await sdk.AddScribeAsync(workspace);
         workspace.Project(
             "Rules", "Analyzer",
             "<ScribeRuleIds>SHOP9000</ScribeRuleIds><ScribeHeader>false</ScribeHeader><TreatWarningsAsErrors>true</TreatWarningsAsErrors><NoWarn>$(NoWarn);RS2008</NoWarn>",
