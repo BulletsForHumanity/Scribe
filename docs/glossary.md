@@ -104,23 +104,23 @@ A structured output scaffold used when the shape of the generated file is fixed 
 
 ### Naming
 
-Naming-convention helpers for generated identifiers. Converts between cases (`PascalCase`, `camelCase`, `snake_case`), derives generated type names from source symbols, and escapes C# keywords.
+Helpers for generated identifiers and text: converts between `PascalCase` and `kebab-case`, splits a name into words, and escapes string literals.
 
 ### XmlDoc
 
-XML documentation extraction and generation utilities. Reads doc comments off Roslyn symbols and re-emits them (escaped, aligned, wrapped) onto generated members.
+Reads the summary and parameters from the doc comment of a Roslyn symbol, and cleans the text up for a generated member.
 
 ### WellKnownFqns
 
-Constants for fully-qualified type names of BCL types (`System.String`, `System.Collections.Generic.IEnumerable<T>`, etc.). Using constants avoids typos that silently break symbol lookups at compile time.
+Constants for the full names of common types, such as `global::System.Guid`, for comparing with symbols.
 
 ### SyntaxPredicates
 
-Reusable predicate helpers for `ForAttributeWithMetadataName` and other syntax-level filters used inside `IncrementalGenerator` pipelines. Stable equality, cheap to evaluate.
+Ready-made filters for `CreateSyntaxProvider`, such as `IsPartialRecord`. They look at syntax only, so they are cheap.
 
 ### NamespaceWalker
 
-Utility for walking namespace hierarchies in syntax trees. Resolves `using` directives, emits them with `global::` prefixes, and short-circuits `using` collapse where safe.
+Visits every type in a namespace and the namespaces below it, in the project alone or with its references.
 
 ### ScribeHeader
 
@@ -140,7 +140,7 @@ Scribe's build infrastructure for multi-repo local NuGet package development. A 
 
 ### BulletsForHumanity.Scribe.Sdk
 
-The MSBuild SDK that configures analyzer/generator projects with zero boilerplate — sets the correct target framework, adds Roslyn references, enforces analyzer rules, and wires `EnforceExtendedAnalyzerRules`.
+The MSBuild SDK that configures analyzer/generator projects with zero boilerplate — sets the target framework, turns on the extra analyzer rules, adds the polyfills, and puts the DLLs in the right place of the package.
 
 ---
 

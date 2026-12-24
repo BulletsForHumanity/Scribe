@@ -69,8 +69,9 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | **Naming** | Naming convention helpers for generated identifiers. |
 | **XmlDoc** | XML documentation extraction and generation utilities. |
 | **WellKnownFqns** | Constants for well-known BCL fully-qualified type names. |
+| **Rule IDs** | `SCRIBE000` to `SCRIBE999`. `<ScribeRuleIds>SHOP9000</ScribeRuleIds>` shows them to a library's users as `SHOP9000` to `SHOP9999`. |
 | **SyntaxPredicates** | Roslyn syntax node predicate helpers for incremental generators. |
-| **NamespaceWalker** | Utility for walking and resolving namespace hierarchies in syntax trees. |
+| **NamespaceWalker** | Visits every type of a namespace, in the project alone or with its references. |
 | **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. `<ScribeHeader>false</ScribeHeader>` turns the header off. |
 | **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations), each guarded by the framework version that added the real type. |
 | **LocalDev** | Build infrastructure (MSBuild props/targets) for multi-repo local NuGet package development. Auto-packs, generates version overrides, registers local package sources. |
@@ -93,7 +94,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 - The project targets `netstandard2.0` — this is a hard requirement from the Roslyn compiler host.
 - Code must compile on `netstandard2.0`. Polyfill stubs in `Stubs.cs` are each guarded by the framework version that added the real type, such as `#if !NET7_0_OR_GREATER`.
 - `EnforceExtendedAnalyzerRules` is enabled — follow all analyzer/generator authoring rules.
-- `IncludeBuildOutput=false` — the DLL is bundled into consuming analyzer packages, not shipped standalone.
+- Consuming analyzer packages bundle the Scribe DLL. Its name carries the full version (`Scribe.0.6.4.dll`), so never write the file name down.
 - All public types should have XML doc comments.
 - Generated code must be fully trimmable, AOT-compatible.
 - Generated code must never use runtime reflection, `Reflection.Emit`, or dynamic type loading.
@@ -177,7 +178,7 @@ This repository uses [Conventional Commits](https://www.conventionalcommits.org/
 feat(scribe): add new quill builder method
 fix(scribe): correct indentation in generated output
 docs: update README quick start
-chore(deps): bump roslyn sdk to 5.1.0
+chore(deps): bump xunit to 4.0.4
 feat(scribe)!: rename Template to SourceTemplate
 ```
 
