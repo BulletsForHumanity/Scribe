@@ -352,6 +352,39 @@ Combine them with `&`, `|` and `!`. To tell the user why something is missing, u
 
 ---
 
+## Ready-Made Implementations
+
+A type that wraps a value usually needs the same code: parse it, format it, compare it, write it as JSON. `Implement` writes that for every match of a shape:
+
+```csharp
+context.Implement(Stencil.Types().WithAttribute("Shop.KeyAttribute"), ValueFeatures.All);
+```
+
+Your user writes one line:
+
+```csharp
+[Key] public readonly partial record struct OrderId(int Value);
+```
+
+| Feature | What the type gets |
+| --- | --- |
+| `Equality` | `IEquatable<T>`, `Equals`, `GetHashCode`, `==`, `!=`. Skipped for records, which have it already |
+| `Comparison` | `IComparable<T>`, `IComparable`, `<`, `>`, `<=`, `>=`. Text is compared by character code |
+| `Parsing` | `IParsable<T>`, `ISpanParsable<T>` and `IUtf8SpanParsable<T>`, as far as the framework and the value have them. Needs .NET 7 |
+| `Formatting` | `IFormattable`, `ISpanFormattable`, `IUtf8SpanFormattable`, and a `ToString()` that is the same in every culture |
+| `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary. Needs System.Text.Json 7 |
+
+The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. The other three need exactly one.
+
+- **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
+- **Validation:** add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
+- **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and JSON source generation.
+- **When something can't be written,** the type gets the error `SCRIBE494`, which says why. For example, it isn't partial, or has two values and should be parsed.
+
+The matched types have to be in the project itself, and can't have a base class. The project needs C# 10, and C# 11 for parsing.
+
+---
+
 ## Testing Generators
 
 A renderer needs no compiler to test:

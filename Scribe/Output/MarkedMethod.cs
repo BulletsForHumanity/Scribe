@@ -51,12 +51,6 @@ public sealed record MarkedMethod(
             return null;
         }
 
-        var types = new Stack<string>();
-        for (var type = method.ContainingType; type is not null; type = type.ContainingType)
-        {
-            types.Push("partial " + Keyword(type) + " " + type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
-        }
-
         var space = method.ContainingNamespace is { IsGlobalNamespace: false } found ? found.ToDisplayString() : "";
         return new MarkedMethod(
             method.Name,
@@ -64,9 +58,21 @@ public sealed record MarkedMethod(
             EquatableArray.From(method.Parameters.Select(static parameter =>
                 new MethodParameter(parameter.Name, Marked(parameter.Type.ToDisplayParts(s_type))))),
             space,
-            EquatableArray.From(types),
+            EquatableArray.From(TypesAround(method.ContainingType)),
             declaration.Modifiers + " " + Marked(method.ToDisplayParts(s_signature)),
             HintNameOf(method));
+    }
+
+    /// <summary>Headers of <paramref name="type"/> and the types around it, from the outside in.</summary>
+    internal static IEnumerable<string> TypesAround(INamedTypeSymbol? type)
+    {
+        var types = new Stack<string>();
+        for (; type is not null; type = type.ContainingType)
+        {
+            types.Push("partial " + Keyword(type) + " " + type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+        }
+
+        return types;
     }
 
     // Overloads differ in their parameters, and file names on Windows and macOS ignore case.
@@ -93,7 +99,7 @@ public sealed record MarkedMethod(
         };
 
     // Marks the outermost type of each reference, so Quill shortens it.
-    private static string Marked(System.Collections.Immutable.ImmutableArray<SymbolDisplayPart> parts)
+    internal static string Marked(System.Collections.Immutable.ImmutableArray<SymbolDisplayPart> parts)
     {
         var text = new StringBuilder();
         foreach (var part in parts)

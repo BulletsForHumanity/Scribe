@@ -238,10 +238,11 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | Component | Purpose |
 | ----------- | --------- |
 | [**Scribe SDK**](docs/project-setup.md#scribe-sdk-recommended) | MSBuild SDK — zero-config project setup for analyzer/generator projects |
-| [**Shapes**](docs/dsl.md) | Rules for types, members and calls that drive analyzers, generators and code fixes |
+| [**Shapes**](docs/dsl.md) | Rules for types, members and what code does that drive analyzers, generators and code fixes |
 | [**Scribe.Fixes**](Scribe.Fixes/README.md) | Code fixes for those rules, in its own package |
 | [**Scribe.Testing**](Scribe.Testing/README.md) | Test helpers for analyzers, generators and code fixes, in its own package |
 | [**Marked methods and conditions**](docs/writing-generators.md#filling-a-marked-method) | Fill in a partial method, or write a file only when a package or setting is there |
+| [**Ready-made implementations**](docs/writing-generators.md#ready-made-implementations) | Parsing, formatting, comparison and JSON for types that wrap a value |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` marker substitution for structural shells |

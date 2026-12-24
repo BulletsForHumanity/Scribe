@@ -23,6 +23,10 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
                 context.ReportUnless(!Condition.ProjectProperty("ShopHubs"), "HUBS1", "Hubs", "Hubs are on");
                 context.RegisterPostInitializationOutput(static output =>
                     output.AddSource("Hub.g.cs", new Scribe.Quill().Line("internal static class Hub;").Inscribe()));
+                context.Implement(Stencil.Types().WithAttribute("Shop.KeyAttribute"), ValueFeatures.All);
+                context.Implement(
+                    Stencil.Types().WithAttribute("Shop.OldAttribute"),
+                    ValueFeatures.Equality | ValueFeatures.Comparison | ValueFeatures.Formatting);
             }
         }
         """;
@@ -35,11 +39,26 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
             "Old/App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFramework>net8.0</TargetFramework><ShopHubs>true</ShopHubs></PropertyGroup>
+              <PropertyGroup><TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks><LangVersion>12</LangVersion><ShopHubs>true</ShopHubs></PropertyGroup>
               <ItemGroup><PackageReference Include="Rules" Version="1.0.0" /></ItemGroup>
             </Project>
             """);
-        workspace.Write("Old/Code.cs", "namespace Shop; public interface IWidget; public class Gear : IWidget;");
+        // The generated implementations have to work with older frameworks, too.
+        workspace.Write("Old/Code.cs", """
+            namespace Shop
+            {
+                public interface IWidget { }
+                public class Gear : IWidget { }
+                public class KeyAttribute : System.Attribute { }
+                public class OldAttribute : System.Attribute { }
+                [Old] public readonly partial struct Amount { public Amount(decimal value) { Value = value; } public decimal Value { get; } }
+                [Old] public sealed partial class Label { public string Text { get; set; } }
+            #if NET8_0
+                [Key] public readonly partial record struct Id(int Value);
+                [Key] public readonly partial record struct Name(string Value);
+            #endif
+            }
+            """);
         workspace.Write("Old/global.json", $$"""{ "sdk": { "version": "{{OldestSdk}}", "rollForward": "disable" } }""");
         return workspace.RunInAsync("Old", "build");
     }
@@ -210,6 +229,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
             old.Output.ShouldContain("error SHOP9005", customMessage: old.Output);
             old.Output.ShouldContain("warning HUBS1", customMessage: old.Output);
             old.Output.ShouldNotContain("CS9057");
+            old.Output.ShouldNotContain("error CS", customMessage: old.Output);
         }
     }
 }

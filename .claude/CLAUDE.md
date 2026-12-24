@@ -42,8 +42,8 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | --- | --- |
 | [README](../README.md) | Overview, quick start, component table, doc index |
 | [Glossary](../docs/glossary.md) | What the terms of the Shape DSL and the text-emission primitives mean |
-| [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: markers, rules, counting, relations, calls |
-| [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide, marked methods, conditional output, performance |
+| [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: markers, rules, counting, relations, what code does |
+| [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide, marked methods, conditional output, ready-made implementations, performance |
 | [Project Setup](../docs/project-setup.md) | .csproj configuration, packaging, Stubs, LocalDev multi-repo workflow with automatic local NuGet resolution |
 | [Scribe.Fixes](../Scribe.Fixes/README.md), [Scribe.Testing](../Scribe.Testing/README.md) | The code-fix package and the test kit |
 | [Quill Reference](../docs/quill-reference.md) | Complete Quill API reference |
