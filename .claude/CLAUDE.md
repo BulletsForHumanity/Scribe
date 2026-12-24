@@ -95,6 +95,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 - xUnit v3, Shouldly for assertions, Bogus for data generation.
 - Test projects follow the pattern `Scribe.Tests`.
+- `Scribe.Sdk.Tests` packs the SDK and builds small projects with it. Change an SDK or LocalDev build file, add a test there.
 
 ---
 

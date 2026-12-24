@@ -1,0 +1,97 @@
+namespace Scribe.Sdk.Tests;
+
+public sealed class PackagingTests(SdkPackage sdk)
+{
+    private const string Roslyn = """
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0" PrivateAssets="all" />
+        """;
+
+    private const string PrivateDependency = """
+        <PackageReference Include="System.IO.Hashing" Version="9.0.0" PrivateAssets="all" />
+        """;
+
+    [Fact]
+    public async Task Analyzer_bundles_only_what_the_compiler_lacks()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Ana", "Analyzer", items: Roslyn + PrivateDependency);
+
+        var files = await workspace.PackAsync("Ana");
+
+        files.Where(f => f.EndsWith(".dll", StringComparison.Ordinal))
+            .ShouldBe(["analyzers/dotnet/cs/Ana.dll", "analyzers/dotnet/cs/System.IO.Hashing.dll"]);
+    }
+
+    [Fact]
+    public async Task Analyzer_keeps_a_dependency_newer_than_the_compiler_has()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Ana", "Analyzer",
+            items: Roslyn + """<PackageReference Include="System.Memory" Version="4.6.3" PrivateAssets="all" />""");
+
+        (await workspace.PackAsync("Ana")).ShouldContain("analyzers/dotnet/cs/System.Memory.dll");
+    }
+
+    [Fact]
+    public async Task Packing_a_library_alone_restores_and_embeds_its_companions()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Lib", "Library", items: """<ScribeCompanion Include="../Gen/Gen.csproj" />""");
+        workspace.Project(
+            "Gen", "Companion", items: Roslyn + """<ProjectReference Include="../Lib/Lib.csproj" PrivateAssets="all" />""");
+
+        var files = await workspace.PackAsync("Lib");
+
+        files.ShouldContain("lib/netstandard2.0/Lib.dll");
+        files.ShouldContain("lib/netstandard2.0/Lib.xml");
+        files.Where(f => f.StartsWith("analyzers/", StringComparison.Ordinal))
+            .ShouldBe(["analyzers/dotnet/cs/Gen.dll"]);
+    }
+
+    [Fact]
+    public async Task Companions_of_a_referenced_library_are_restored_too()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        const string pack = "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>";
+        workspace.Project("Top", "Library", items: """<ProjectReference Include="../Lib/Lib.csproj" />""");
+        workspace.Project("Lib", "Library", pack, """<ScribeCompanion Include="../Gen/Gen.csproj" />""");
+        workspace.Project("Gen", "Companion", items: Roslyn);
+
+        (await workspace.RunAsync("build", "Top")).ShouldSucceed();
+    }
+
+    [Fact]
+    public async Task Packaging_defaults_can_be_overridden()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Ana", "Analyzer", "<IncludeBuildOutput>true</IncludeBuildOutput>", Roslyn);
+
+        (await workspace.PackAsync("Ana")).ShouldContain("lib/netstandard2.0/Ana.dll");
+    }
+
+    [Fact]
+    public async Task Target_frameworks_and_polyfills_work_together()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Lib", "Library", "<TargetFrameworks>netstandard2.0;net6.0;net10.0</TargetFrameworks>",
+            code: "public record Thing(int Id) { public required string Name { get; init; } }");
+
+        var files = await workspace.PackAsync("Lib");
+
+        files.Count(f => f.EndsWith("/Lib.dll", StringComparison.Ordinal)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Project_type_is_required()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Lib", "");
+
+        var result = await workspace.RunAsync("build", "Lib");
+
+        result.ExitCode.ShouldNotBe(0);
+        result.Output.ShouldContain("<ScribeSdkProjectType> is required");
+    }
+}

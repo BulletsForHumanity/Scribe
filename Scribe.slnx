@@ -11,5 +11,6 @@
   <Project Path="Scribe.Ink/Scribe.Ink.csproj" />
   <Project Path="Scribe.Scriptorium/Scribe.Scriptorium.csproj" />
   <Project Path="Scribe.Sdk/Scribe.Sdk.csproj" />
+  <Project Path="Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj" />
   <Project Path="Scribe.Tests/Scribe.Tests.csproj" />
 </Solution>
