@@ -83,6 +83,15 @@ public enum FixKind
     /// <summary>Remove the <c>readonly</c> modifier from the type declaration.</summary>
     RemoveReadOnlyModifier,
 
+    /// <summary>Remove the <c>required</c> modifier.</summary>
+    RemoveRequiredModifier,
+
+    /// <summary>Add the <c>virtual</c> modifier.</summary>
+    AddVirtualModifier,
+
+    /// <summary>Remove the <c>virtual</c> modifier.</summary>
+    RemoveVirtualModifier,
+
     /// <summary>
     ///     Your own fix. The rule names a tag, and <c>ToCodeFixes</c> gets the fix for that tag.
     /// </summary>

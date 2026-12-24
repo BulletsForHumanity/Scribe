@@ -74,6 +74,12 @@ public class DslDocumentationTests
             struct {|SHOP1004:Get|} : IQuery;
             [Table<{|SHOP1008:string|}>({|SHOP1009:""|})] class Orders : ITable;
             class {|SHOP1010:Plain|} : ITable;
+            class Careless
+            {
+                DateTime Now => DateTime.{|SHOP1016:Now|};
+                void Fail() => throw {|SHOP1017:new Exception()|};
+                Action Lost => {|SHOP1018:async () =>|} await Task.Yield();
+            }
             """).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
 
     [Theory]
@@ -99,7 +105,7 @@ public class DslDocumentationTests
         var source = $$"""
             using System; using System.Linq; using System.Threading.Tasks;
             using Microsoft.CodeAnalysis; using Microsoft.CodeAnalysis.Diagnostics;
-            using Scribe; using Scribe; using Scribe;
+            using Scribe;
             [ScribeRules] public static class ShopRules { {{string.Concat(blocks.Except(types))}} }
             {{string.Concat(types)}}
             """;

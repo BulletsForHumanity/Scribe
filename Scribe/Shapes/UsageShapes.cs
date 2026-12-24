@@ -8,15 +8,16 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Scribe;
 
 /// <summary>
-///     Describes something that code does, such as calling a method. <see cref="Stencil.Calls"/> and
-///     <see cref="Stencil.Creations"/> start one.
+///     Describes something that code does, such as calling a method. <see cref="Stencil.Calls"/>,
+///     <see cref="Stencil.Reads"/> and others start one.
 /// </summary>
 /// <remarks>
-///     This looks at one call at a time, inside method bodies and initializers. It works in an analyzer
+///     This looks at one place at a time, inside method bodies and initializers. It works in an analyzer
 ///     only: a generator that depended on method bodies would run again on every edit.
 /// </remarks>
 /// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
@@ -26,6 +27,8 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     where TSelf : UsageShape<TOperation, TSelf>
 {
     private readonly UsageRules _rules;
+
+    internal UsageRules Rules => _rules;
 
     private protected UsageShape(UsageRules rules) => _rules = rules;
 
@@ -152,7 +155,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
             links);
     }
 
-    private TSelf Add(
+    private protected TSelf Add(
         DiagnosticSpec? spec,
         DiagnosticSeverity severity,
         DiagnosticSpec defaults,
@@ -173,7 +176,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         });
     }
 
-    private static CheckFinding Finding(params string[] args) => new(EquatableArray.Create(args));
+    private protected static CheckFinding Finding(params string[] args) => new(EquatableArray.Create(args));
 
     private static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
         places is null || places.Length == 0 || places.Contains(null!)
@@ -181,57 +184,55 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
             : places.Select(static place => place.Definition).ToArray();
 }
 
-/// <summary>Describes calls of a method.</summary>
-public sealed class CallShape : UsageShape<IInvocationOperation, CallShape>
+/// <summary>Describes code that uses a member, such as a call of a method.</summary>
+/// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
+/// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
+public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+    where TOperation : class, IOperation
+    where TSelf : MemberUsageShape<TOperation, TSelf>
 {
-    internal CallShape(UsageRules rules)
+    private protected MemberUsageShape(UsageRules rules)
         : base(rules)
     {
     }
 
-    private protected override string Verb => "called";
-
-    private protected override CallShape Create(UsageRules rules) => new(rules);
-
     /// <summary>
-    ///     Look only at methods of <paramref name="typeName"/>, also when they are called through a type
+    ///     Look only at members of <paramref name="typeName"/>, also when they are used through a type
     ///     that inherits from it. An extension method counts as a method of what it extends.
     /// </summary>
     /// <param name="typeName">CLR metadata name.</param>
-    public CallShape On(string typeName)
+    public TSelf On(string typeName)
     {
         var name = Shape.ValidName(typeName);
-        return With(usage => ((IInvocationOperation)usage.Operation) is var call
-            && Owners(call).Any(type => type.AllInterfaces.Concat(SelfAndBases(type))
-                .Any(candidate => MetadataName.Matches(candidate, name))), [name]);
+        return With(
+            usage => Owners(usage).Any(type => type.AllInterfaces.Concat(SelfAndBases(type))
+                .Any(candidate => MetadataName.Matches(candidate, name))),
+            [name]);
     }
 
-    /// <summary>Look only at methods whose name matches a regular expression.</summary>
-    public CallShape Named(string pattern)
+    /// <summary>Look only at members whose name matches a regular expression.</summary>
+    public TSelf Named(string pattern)
     {
         var regex = Shape.ValidPattern(pattern);
-        return With(usage => regex.IsMatch(((IInvocationOperation)usage.Operation).TargetMethod.Name));
+        return With(usage => regex.IsMatch(usage.Member!.Name));
     }
 
-    /// <summary>Look only at calls of a method that matches <paramref name="method"/>.</summary>
-    public CallShape Of(MethodShape method)
+    private protected TSelf OfMember(Shape member)
     {
-        var definition = (method ?? throw new ArgumentNullException(nameof(method))).Definition;
-        return With(usage => definition.AppliesTo(
-            ((IInvocationOperation)usage.Operation).TargetMethod.OriginalDefinition, usage.Compilation), definition.NamedTypes);
+        var definition = (member ?? throw new ArgumentNullException(nameof(member))).Definition;
+        return With(usage => definition.AppliesTo(usage.Member!.OriginalDefinition, usage.Compilation), definition.NamedTypes);
     }
 
-    private static IEnumerable<INamedTypeSymbol> Owners(IInvocationOperation call)
-    {
-        var method = call.TargetMethod;
-        return new ITypeSymbol?[]
+    private static IEnumerable<INamedTypeSymbol> Owners(Usage usage) =>
+        new ITypeSymbol?[]
             {
-                method.ContainingType,
-                call.Instance?.Type,
-                method.IsExtensionMethod ? (method.ReducedFrom ?? method).Parameters[0].Type : null,
+                usage.Member!.ContainingType,
+                usage.Instance?.Type,
+                usage.Member is IMethodSymbol { IsExtensionMethod: true } method
+                    ? (method.ReducedFrom ?? method).Parameters[0].Type
+                    : null,
             }
             .OfType<INamedTypeSymbol>();
-    }
 
     private static IEnumerable<INamedTypeSymbol> SelfAndBases(INamedTypeSymbol type)
     {
@@ -242,8 +243,88 @@ public sealed class CallShape : UsageShape<IInvocationOperation, CallShape>
     }
 }
 
+/// <summary>Describes calls of a method.</summary>
+public sealed class CallShape : MemberUsageShape<IInvocationOperation, CallShape>
+{
+    internal CallShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "called";
+
+    private protected override CallShape Create(UsageRules rules) => new(rules);
+
+    /// <summary>Look only at calls of a method that matches <paramref name="method"/>.</summary>
+    public CallShape Of(MethodShape method) => OfMember(method);
+}
+
+/// <summary>Describes code that passes a method on without calling it, such as <c>Action save = store.Save</c>.</summary>
+public sealed class MethodReferenceShape : MemberUsageShape<IMethodReferenceOperation, MethodReferenceShape>
+{
+    internal MethodReferenceShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "passed on";
+
+    private protected override MethodReferenceShape Create(UsageRules rules) => new(rules);
+
+    /// <summary>Look only at methods that match <paramref name="method"/>.</summary>
+    public MethodReferenceShape Of(MethodShape method) => OfMember(method);
+}
+
+/// <summary>Describes code that reads or writes properties and fields.</summary>
+public sealed class AccessShape : MemberUsageShape<IMemberReferenceOperation, AccessShape>
+{
+    private readonly bool _writes;
+
+    internal AccessShape(UsageRules rules, bool writes)
+        : base(rules) =>
+        _writes = writes;
+
+    private protected override string Verb => _writes ? "written" : "read";
+
+    private protected override AccessShape Create(UsageRules rules) => new(rules, _writes);
+
+    /// <summary>Look only at properties and indexers that match <paramref name="property"/>.</summary>
+    public AccessShape Of(PropertyShape property) => OfMember(property);
+
+    /// <summary>Look only at fields and enum members that match <paramref name="field"/>.</summary>
+    public AccessShape Of(FieldShape field) => OfMember(field);
+}
+
+/// <summary>Describes code that uses a type, such as creating an object of it.</summary>
+/// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
+/// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
+public abstract class TypeUsageShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+    where TOperation : class, IOperation
+    where TSelf : TypeUsageShape<TOperation, TSelf>
+{
+    private protected TypeUsageShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    /// <summary>Look only at types that match <paramref name="type"/>. Only its markers count.</summary>
+    public TSelf Of(TypeShape type)
+    {
+        var definition = (type ?? throw new ArgumentNullException(nameof(type))).Definition;
+        return With(usage => usage.Target is { } target && definition.AppliesTo(target, usage.Compilation), definition.NamedTypes);
+    }
+
+    /// <summary>Look only at exactly this type. Types derived from it don't count.</summary>
+    /// <param name="typeName">CLR metadata name.</param>
+    public TSelf Of(string typeName)
+    {
+        var name = Shape.ValidName(typeName);
+        return With(usage => usage.Target is { } target && MetadataName.Matches(target, name), [name]);
+    }
+}
+
 /// <summary>Describes code that creates an object with <c>new</c>.</summary>
-public sealed class CreationShape : UsageShape<IObjectCreationOperation, CreationShape>
+public sealed class CreationShape : TypeUsageShape<IObjectCreationOperation, CreationShape>
 {
     internal CreationShape(UsageRules rules)
         : base(rules)
@@ -253,18 +334,120 @@ public sealed class CreationShape : UsageShape<IObjectCreationOperation, Creatio
     private protected override string Verb => "created";
 
     private protected override CreationShape Create(UsageRules rules) => new(rules);
+}
 
-    /// <summary>Look only at objects whose type matches <paramref name="type"/>. Only its markers count.</summary>
-    public CreationShape Of(TypeShape type)
+/// <summary>Describes code that throws an exception. <c>throw;</c>, which passes one on, doesn't count.</summary>
+public sealed class ThrowShape : TypeUsageShape<IThrowOperation, ThrowShape>
+{
+    internal ThrowShape(UsageRules rules)
+        : base(rules)
     {
-        var definition = (type ?? throw new ArgumentNullException(nameof(type))).Definition;
-        return With(usage => usage.Target is { } target && definition.AppliesTo(target, usage.Compilation), definition.NamedTypes);
+    }
+
+    private protected override string Verb => "thrown";
+
+    private protected override ThrowShape Create(UsageRules rules) => new(rules);
+}
+
+/// <summary>Describes <c>typeof</c>, also in the arguments of attributes.</summary>
+public sealed class TypeOfShape : TypeUsageShape<ITypeOfOperation, TypeOfShape>
+{
+    internal TypeOfShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "used in 'typeof'";
+
+    private protected override TypeOfShape Create(UsageRules rules) => new(rules);
+}
+
+/// <summary>Describes <c>await</c>, including <c>await foreach</c> and <c>await using</c>.</summary>
+public sealed class AwaitShape : UsageShape<IOperation, AwaitShape>
+{
+    internal AwaitShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "awaited";
+
+    private protected override AwaitShape Create(UsageRules rules) => new(rules);
+}
+
+/// <summary>Describes a function inside a method: a lambda or a local function.</summary>
+/// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
+/// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
+public abstract partial class FunctionShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+    where TOperation : class, IOperation
+    where TSelf : FunctionShape<TOperation, TSelf>
+{
+    private protected FunctionShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "written";
+
+    /// <summary>Look only at <c>async</c> functions.</summary>
+    public TSelf Async() => With(static usage => usage.Function!.IsAsync);
+
+    /// <summary>
+    ///     Look only at functions that return nothing. An <c>async</c> one can't report when it fails, so
+    ///     its exceptions end the process.
+    /// </summary>
+    public TSelf ReturningVoid() => With(static usage => usage.Function!.ReturnsVoid);
+
+    private TSelf Static(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
+        Add(spec, severity, new DiagnosticSpec("SCRIBE404", "Function must be static", "'{0}' must be declared 'static'"),
+            static usage => usage.Function!.IsStatic ? null : Finding(usage.Name));
+
+    private TSelf NotAsync(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
+        Add(spec, severity, new DiagnosticSpec("SCRIBE405", "Function must not be async", "'{0}' must not be declared 'async'"),
+            static usage => usage.Function!.IsAsync ? Finding(usage.Name) : null);
+}
+
+/// <summary>Describes lambdas and anonymous methods.</summary>
+public sealed class LambdaShape : FunctionShape<IAnonymousFunctionOperation, LambdaShape>
+{
+    internal LambdaShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override LambdaShape Create(UsageRules rules) => new(rules);
+
+    /// <summary>Look only at lambdas that are an argument of a matching call. The rules of <paramref name="call"/> don't count.</summary>
+    public LambdaShape PassedTo(CallShape call)
+    {
+        var rules = (call ?? throw new ArgumentNullException(nameof(call))).Rules;
+        return With(
+            usage => usage.CallAround is { } around && rules.Filters.All(filter => filter(around)),
+            rules.NamedTypes);
+    }
+}
+
+/// <summary>Describes local functions.</summary>
+public sealed class LocalFunctionShape : FunctionShape<ILocalFunctionOperation, LocalFunctionShape>
+{
+    internal LocalFunctionShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override LocalFunctionShape Create(UsageRules rules) => new(rules);
+
+    /// <summary>Look only at functions whose name matches a regular expression.</summary>
+    public LocalFunctionShape Named(string pattern)
+    {
+        var regex = Shape.ValidPattern(pattern);
+        return With(usage => regex.IsMatch(usage.Function!.Name));
     }
 }
 
 /// <summary>The immutable rules of one <see cref="UsageShape{TOperation, TSelf}"/>.</summary>
 internal sealed record UsageRules(
-    OperationKind Kind, ImmutableArray<Func<Usage, bool>> Filters, ImmutableArray<UsageCheck> Checks)
+    ImmutableArray<OperationKind> Kinds, ImmutableArray<Func<Usage, bool>> Filters, ImmutableArray<UsageCheck> Checks)
 {
     /// <summary>Types that a rule expects to be declared, for a code fix that creates missing ones.</summary>
     public ImmutableArray<ExpectedType> Expects { get; init; } = ImmutableArray<ExpectedType>.Empty;
@@ -275,8 +458,10 @@ internal sealed record UsageRules(
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
     public string? FirstRuleId { get; init; }
 
-    public static UsageRules For(OperationKind kind, Assembly author) =>
-        new(kind, ImmutableArray<Func<Usage, bool>>.Empty, ImmutableArray<UsageCheck>.Empty) { FirstRuleId = RuleIds.Of(author) };
+    public static UsageRules For(OperationKind kind, Assembly author) => For([kind], static _ => true, author);
+
+    public static UsageRules For(OperationKind[] kinds, Func<Usage, bool> includes, Assembly author) =>
+        new(ImmutableArray.Create(kinds), ImmutableArray.Create(includes), ImmutableArray<UsageCheck>.Empty) { FirstRuleId = RuleIds.Of(author) };
 
     public void Analyze(OperationAnalysisContext context)
     {
@@ -300,14 +485,23 @@ internal sealed record UsageRules(
 /// <summary>One rule. <paramref name="Judge"/> returns what is wrong when it is broken.</summary>
 internal sealed record UsageCheck(DiagnosticDescriptor Descriptor, Func<Usage, CheckFinding?> Judge);
 
-/// <summary>One call or creation in code.</summary>
+/// <summary>One place in code that uses something.</summary>
 internal sealed class Usage
 {
     private readonly OperationAnalysisContext _context;
 
-    public Usage(OperationAnalysisContext context) => _context = context;
+    public Usage(OperationAnalysisContext context)
+        : this(context, context.Operation)
+    {
+    }
 
-    public IOperation Operation => _context.Operation;
+    private Usage(OperationAnalysisContext context, IOperation operation)
+    {
+        _context = context;
+        Operation = operation;
+    }
+
+    public IOperation Operation { get; }
 
     public Compilation Compilation => _context.Compilation;
 
@@ -316,16 +510,117 @@ internal sealed class Usage
     /// <summary>The member that the code is in.</summary>
     public ISymbol Container => _context.ContainingSymbol;
 
-    /// <summary>The type of a created object, or of what a call returns, if it returns anything.</summary>
+    /// <summary>The type that is used: created, thrown, named in <c>typeof</c>, or what a member returns.</summary>
     public INamedTypeSymbol? Target =>
-        Operation.Type is INamedTypeSymbol { SpecialType: not SpecialType.System_Void } type ? type : null;
+        Operation switch
+        {
+            // The type of the expression, not Exception, which it is converted to.
+            IThrowOperation { Exception: { } thrown } => Unconverted(thrown).Type as INamedTypeSymbol,
+            ITypeOfOperation { TypeOperand: INamedTypeSymbol { IsUnboundGenericType: true } open } => open.OriginalDefinition,
+            ITypeOfOperation typeOf => typeOf.TypeOperand as INamedTypeSymbol,
+            _ => Operation.Type is INamedTypeSymbol { SpecialType: not SpecialType.System_Void } type ? type : null,
+        };
+
+    /// <summary>The member that is called, read, written or passed on.</summary>
+    public ISymbol? Member =>
+        Operation switch
+        {
+            IInvocationOperation call => call.TargetMethod,
+            IMemberReferenceOperation reference => reference.Member,
+            _ => null,
+        };
+
+    /// <summary>What <see cref="Member"/> is used on, unless it is static.</summary>
+    public IOperation? Instance =>
+        Operation switch
+        {
+            IInvocationOperation call => call.Instance,
+            IMemberReferenceOperation reference => reference.Instance,
+            _ => null,
+        };
+
+    /// <summary>The lambda or local function.</summary>
+    public IMethodSymbol? Function =>
+        Operation switch
+        {
+            IAnonymousFunctionOperation lambda => lambda.Symbol,
+            ILocalFunctionOperation local => local.Symbol,
+            _ => null,
+        };
+
+    /// <summary>The call that has this as an argument.</summary>
+    public Usage? CallAround
+    {
+        get
+        {
+            var around = Operation.Parent;
+            while (around is IConversionOperation or IDelegateCreationOperation or IParenthesizedOperation)
+            {
+                around = around.Parent;
+            }
+
+            return around is IArgumentOperation { Parent: IInvocationOperation call } ? new Usage(_context, call) : null;
+        }
+    }
+
+    /// <summary>Whether a property or field gets a new value here.</summary>
+    public bool IsWrite => Role.Writes;
+
+    /// <summary>Whether the value of a property or field is used here. <c>nameof</c> only uses its name.</summary>
+    public bool IsRead => Role.Reads;
 
     public string Name =>
         Operation switch
         {
-            IInvocationOperation call => call.TargetMethod.Name,
-            _ => Operation.Type?.Name ?? "",
+            _ when Member is { } member => member.Name,
+            IAnonymousFunctionOperation => "lambda",
+            ILocalFunctionOperation local => local.Symbol.Name,
+            IAwaitOperation await => NameOf(await.Operation),
+            IForEachLoopOperation loop => NameOf(loop.Collection),
+            IUsingOperation or IUsingDeclarationOperation => "using",
+            _ => Target?.Name ?? "",
         };
+
+    private (bool Reads, bool Writes) Role
+    {
+        get
+        {
+            // In (a.X, b.Y) = pair the tuple is the target.
+            var used = Operation;
+            while (used.Parent is ITupleOperation tuple)
+            {
+                used = tuple;
+            }
+
+            return used.Parent switch
+            {
+                INameOfOperation => (false, false),
+                ICompoundAssignmentOperation assignment when assignment.Target == used => (true, true),
+                ICoalesceAssignmentOperation assignment when assignment.Target == used => (true, true),
+                IAssignmentOperation assignment when assignment.Target == used => (false, true),
+                IIncrementOrDecrementOperation => (true, true),
+                IArgumentOperation { Parameter.RefKind: RefKind.Out } => (false, true),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref } => (true, true),
+                _ => (true, false),
+            };
+        }
+    }
+
+    private string NameOf(IOperation used)
+    {
+        used = Unconverted(used);
+        return new Usage(_context, used).Member?.Name ?? used.Type?.Name ?? "";
+    }
+
+    private static IOperation Unconverted(IOperation operation)
+    {
+        while (operation is IConversionOperation { IsImplicit: true } conversion)
+        {
+            operation = conversion.Operand;
+        }
+
+        return operation;
+    }
 
     /// <summary>The member and the types around it, from the inside out.</summary>
     public IEnumerable<ISymbol> Enclosing
@@ -347,6 +642,19 @@ internal sealed class Usage
             InvocationExpressionSyntax call => call.Expression.GetLocation(),
             ObjectCreationExpressionSyntax creation => creation.Type.GetLocation(),
             ImplicitObjectCreationExpressionSyntax creation => creation.NewKeyword.GetLocation(),
+            MemberAccessExpressionSyntax access => access.Name.GetLocation(),
+            MemberBindingExpressionSyntax binding => binding.Name.GetLocation(),
+            ThrowStatementSyntax { Expression: { } thrown } => thrown.GetLocation(),
+            ThrowExpressionSyntax @throw => @throw.Expression.GetLocation(),
+            TypeOfExpressionSyntax typeOf => typeOf.Type.GetLocation(),
+            AwaitExpressionSyntax @await => @await.AwaitKeyword.GetLocation(),
+            CommonForEachStatementSyntax loop => loop.AwaitKeyword.GetLocation(),
+            UsingStatementSyntax @using => @using.AwaitKeyword.GetLocation(),
+            LocalDeclarationStatementSyntax declaration => declaration.AwaitKeyword.GetLocation(),
+            LocalFunctionStatementSyntax local => local.Identifier.GetLocation(),
+            LambdaExpressionSyntax lambda => Location.Create(
+                lambda.SyntaxTree, TextSpan.FromBounds(lambda.SpanStart, lambda.ArrowToken.Span.End)),
+            AnonymousMethodExpressionSyntax method => method.DelegateKeyword.GetLocation(),
             var other => other.GetLocation(),
         };
 

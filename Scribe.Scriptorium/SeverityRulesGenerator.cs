@@ -22,6 +22,8 @@ public sealed class SeverityRulesGenerator : IIncrementalGenerator
         ("UsageShape<TOperation, TSelf>", "{0}NotExist", "", "Forbidden", "", "Forbid this code."),
         ("UsageShape<TOperation, TSelf>", "{0}BeInside", "Shape place", "OnlyInside", "place", "Require this code to be inside a match of <paramref name=\"place\"/>, at any depth."),
         ("UsageShape<TOperation, TSelf>", "{0}BeDeclaredBy", "Relation[] path", "Declared", "path", "Require what is used to be declared by the match that the code is in. The relations lead from there to the declared type, one after the other: <c>[Handles, Raises]</c> goes from a handler to its command, and from there to its events. Code outside of any match is left alone."),
+        ("FunctionShape<TOperation, TSelf>", "{0}BeStatic", "", "Static", "", "Require <c>static</c>, which forbids to capture variables and so avoids allocations."),
+        ("FunctionShape<TOperation, TSelf>", "{0}NotBeAsync", "", "NotAsync", "", "Forbid the <c>async</c> modifier."),
         ("AttributeShape", "TypeArgument{0}Be", "int index, TypeShape shape", "TypeArgumentIs", "new(index), shape", "Require a type argument to match <paramref name=\"shape\"/>. Only its markers count."),
         ("AttributeShape", "Argument{0}Be", "int index, TypeShape shape", "ArgumentIs", "new(index), shape", "Require a <c>typeof</c> in a constructor argument to match <paramref name=\"shape\"/>. Only its markers count."),
         ("AttributeShape", "Argument{0}Be", "string name, TypeShape shape", "ArgumentIs", "new(name), shape", "Require a <c>typeof</c> in a named argument to match <paramref name=\"shape\"/>. Only its markers count."),

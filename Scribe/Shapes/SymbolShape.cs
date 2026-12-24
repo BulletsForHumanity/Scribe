@@ -329,6 +329,19 @@ public abstract partial class MemberShape<TSymbol, TSelf> : SymbolShape<TSymbol,
     /// <summary>Look only at members that aren't static.</summary>
     public TSelf Instance() => WithFilter(SymbolFilter.Where(static member => !member.IsStatic, "that is not static"));
 
+    /// <summary>Look only at members that override an inherited one.</summary>
+    public TSelf Overriding() => WithFilter(SymbolFilter.Where(static member => member.IsOverride, "that overrides another"));
+
+    // Asking for more would only lead to code that doesn't compile.
+    private static bool CanBeVirtual(ISymbol member) =>
+        member is
+        {
+            IsStatic: false,
+            DeclaredAccessibility: not Accessibility.Private,
+            ContainingType: { TypeKind: TypeKind.Class, IsSealed: false },
+        }
+        and (IPropertySymbol or IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary });
+
     /// <summary>Look only at members with one of these visibilities.</summary>
     public TSelf WithVisibility(params Accessibility[] visibilities)
     {

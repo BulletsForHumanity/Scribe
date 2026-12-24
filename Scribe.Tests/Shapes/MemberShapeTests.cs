@@ -246,4 +246,49 @@ public class MemberShapeTests
             }
             """).AssertDiagnosticsAsync(rules.ToAnalyzer());
     }
+
+    public static TheoryData<string, Func<RuleSource>> ModifierRules => new()
+    {
+        {
+            "class A { public virtual void V() { } public abstract class B { public abstract int P { get; } } public void {|T1:N|}() { } private void X() { } static void S() { } }"
+            + " sealed class C { public void M() { } } interface I { void M(); }",
+            () => Stencil.Members().Named("^[A-Z]$").MustBeVirtual("T1")
+        },
+        { "class A { {|T1:public virtual|} int P => 1; public int Q => 1; }", () => Stencil.Properties().MustNotBeVirtual("T1") },
+        { "class A { public override string ToString() => \"\"; public int {|T1:Size|}() => 1; }", () => Stencil.Methods().MustOverride("T1") },
+        { "class A { {|T1:public override|} string ToString() => \"\"; }", () => Stencil.Methods().MustNotOverride("T1") },
+        { "class A { protected void M() { } {|T1:protected internal|} void N() { } }", () => Stencil.Methods().MustBeProtected("T1") },
+        { "static class A { public static void M(this int x) { } public static void {|T1:N|}(int x) { } }", () => Stencil.Methods().MustBeExtensionMethod("T1") },
+        { "static class A { public static void {|T1:M|}(this int x) { } }", () => Stencil.Methods().MustNotBeExtensionMethod("T1") },
+        { "class A { public int P { get; init; } public int {|T1:Q|} { get; set; } public int {|T1:R|} => 1; }", () => Stencil.Properties().MustBeInitOnly("T1") },
+        { "class A { {|T1:public required|} int P { get; set; } }", () => Stencil.Properties().MustNotBeRequired("T1") },
+        { "class A { volatile int _a; int {|T1:_b|}; }", () => Stencil.Fields().MustBeVolatile("T1") },
+        { "class A { public required int B; public int {|T1:C|}; }", () => Stencil.Fields().MustBeRequired("T1") },
+        { "class A { void M(ref int a, int {|T1:b|}) { } }", () => Stencil.Parameters().MustBeRef("T1") },
+        { "class A { void M(ref int {|T1:a|}, int b) { } }", () => Stencil.Parameters().MustNotBeRef("T1") },
+        { "class A { void M(out int a, int {|T1:b|}) => a = 1; }", () => Stencil.Parameters().MustBeOut("T1") },
+        { "class A { void M(out int {|T1:a|}, int b) => a = 1; }", () => Stencil.Parameters().MustNotBeOut("T1") },
+        { "class A { void M(in int a, int {|T1:b|}) { } }", () => Stencil.Parameters().MustBeIn("T1") },
+        { "class A { void M(in int {|T1:a|}, int b) { } }", () => Stencil.Parameters().MustNotBeIn("T1") },
+        { "class A { void M(int {|T1:a|}, params int[] b) { } }", () => Stencil.Parameters().MustBeParams("T1") },
+        { "class A { void M(int a, params int[] {|T1:b|}) { } }", () => Stencil.Parameters().MustNotBeParams("T1") },
+        { "class A<T, {|T1:U|}> where T : unmanaged { }", () => Stencil.TypeParameters().MustBeUnmanaged("T1") },
+        { "class A<T, {|T1:U|}> where T : notnull { }", () => Stencil.TypeParameters().MustBeNotNull("T1") },
+        { "class A<T, {|T1:U|}> where T : new() { }", () => Stencil.TypeParameters().MustHaveParameterlessConstructor("T1") },
+        { "ref struct A { } {|T1:struct|} B { }", () => Stencil.Types().MustBeRefStruct("T1") },
+        { "ref {|T1:struct|} A { } struct B { }", () => Stencil.Types().MustNotBeRefStruct("T1") },
+        { "file class A { } class {|T1:B|} { }", () => Stencil.Types().MustBeFileLocal("T1") },
+        { "{|T1:file|} class A { } class B { }", () => Stencil.Types().MustNotBeFileLocal("T1") },
+        { "class A { protected class B { } {|T1:public|} class C { } }", () => Stencil.Types().MustBeProtected("T1") },
+    };
+
+    [Theory]
+    [MemberData(nameof(ModifierRules))]
+    public Task Every_modifier_has_a_rule(string code, Func<RuleSource> rules) =>
+        new TestProject(code).AssertDiagnosticsAsync(rules().ToAnalyzer());
+
+    [Fact]
+    public Task Overrides_can_be_selected() =>
+        new TestProject("class A { public override string {|T1:ToString|}() => \"\"; public int Size() => 1; }")
+            .AssertDiagnosticsAsync(Stencil.Methods().Overriding().MustBeNamed("^Size$", "T1").ToAnalyzer());
 }
