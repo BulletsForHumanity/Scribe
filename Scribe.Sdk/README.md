@@ -66,7 +66,7 @@ You can override all of these in your `.csproj`. To multi-target, set `TargetFra
 
 ## Project Properties for Your Generator
 
-`<ScribeProjectProperty Include="ShopHubs" />` lets your generator read `$(ShopHubs)` of the projects that use it. The analyzer's package brings the build file that the compiler needs for that.
+`<ScribeProjectProperty Include="ShopHubs" />` lets your generator read `$(ShopHubs)` of the projects that use it. The package brings the build file that the compiler needs for that, also when a Companion of a Library declares the item.
 
 ## Stubs.cs Polyfills
 
@@ -76,6 +76,7 @@ The SDK auto-includes `Stubs.cs` with polyfill types for modern C# features on n
 - `[ModuleInitializer]`, `[SkipLocalsInit]` (C# 9)
 - `[CallerArgumentExpression]` (C# 10)
 - Interpolated string handlers (C# 10)
+- `Index` and `Range`, for `x[^1]` and list patterns (C# 8, C# 11)
 - `required` members (C# 11)
 - `scoped ref` parameters (C# 11)
 - Nullable flow analysis attributes

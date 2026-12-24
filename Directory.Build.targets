@@ -55,6 +55,19 @@
     </ItemGroup>
   </Target>
 
+  <!-- The name changes with every commit, but an incremental build only writes the .deps.json file again when a
+       project file changes. Without this, tests look for the DLL of the last commit. -->
+  <Target Name="_ScribeTrackVersionedReferences"
+          Condition="'$(GenerateDependencyFile)' == 'true'"
+          BeforeTargets="GenerateBuildDependencyFile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)scribe.references.cache"
+                      Lines="@(ReferencePath->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference')->'%(Filename)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <PropertyGroup>
+      <MSBuildAllProjects>$(MSBuildAllProjects);$(IntermediateOutputPath)scribe.references.cache</MSBuildAllProjects>
+    </PropertyGroup>
+  </Target>
+
   <!-- The DLL of Scribe.Fixes refers to one exact DLL of Scribe, so its package has to ask for that version. -->
   <Target Name="_ScribeAskForExactVersion"
           Condition="'$(VersionInAssemblyName)' == 'true'"

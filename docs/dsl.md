@@ -34,6 +34,8 @@ A shape has three parts:
 
 Every call returns a new shape and leaves the old one as it was. A shape can be shared, and a call whose result you drop does nothing.
 
+Everything in the `Scribe` package is in the namespace `Scribe`.
+
 ---
 
 ## Source
@@ -44,7 +46,7 @@ Every call returns a new shape and leaves the old one as it was. A shape can be 
 | `Stencil.Methods()`, `Constructors()`, `Operators()`, `Conversions()` | Those methods |
 | `Stencil.Properties()`, `Indexers()`, `Fields()`, `EnumMembers()`, `Events()` | Those members |
 | `Stencil.Members()` | Any member |
-| `Stencil.Parameters()`, `TypeParameters()` | Parameters, of anything that has them |
+| `Stencil.Parameters()`, `TypeParameters()` | Parameters, of anything that has them except lambdas and local functions |
 | `Stencil.Calls()`, `Creations()` | Method calls and `new`, see [Calls and new](#calls-and-new) |
 | `Stencil.Attribute(name)` | One attribute, see [Attributes](#attributes) |
 
@@ -96,7 +98,9 @@ Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file 
 | `SHOP0000` | `SHOP0005` | `SHOP0000` to `SHOP0999` |
 | `SHOP000` | `SHOP005` | `SHOP000` to `SHOP999`, so every ID with three digits |
 
-Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it.
+Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects.
+
+Two rules may share an ID when they belong together, such as the right name and the right place of a handler. Users can then only turn them off together.
 
 | Numbers | Rules about |
 | --- | --- |
@@ -146,7 +150,7 @@ public static readonly TypeShape Query =
         otherwise => otherwise.MustBeReadOnly("SHOP1004"));
 ```
 
-`Stencil.OneOf(a, b)` accepts a type that follows the rules of any of the shapes, and reports once when it follows none.
+`Stencil.OneOf(a, b)` accepts a type that follows the rules of any of the shapes, and reports once, with what each one is missing, when it follows none.
 
 ---
 
@@ -276,9 +280,9 @@ public static readonly CallShape Save =
 | --- | --- |
 | `MustNotExist()` | Never do this |
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
-| `MustBeDeclaredBy(relations)` | What is used has to be declared by the type around it, through these relations |
+| `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 
-The markers `Inside` and `NotInside` limit where to look. These rules see one call at a time. They don't follow values through a method.
+The markers `Inside` and `NotInside` limit where to look. These rules see one call at a time. They don't follow values through a method, and they don't see a method that is passed on without calling it, as in `Action save = store.Save`.
 
 ---
 

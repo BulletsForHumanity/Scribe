@@ -31,6 +31,21 @@ public class ReservedRuleIdAnalyzerTests
         (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP9999\")", first: "SHOP9000")).ShouldBe(["SCRIBE905"]);
     }
 
+    [Theory]
+    [InlineData("SHOP9500")]
+    [InlineData("9000")]
+    [InlineData("shop")]
+    [InlineData("SHOP 9000")]
+    public async Task Reports_a_setting_that_the_rules_could_not_load_with(string first) =>
+        (await IdsAsync("Stencil.Types().MustBeSealed()", first)).ShouldBe(["SCRIBE906"]);
+
+    [Theory]
+    [InlineData("shop 1")]
+    [InlineData("1")]
+    [InlineData("SHOP-1")]
+    public async Task Reports_an_ID_that_the_compiler_refuses(string id) =>
+        (await IdsAsync($"Stencil.Types().MustBeSealed(\"{id}\")")).ShouldBe(["SCRIBE906"]);
+
     private static async Task<IEnumerable<string>> IdsAsync(string rule, string first = "SHOP000") =>
         (await AnalyzerRunner.RunAsync(new ReservedRuleIdAnalyzer(), $$"""
             using Scribe.Shapes;

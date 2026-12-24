@@ -113,7 +113,8 @@ internal sealed class TypeDefinition : ShapeDefinition
             ct.ThrowIfCancellationRequested();
             if (!rules.Matches(type, compilation))
             {
-                failures.Add(ShapeDescriptors.KindMismatch(FirstRuleId).Id);
+                failures.Add("it isn't a " + Wording.Describe(
+                    rules.Kinds == TypeKinds.All ? "type" : TypeKindFacts.Describe(rules.Kinds), rules.Filters, plural: false));
                 continue;
             }
 
@@ -123,19 +124,23 @@ internal sealed class TypeDefinition : ShapeDefinition
                 return violations;
             }
 
-            failures.Add(string.Join(", ", violations.Select(static v => v.Descriptor.Id)));
+            failures.Add(string.Join("; ", violations.Select(static violation => string.Format(
+                CultureInfo.InvariantCulture,
+                violation.Descriptor.MessageFormat.ToString(CultureInfo.InvariantCulture),
+                violation.MessageArgs.Cast<object>().ToArray()))));
         }
 
         var summary = string.Join(
-            "  —OR—  ",
-            failures.Select(static (ids, i) =>
-                "[branch" + (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + ids + "]"));
+            ", or ",
+            failures.Select(static (missing, i) => "(" + (i + 1).ToString(CultureInfo.InvariantCulture) + ") " + missing));
         return
         [
             new ShapeViolation(
                 _fusion,
-                EquatableArray.Create(_alternatives.Length.ToString(CultureInfo.InvariantCulture), summary),
-                LocationInfo.From(DeterministicLocations.PrimaryLocation(type))),
+                EquatableArray.Create(_alternatives.Length.ToString(CultureInfo.InvariantCulture), summary, type.Name),
+                LocationInfo.From(SquiggleLocator.Resolve(type, SquiggleAt.Identifier, ct)),
+                Finding: new CheckFinding(
+                    EquatableArray<string>.Empty, Location: SquiggleLocator.Resolve(type, SquiggleAt.Identifier, ct))),
         ];
     }
 

@@ -27,6 +27,7 @@ BulletsForHumanity.Scribe.Sdk.nupkg
       Library.targets         <- Restores Companions and embeds them into the Library's package
       Companion.targets       <- Lists the DLLs a Library embeds
       Analyzer.targets        <- Packs a standalone analyzer
+      ProjectProperties.targets <- Lets generators read project properties of the consumer
       Meta.targets            <- Packs a solution-local generator
       ProjectReferences.targets <- Hands an analyzer's dependencies to projects in the same solution
       MetaConsumer.targets    <- Resolves ScribeMeta items
@@ -305,7 +306,7 @@ The `packages/` subdirectory is registered as a NuGet source. The override file 
 
 The .NET SDK keeps only one analyzer DLL of each name in an app. Packages that each bring their own Scribe would overwrite each other's, so `Scribe` and `Scribe.Fixes` have the full version in the assembly name: `Scribe.0.6.4.dll`, or `Scribe.0.6.4-g1234567.dll` for a build that isn't from `master`.
 
-Nerdbank.GitVersioning knows the version only once targets run, and by then the .NET SDK has derived paths from the assembly name. `_ScribeAddVersionToAssemblyName` in `Directory.Build.targets` sets the name and those paths again. It is an initial target, so every target that asks for the DLL sees the same name. A project opts in with `<VersionInAssemblyName>true</VersionInAssemblyName>`, and gives another such project access to its internals with `VersionedInternalsVisibleTo`.
+Nerdbank.GitVersioning knows the version only once targets run, and by then the .NET SDK has derived paths from the assembly name. `_ScribeAddVersionToAssemblyName` in `Directory.Build.targets` sets the name and those paths again. It is an initial target, so every target that asks for the DLL sees the same name. `_ScribeTrackVersionedReferences` writes `.deps.json` files again when the name changes, which an incremental build wouldn't do. A project opts in with `<VersionInAssemblyName>true</VersionInAssemblyName>`, and gives another such project access to its internals with `VersionedInternalsVisibleTo`.
 
 `Scribe.Fixes.dll` refers to one exact `Scribe.dll`, so its package depends on exactly that version.
 

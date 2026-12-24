@@ -18,6 +18,7 @@
 //                                           CompilerFeatureRequiredAttribute
 //                                           SetsRequiredMembersAttribute
 //   C# 11  scoped ref parameters          → ScopedRefAttribute
+//   C# 8   indices, ranges, list patterns → System.Index, System.Range
 //   Nullable flow analysis attributes     → System.Diagnostics.
 
 // ── System.Runtime.CompilerServices ──────────────────────────────────────────
@@ -312,6 +313,59 @@ namespace System.Diagnostics.CodeAnalysis
 
         public bool ReturnValue { get; }
         public string[] Members { get; }
+    }
+#endif
+}
+
+// ── System ───────────────────────────────────────────────────────────────────
+
+#pragma warning disable IDE0130 // Namespace does not match folder structure
+namespace System
+#pragma warning restore IDE0130 // Namespace does not match folder structure
+{
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
+    /// <summary>
+    ///     A position from the start or the end, as in <c>x[^1]</c>. List patterns need it too.
+    /// </summary>
+    internal readonly struct Index
+    {
+        private readonly int _value;
+
+        public Index(int value, bool fromEnd = false) => _value = fromEnd ? ~value : value;
+
+        public static Index Start => new(0);
+
+        public static Index End => new(0, fromEnd: true);
+
+        public int Value => _value < 0 ? ~_value : _value;
+
+        public bool IsFromEnd => _value < 0;
+
+        public int GetOffset(int length) => IsFromEnd ? length - Value : Value;
+
+        public static implicit operator Index(int value) => new(value);
+    }
+
+    /// <summary>
+    ///     A part of a list, as in <c>x[1..]</c>. Strings and spans support it. Arrays don't on netstandard2.0.
+    /// </summary>
+    internal readonly struct Range
+    {
+        public Range(Index start, Index end)
+        {
+            Start = start;
+            End = end;
+        }
+
+        public Index Start { get; }
+
+        public Index End { get; }
+
+        public static Range All => new(Index.Start, Index.End);
+
+        public static Range StartAt(Index start) => new(start, Index.End);
+
+        public static Range EndAt(Index end) => new(Index.Start, end);
     }
 #endif
 }

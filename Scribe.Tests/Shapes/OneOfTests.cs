@@ -68,9 +68,10 @@ public class OneOfTests
         diagnostics.Length.ShouldBe(1);
         diagnostics[0].Id.ShouldBe("SCRIBE491");
         var msg = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-        msg.ShouldContain("branch1");
-        msg.ShouldContain("branch2");
-        msg.ShouldContain("—OR—");
+        msg.ShouldBe(
+            "'Widget' must satisfy one of 2 alternatives: (1) it isn't a record struct, or "
+            + "(2) Type 'Widget' must be declared 'abstract'; Type 'Widget' must be declared 'partial'");
+        diagnostics[0].Location.SourceSpan.ShouldBe(new(source.IndexOf("Widget", StringComparison.Ordinal), "Widget".Length));
     }
 
     [Fact]
@@ -105,9 +106,9 @@ public class OneOfTests
         diagnostics.Length.ShouldBe(1);
         diagnostics[0].Id.ShouldBe("SCRIBE491");
         var msg = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-        msg.ShouldContain("branch1");
-        msg.ShouldContain("branch2");
-        msg.ShouldContain("branch3");
+        msg.ShouldContain("(1) ");
+        msg.ShouldContain("(2) ");
+        msg.ShouldContain("(3) Type 'Widget' must be declared 'sealed'");
     }
 
     [Fact]

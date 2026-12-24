@@ -53,6 +53,30 @@ public sealed class PackagingTests(SdkPackage sdk)
     }
 
     [Fact]
+    public async Task Project_properties_of_a_library_and_its_companions_reach_the_package()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Lib", "Library",
+            items: """<ScribeCompanion Include="../Gen/Gen.csproj" /><ScribeProjectProperty Include="ShopHubs" />""");
+        workspace.Project(
+            "Gen", "Companion",
+            items: Roslyn + """<ScribeProjectProperty Include="ShopHubs" /><ScribeProjectProperty Include="ShopCarts" />""");
+
+        (await workspace.PackAsync("Lib")).ShouldContain("build/Lib.props");
+        File.ReadAllText(Directory.GetFiles(workspace.Root, "scribe.properties.props", SearchOption.AllDirectories).Single())
+            .ReplaceLineEndings("\n").ShouldBe("""
+                <Project>
+                  <ItemGroup>
+                    <CompilerVisibleProperty Include="ShopHubs" />
+                    <CompilerVisibleProperty Include="ShopCarts" />
+                  </ItemGroup>
+                </Project>
+
+                """.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     public async Task Companions_of_a_referenced_library_are_restored_too()
     {
         using var workspace = sdk.CreateWorkspace();

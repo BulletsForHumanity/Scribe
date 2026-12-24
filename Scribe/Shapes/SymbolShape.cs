@@ -85,6 +85,18 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
             ? throw new ArgumentNullException(nameof(attribute))
             : attribute.AddTo(MustHaveAttribute(attribute.Name, spec));
 
+    /// <summary>As <see cref="MustHaveAttribute(AttributeShape, DiagnosticSpec?)"/>, but a missing attribute is a warning.</summary>
+    public TSelf ShouldHaveAttribute(AttributeShape attribute, DiagnosticSpec? spec = null) =>
+        attribute is null
+            ? throw new ArgumentNullException(nameof(attribute))
+            : attribute.AddTo(ShouldHaveAttribute(attribute.Name, spec));
+
+    /// <summary>As <see cref="MustHaveAttribute(AttributeShape, DiagnosticSpec?)"/>, but a missing attribute is a suggestion.</summary>
+    public TSelf CouldHaveAttribute(AttributeShape attribute, DiagnosticSpec? spec = null) =>
+        attribute is null
+            ? throw new ArgumentNullException(nameof(attribute))
+            : attribute.AddTo(CouldHaveAttribute(attribute.Name, spec));
+
     /// <summary>
     ///     Look only at symbols whose namespace matches a regular expression. The global namespace is an
     ///     empty string.

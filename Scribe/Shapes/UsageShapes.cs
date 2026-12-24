@@ -317,8 +317,9 @@ internal sealed class Usage
     /// <summary>The member that the code is in.</summary>
     public ISymbol Container => _context.ContainingSymbol;
 
-    /// <summary>The type of a created object, or of what a call returns.</summary>
-    public INamedTypeSymbol? Target => Operation.Type as INamedTypeSymbol;
+    /// <summary>The type of a created object, or of what a call returns, if it returns anything.</summary>
+    public INamedTypeSymbol? Target =>
+        Operation.Type is INamedTypeSymbol { SpecialType: not SpecialType.System_Void } type ? type : null;
 
     public string Name =>
         Operation switch

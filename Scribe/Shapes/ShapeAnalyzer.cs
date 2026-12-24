@@ -133,7 +133,7 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
     internal static Diagnostic ToDiagnostic(
         ShapeViolation violation, ISymbol symbol, CancellationToken ct)
     {
-        var location = DeterministicLocations.PrimaryLocation(symbol);
+        var location = violation.Finding.Location ?? DeterministicLocations.PrimaryLocation(symbol);
         var properties = ImmutableDictionary<string, string?>.Empty;
         if (violation is { Check: { } check, Offender: { } offender })
         {

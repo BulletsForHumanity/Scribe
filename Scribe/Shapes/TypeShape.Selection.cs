@@ -72,6 +72,18 @@ public sealed partial class TypeShape
             ? throw new ArgumentNullException(nameof(attribute))
             : attribute.AddTo(MustHaveAttribute(attribute.Name, spec));
 
+    /// <summary>As <see cref="MustHaveAttribute(AttributeShape, DiagnosticSpec?)"/>, but a missing attribute is a warning.</summary>
+    public TypeShape ShouldHaveAttribute(AttributeShape attribute, DiagnosticSpec? spec = null) =>
+        attribute is null
+            ? throw new ArgumentNullException(nameof(attribute))
+            : attribute.AddTo(ShouldHaveAttribute(attribute.Name, spec));
+
+    /// <summary>As <see cref="MustHaveAttribute(AttributeShape, DiagnosticSpec?)"/>, but a missing attribute is a suggestion.</summary>
+    public TypeShape CouldHaveAttribute(AttributeShape attribute, DiagnosticSpec? spec = null) =>
+        attribute is null
+            ? throw new ArgumentNullException(nameof(attribute))
+            : attribute.AddTo(CouldHaveAttribute(attribute.Name, spec));
+
     /// <summary>Look only at types that carry attribute <typeparamref name="T"/>.</summary>
     public TypeShape WithAttribute<T>()
         where T : Attribute
