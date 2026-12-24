@@ -64,7 +64,7 @@ public static class MarkedMethods
     private static string Render<TInput>(
         MarkedMethod method, TInput input, Action<Quill, MarkedMethod, TInput> write, Assembly author)
     {
-        var quill = new Quill().For(author);
+        var quill = new Quill().For(author).InUserCode(method.NamesAround);
         if (method.Namespace.Length > 0)
         {
             quill.FileNamespace(method.Namespace);

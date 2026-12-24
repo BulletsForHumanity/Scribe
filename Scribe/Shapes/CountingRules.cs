@@ -28,7 +28,8 @@ public static partial class CountingRules
 {
     /// <summary>
     ///     What messages call a match of this shape, such as <c>apply method</c>. Without it they describe
-    ///     the markers: <c>method with [Applies]</c>.
+    ///     the markers: <c>method with [Applies]</c>. A message that starts with "Type" or "Member" starts with
+    ///     this name instead.
     /// </summary>
     /// <param name="shape">The shape to name.</param>
     /// <param name="name">A noun in the singular, without an article.</param>

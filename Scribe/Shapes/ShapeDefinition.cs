@@ -101,8 +101,8 @@ internal abstract class ShapeDefinition
         for (var i = 0; i < result.Length; i++)
         {
             var reported = new HashSet<ShapeCheck>(
-                result.Where((other, j) => j != i && other.Covers(result[i])).SelectMany(static other => other.Checks));
-            if (result[i].Checks.Any(reported.Contains))
+                result.Where((other, j) => j != i && other.Covers(result[i])).SelectMany(static other => other.Checks).Select(static check => check.Unnamed));
+            if (result[i].Checks.Any(check => reported.Contains(check.Unnamed)))
             {
                 result[i] = result[i].Without(reported);
             }

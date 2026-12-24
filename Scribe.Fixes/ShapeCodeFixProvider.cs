@@ -53,6 +53,11 @@ public class ShapeCodeFixProvider : CodeFixProvider
         foreach (var diagnostic in context.Diagnostics)
         {
             var node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
+            if (!await FixLimits.AllowAsync(context.Document, node, diagnostic, context.CancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
             foreach (var (fix, key) in _fixes.AllFor(diagnostic))
             {
                 if (fix.Title(diagnostic, node) is not { } title

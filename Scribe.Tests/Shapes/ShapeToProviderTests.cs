@@ -45,6 +45,27 @@ public class ShapeToProviderTests
         }
     }
 
+    [Fact]
+    public void A_generator_can_report_a_missing_partial_itself()
+    {
+        var project = new Scribe.Testing.TestProject(
+            "class ThingAttribute : System.Attribute; [Thing] class A; [Thing] partial class B; class C;").AllowingCompilerErrors();
+
+        var found = project.Generate(new ReportingGenerator()).Result.Diagnostics.ShouldHaveSingleItem();
+
+        found.Id.ShouldBe("SHOP001");
+        found.GetMessage(null).ShouldContain("'A'");
+        found.Location.GetLineSpan().StartLinePosition.Character.ShouldBe("class ThingAttribute : System.Attribute; [Thing] ".Length);
+    }
+
+    private sealed class ReportingGenerator : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context) =>
+            Stencil.Types().WithAttribute("ThingAttribute").MustBeSealed().MustBePartial("SHOP001")
+                .Select<CollectedModel>(static found => new CollectedModel(found.FileName, 0))
+                .ReportMissingPartial(context);
+    }
+
     private sealed class NoAttributeGenerator : IIncrementalGenerator
     {
         public static readonly List<ShapedSymbol<CollectedModel>> Captured = new();

@@ -43,6 +43,8 @@ public sealed class WidgetFixes() : ShapeCodeFixProvider(WidgetRules.Widget);
 | `MustBeNamed` on a relation | Renames the type everywhere |
 | Any rule about what a named type looks like | Creates a type that doesn't exist yet, in that shape |
 
+Some rules only report. `MustHaveAttribute` and `MustImplement` with a generic type don't know the type argument, and `MustReturn` can't know what to return instead. A fix is also left out where its result wouldn't compile, such as `sealed` on a class that others derive from, or a second base class.
+
 A missing member needs to know what to write. Tell it with `FixByAdding`:
 
 ```csharp

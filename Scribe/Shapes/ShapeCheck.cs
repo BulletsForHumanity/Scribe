@@ -27,6 +27,36 @@ internal sealed record ShapeCheck(
     /// <summary>Types that the symbol names, for a code fix that creates missing ones.</summary>
     public ImmutableArray<ExpectedType> Expects { get; init; } = ImmutableArray<ExpectedType>.Empty;
 
+    /// <summary>The check before <see cref="CalledA"/>, by which two shapes can tell that they have the same rule.</summary>
+    public ShapeCheck Unnamed => _unnamed ?? this;
+
+    private ShapeCheck? _unnamed;
+
+    /// <summary>The same check, whose message calls a match <paramref name="name"/> instead of a type or member.</summary>
+    public ShapeCheck CalledA(string name)
+    {
+        foreach (var word in s_words)
+        {
+            if (Unnamed.MessageFormat.StartsWith(word, StringComparison.Ordinal))
+            {
+                // Not a copy, because that would have the old descriptor.
+                return new ShapeCheck(
+                    Id, Title, char.ToUpperInvariant(name[0]) + name.Substring(1) + Unnamed.MessageFormat.Substring(word.Length - Quoted.Length),
+                    Severity, SquiggleAt, FixKind, Find, CustomFixTag, RequiredType)
+                {
+                    Expects = Expects,
+                    _unnamed = Unnamed,
+                };
+            }
+        }
+
+        return this;
+    }
+
+    private const string Quoted = " '{0}'";
+
+    private static readonly string[] s_words = ["Type" + Quoted, "Member" + Quoted];
+
     /// <summary>Descriptor this reports through.</summary>
     public DiagnosticDescriptor Descriptor { get; } =
         ShapeDescriptors.Create(Id, Title, MessageFormat, Severity);

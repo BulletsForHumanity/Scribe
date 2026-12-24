@@ -54,6 +54,36 @@ public class ValueImplementationsTests
     [InlineData("Shop.Json.Parse(\"3\", null).@int == 3 && Json(new Shop.Json(3)) == \"3\"")]
     public void The_generated_code_works(string check) => Evaluate(check).ShouldBeTrue(check);
 
+    [Theory]
+    [InlineData("bool", "new Id(false) < new Id(true) && Id.Parse(\"true\", null).Value && Json(new Id(true)) == \"true\"")]
+    [InlineData("char", "new Id('a') < new Id('b') && Id.Parse(\"a\", null).Value == 'a' && Json(new Id('a')) == \"\\\"a\\\"\"")]
+    [InlineData("DayOfWeek", "new Id(DayOfWeek.Monday) < new Id(DayOfWeek.Friday) && Read<Id>(Json(new Id(DayOfWeek.Friday))).Value == DayOfWeek.Friday")]
+    [InlineData("int?", "new Id(null) < new Id(1) && Read<Id>(\"1\").Value == 1 && Read<Id>(\"null\").Value is null && Json(new Id(null)) == \"null\"")]
+    [InlineData("Uri", "Read<Id>(Json(new Id(new Uri(\"http://a.b\")))).Value.Host == \"a.b\"")]
+    public void What_a_value_cannot_do_is_left_out_on_request(string value, string check)
+    {
+        var source = Usings + $$"""
+            [Key] public readonly partial record struct Id({{value}} Value);
+            public static class Check
+            {
+                public static bool Run() => {{check}};
+                static string Json<T>(T value) => JsonSerializer.Serialize(value);
+                static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
+            }
+            """;
+
+        var run = new TestProject(source).Generate(new LenientGenerator());
+
+        run.AssertCompiles();
+        RunCheck(run.Compilation).ShouldBeTrue();
+    }
+
+    private sealed class LenientGenerator : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context) =>
+            context.Implement(Stencil.Types().WithAttribute("KeyAttribute"), ValueFeatures.All | ValueFeatures.WherePossible);
+    }
+
     [Fact]
     public void An_edit_elsewhere_writes_nothing_again()
     {
@@ -85,13 +115,28 @@ public class ValueImplementationsTests
     [Fact]
     public void Only_the_chosen_features_are_written()
     {
-        var code = new TestProject(Usings + "[Key] partial record struct A(int Value);")
+        var code = new TestProject(Usings + "namespace Shop { [Key] partial record struct A(int Value); }")
             .Generate(new Generator(ValueFeatures.Comparison)).AssertCompiles().SingleFile();
 
         code.ShouldContain("partial record struct A : IComparable<A>, IComparable\n");
         code.ShouldNotContain("Parse");
         code.ShouldNotContain("Json");
     }
+
+    [Fact]
+    public void Names_of_the_project_do_not_get_in_the_way() =>
+        new TestProject("""
+            global using Mine;
+            class KeyAttribute : System.Attribute;
+            [Key] partial record struct Global(int Value);
+            namespace Mine { public class CultureInfo; public class FormatException; public class IFormatProvider; public class HashCode; }
+            namespace Shop
+            {
+                class ValueText;
+                [Key] public readonly partial record struct Id(int Value);
+                [Key] public readonly partial record struct Name(string Value);
+            }
+            """).Generate(new Generator()).AssertCompiles().Files.Count.ShouldBe(3);
 
     private static TestProject Project { get; } = new TestProject(Usings + """
         #nullable enable
@@ -148,8 +193,13 @@ public class ValueImplementationsTests
             }
             """).Generate(new Generator()).AssertCompiles();
         output.Result.Diagnostics.ShouldBeEmpty();
+        return RunCheck(output.Compilation);
+    }
+
+    private static bool RunCheck(Compilation compilation)
+    {
         using var image = new MemoryStream();
-        output.Compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success.ShouldBeTrue();
+        compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success.ShouldBeTrue();
         image.Position = 0;
         var context = new AssemblyLoadContext(null, isCollectible: true);
         try

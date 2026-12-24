@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Rename;
 
@@ -89,6 +90,9 @@ internal sealed class RenameFix : IShapeFix
 /// </summary>
 internal sealed class NestInsideFix : IShapeFix
 {
+    private static readonly SyntaxAnnotation s_inner = new();
+    private static readonly SyntaxAnnotation s_outer = new();
+
     public string? Title(Diagnostic diagnostic, SyntaxNode node) => ShapeFixes.Value(diagnostic, "title");
 
     public async Task<Solution> FixAsync(
@@ -103,7 +107,14 @@ internal sealed class NestInsideFix : IShapeFix
             return solution;
         }
 
+        // From here on, the documents and nodes come from the solution with the longer names.
+        solution = await QualifyAsync(solution, innerDocument, type, outerDocument, owner, ct).ConfigureAwait(false);
+        innerDocument = solution.GetDocument(innerDocument.Id)!;
+        outerDocument = solution.GetDocument(outerDocument.Id)!;
         var root = (await innerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
+        type = (TypeDeclarationSyntax)root.GetAnnotatedNodes(s_inner).Single();
+        var ownerRoot = (await outerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
+        owner = (TypeDeclarationSyntax)ownerRoot.GetAnnotatedNodes(s_outer).Single();
         if (innerDocument.Id == outerDocument.Id)
         {
             var mark = new SyntaxAnnotation();
@@ -120,9 +131,87 @@ internal sealed class NestInsideFix : IShapeFix
                 trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia)))
             .WithTrailingTrivia(type.GetTrailingTrivia());
         solution = innerDocument.WithSyntaxRoot(root.ReplaceNode(type, part)).Project.Solution;
-        var outerRoot = (await outerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
         return solution.WithDocumentSyntaxRoot(
-            outerDocument.Id, outerRoot.ReplaceNode(owner, owner.AddModifier(SyntaxKind.PartialKeyword)));
+            outerDocument.Id, ownerRoot.ReplaceNode(owner, owner.AddModifier(SyntaxKind.PartialKeyword)));
+    }
+
+    // Whoever used Handler has to say Order.Handler afterwards. Marks both types, because positions change.
+    private static async Task<Solution> QualifyAsync(
+        Solution solution, Document innerDocument, TypeDeclarationSyntax inner, Document outerDocument, TypeDeclarationSyntax outer, CancellationToken ct)
+    {
+        var edits = new Dictionary<DocumentId, List<SyntaxNode>>
+        {
+            [innerDocument.Id] = [],
+            [outerDocument.Id] = [],
+        };
+        var model = await innerDocument.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        if (model?.GetDeclaredSymbol(inner, ct) is { } symbol)
+        {
+            foreach (var found in (await SymbolFinder.FindReferencesAsync(symbol, solution, ct).ConfigureAwait(false))
+                .SelectMany(static found => found.Locations)
+                .Where(static found => !found.IsImplicit && found.Alias is null && found.Document is not SourceGeneratedDocument))
+            {
+                var root = await found.Document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+                if (root?.FindNode(found.Location.SourceSpan, findInsideTrivia: true, getInnermostNodeForTie: true) is SimpleNameSyntax name
+                    && !(name.SyntaxTree == outer.SyntaxTree && outer.Span.Contains(name.Span))
+                    && !(name.SyntaxTree == inner.SyntaxTree && inner.Span.Contains(name.Span)))
+                {
+                    if (!edits.TryGetValue(found.Document.Id, out var names))
+                    {
+                        edits.Add(found.Document.Id, names = []);
+                    }
+
+                    // The name with what is before it, if anything.
+                    names.Add(name.Parent switch
+                    {
+                        QualifiedNameSyntax qualified when qualified.Right == name => qualified,
+                        AliasQualifiedNameSyntax alias when alias.Name == name => alias,
+                        MemberAccessExpressionSyntax access when access.Name == name => access,
+                        _ => name,
+                    });
+                }
+            }
+        }
+
+        foreach (var edit in edits)
+        {
+            var root = (await solution.GetDocument(edit.Key)!.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
+            var types = new List<SyntaxNode>();
+            if (edit.Key == innerDocument.Id)
+            {
+                types.Add(inner);
+            }
+
+            if (edit.Key == outerDocument.Id)
+            {
+                types.Add(outer);
+            }
+
+            solution = solution.WithDocumentSyntaxRoot(edit.Key, root.ReplaceNodes(
+                edit.Value.Concat(types).Distinct(),
+                (original, rewritten) =>
+                    original == inner ? rewritten.WithAdditionalAnnotations(s_inner)
+                    : original == outer ? rewritten.WithAdditionalAnnotations(s_outer)
+                    : Qualify(original, rewritten, outer)));
+        }
+
+        return solution;
+    }
+
+    private static SyntaxNode Qualify(SyntaxNode original, SyntaxNode rewritten, TypeDeclarationSyntax outer)
+    {
+        var owner = SyntaxFactory.IdentifierName(outer.Identifier.WithoutTrivia());
+        return rewritten switch
+        {
+            QualifiedNameSyntax name => name.WithLeft(SyntaxFactory.QualifiedName(name.Left, owner)),
+            MemberAccessExpressionSyntax access => access.WithExpression(SyntaxFactory.MemberAccessExpression(
+                SyntaxKind.SimpleMemberAccessExpression, access.Expression, owner)),
+            AliasQualifiedNameSyntax alias => SyntaxFactory.QualifiedName(alias.WithName(owner), alias.Name).WithTriviaFrom(alias),
+            SimpleNameSyntax name when original.Parent is MemberAccessExpressionSyntax =>
+                SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, owner, name.WithoutTrivia()).WithTriviaFrom(name),
+            SimpleNameSyntax name => SyntaxFactory.QualifiedName(owner, name.WithoutTrivia()).WithTriviaFrom(name),
+            _ => rewritten,
+        };
     }
 
     private static string Keyword(TypeDeclarationSyntax type) =>

@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -7,7 +6,7 @@ namespace Scribe;
 
 /// <summary>A partial method without a body that the user marked with an attribute, for a generator to fill in.</summary>
 /// <param name="Name">The method's name.</param>
-/// <param name="ReturnType">A type reference for Quill, or <c>void</c>.</param>
+/// <param name="ReturnType">The complete name of the type, or <c>void</c>.</param>
 /// <param name="Parameters">The parameters, in order.</param>
 /// <param name="Namespace">The namespace, or an empty string.</param>
 /// <param name="Types">Headers of the types around it, from the outside in: <c>partial class Setup</c>.</param>
@@ -38,9 +37,12 @@ public sealed record MarkedMethod(
             | SymbolDisplayParameterOptions.IncludeParamsRefOut
             | SymbolDisplayParameterOptions.IncludeExtensionThis);
 
+    /// <summary>Names that already mean something where the body goes.</summary>
+    internal EquatableArray<string> NamesAround { get; init; }
+
     /// <summary>Whether the first parameter is of this type, given as <c>Namespace.Type</c>.</summary>
     public bool Takes(string typeName) =>
-        Parameters.Count > 0 && Parameters[0].Type.Replace("@", "") == "global::" + typeName;
+        Parameters.Count > 0 && Parameters[0].Type == "global::" + typeName;
 
     internal static MarkedMethod? From(IMethodSymbol method, SyntaxNode node)
     {
@@ -54,13 +56,41 @@ public sealed record MarkedMethod(
         var space = method.ContainingNamespace is { IsGlobalNamespace: false } found ? found.ToDisplayString() : "";
         return new MarkedMethod(
             method.Name,
-            Marked(method.ReturnType.ToDisplayParts(s_type)),
+            method.ReturnType.ToDisplayString(s_type),
             EquatableArray.From(method.Parameters.Select(static parameter =>
-                new MethodParameter(parameter.Name, Marked(parameter.Type.ToDisplayParts(s_type))))),
+                new MethodParameter(parameter.Name, parameter.Type.ToDisplayString(s_type)))),
             space,
             EquatableArray.From(TypesAround(method.ContainingType)),
-            declaration.Modifiers + " " + Marked(method.ToDisplayParts(s_signature)),
-            HintNameOf(method));
+            declaration.Modifiers + " " + method.ToDisplayString(s_signature),
+            HintNameOf(method))
+        {
+            NamesAround = EquatableArray.From(NamesIn(method)),
+        };
+    }
+
+    // What a simple name in the body finds before it finds a using.
+    private static IEnumerable<string> NamesIn(IMethodSymbol method)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        names.UnionWith(method.Parameters.Select(static parameter => parameter.Name));
+        names.UnionWith(method.TypeParameters.Select(static parameter => parameter.Name));
+        for (var around = method.ContainingType; around is not null; around = around.ContainingType)
+        {
+            names.UnionWith(around.TypeParameters.Select(static parameter => parameter.Name));
+            for (var type = around; type is { SpecialType: SpecialType.None }; type = type.BaseType)
+            {
+                names.UnionWith(type.MemberNames);
+                names.UnionWith(type.GetTypeMembers().Select(static nested => nested.Name));
+            }
+        }
+
+        if (method.ContainingNamespace is { IsGlobalNamespace: false } space)
+        {
+            names.UnionWith(space.GetMembers().Select(static member => member.Name));
+        }
+
+        names.RemoveWhere(static name => !SyntaxFacts.IsValidIdentifier(name));
+        return names;
     }
 
     /// <summary>Headers of <paramref name="type"/> and the types around it, from the outside in.</summary>
@@ -79,13 +109,7 @@ public sealed record MarkedMethod(
     private static string HintNameOf(IMethodSymbol method)
     {
         var id = method.GetDocumentationCommentId() ?? method.ToDisplayString();
-        var hash = 2166136261u;
-        foreach (var c in id)
-        {
-            hash = unchecked((hash ^ c) * 16777619u);
-        }
-
-        return method.ContainingType.Name + "." + method.Name + "." + hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) + ".g.cs";
+        return method.ContainingType.Name + "." + method.Name + "." + StableHash.Of(id) + ".g.cs";
     }
 
     private static string Keyword(INamedTypeSymbol type) =>
@@ -97,27 +121,9 @@ public sealed record MarkedMethod(
             (_, TypeKind.Interface) => "interface",
             _ => "class",
         };
-
-    // Marks the outermost type of each reference, so Quill shortens it.
-    internal static string Marked(System.Collections.Immutable.ImmutableArray<SymbolDisplayPart> parts)
-    {
-        var text = new StringBuilder();
-        foreach (var part in parts)
-        {
-            if (part.Symbol is INamedTypeSymbol { ContainingType: null, ContainingNamespace.IsGlobalNamespace: false }
-                && text.Length > 0 && text[text.Length - 1] == '.')
-            {
-                text.Append('@');
-            }
-
-            text.Append(part.ToString());
-        }
-
-        return text.ToString();
-    }
 }
 
 /// <summary>A parameter of a <see cref="MarkedMethod"/>.</summary>
 /// <param name="Name">Its name.</param>
-/// <param name="Type">A type reference for Quill.</param>
+/// <param name="Type">The complete name of its type.</param>
 public sealed record MethodParameter(string Name, string Type);

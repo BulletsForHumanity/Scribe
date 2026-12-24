@@ -25,8 +25,11 @@ internal sealed class ValueRenderer(ValueType type)
 
     private bool Has(ValueFeatures feature) => (type.Features & feature) != 0;
 
+    private string Helpers => type.Taken.Contains("ValueText") ? "GeneratedValueText" : "ValueText";
+
     public string Render(Quill quill)
     {
+        quill.InUserCode(type.Taken);
         if (type.Namespace.Length > 0)
         {
             quill.FileNamespace(type.Namespace);
@@ -38,16 +41,16 @@ internal sealed class ValueRenderer(ValueType type)
             var last = i == type.Types.Count - 1;
             if (last && Has(ValueFeatures.Json))
             {
-                quill.Line(Text($"[global::System.Text.Json.Serialization.@JsonConverter(typeof({Self}.ValueJsonConverter))]"));
+                quill.Line($"[global::System.Text.Json.Serialization.@JsonConverter(typeof({Self}.ValueJsonConverter))]");
             }
 
             var interfaces = last ? string.Join(", ", Interfaces()) : "";
-            blocks.Push(quill.Block(Text(type.Types[i] + (interfaces.Length > 0 ? " : " + interfaces : ""))));
+            blocks.Push(quill.Block(type.Types[i] + (interfaces.Length > 0 ? " : " + interfaces : "")));
         }
 
         foreach (var member in Members())
         {
-            quill.Lines(Text(member)).Padded();
+            quill.Lines(member).Padded();
         }
 
         while (blocks.Count > 0)
@@ -57,26 +60,16 @@ internal sealed class ValueRenderer(ValueType type)
 
         if (_helpers.Count > 0)
         {
-            using (quill.Block("file static class ValueText"))
+            using (quill.Block($"file static class {Helpers}"))
             {
                 foreach (var helper in _helpers.OrderBy(static helper => helper, StringComparer.Ordinal))
                 {
-                    quill.Lines(Text(s_helperCode[helper])).Padded();
+                    quill.Lines(s_helperCode[helper]).Padded();
                 }
             }
         }
 
         return quill.Inscribe();
-    }
-
-    private string Text(string code)
-    {
-        foreach (var name in type.Taken)
-        {
-            code = System.Text.RegularExpressions.Regex.Replace(code, @"\.@" + name + @"\b", "." + name);
-        }
-
-        return code;
     }
 
     private IEnumerable<string> Interfaces()
@@ -327,7 +320,7 @@ internal sealed class ValueRenderer(ValueType type)
 
     // The usual parsing turns a UTC time into a local one.
     private string TryParseValue(string text, string helper, string provider = "provider") =>
-        _value.Type == "global::System.@DateTime"
+        _value.Type == "global::System.DateTime"
             ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
             : Helper(helper, _value.Type, text, provider: provider);
 
@@ -335,7 +328,7 @@ internal sealed class ValueRenderer(ValueType type)
     private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")
     {
         _helpers.Add(name);
-        return $"ValueText.{name}{(result == "result" ? "" : $"<{typeName}>")}({text}, {provider}, out {result})";
+        return $"{Helpers}.{name}{(result == "result" ? "" : $"<{typeName}>")}({text}, {provider}, out {result})";
     }
 
     private IEnumerable<(string, string)> Formatting()
@@ -382,7 +375,7 @@ internal sealed class ValueRenderer(ValueType type)
         string FormatWith(string helper, string destination, string written)
         {
             _helpers.Add(helper);
-            return $" =>\n    ValueText.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);";
+            return $" =>\n    {Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);";
         }
 
         static string TryFormat(string element, string destination, string written, string body) => $"""
@@ -399,7 +392,7 @@ internal sealed class ValueRenderer(ValueType type)
     {
         const string options = "global::System.Text.Json.@JsonSerializerOptions options";
         const string typeInfo = "(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{0}>)options.GetTypeInfo(typeof({0}))";
-        var info = string.Format(System.Globalization.CultureInfo.InvariantCulture, typeInfo, _value.Type.TrimEnd('?'));
+        var info = string.Format(System.Globalization.CultureInfo.InvariantCulture, typeInfo, _value.JsonType);
         var bare = "value." + _value.Name;
         var read = _value.Json is { } method
             ? $"reader.Get{method}()"

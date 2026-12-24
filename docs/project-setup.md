@@ -34,7 +34,7 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 </Project>
 ```
 
-Keep `Microsoft.CodeAnalysis.CSharp` at `4.8.0` unless you need a newer Roslyn API. It decides the oldest compiler that can load your analyzer: with 4.8.0 that is the .NET SDK 8.0.100 or Visual Studio 2022 17.8.
+Keep `Microsoft.CodeAnalysis.CSharp` at `4.8.0` unless you need a newer Roslyn API. It decides the oldest compiler that can load your analyzer: with 4.8.0 that is the .NET SDK 8.0.100 or Visual Studio 2022 17.8. That is for the projects that use your library. Building the library itself takes the .NET SDK 10.
 
 `ScribeSdkProjectType` is required. It says what the project ships as:
 
@@ -107,7 +107,7 @@ Roslyn analyzers and source generators must target **netstandard2.0** — this i
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0</TargetFrameworks>
+    <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>14</LangVersion>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -128,7 +128,7 @@ Roslyn analyzers and source generators must target **netstandard2.0** — this i
 
 | Property | Purpose |
 | ---------- | --------- |
-| `TargetFrameworks=netstandard2.0` | Required by the Roslyn compiler host |
+| `TargetFramework=netstandard2.0` | Required by the Roslyn compiler host |
 | `LangVersion=14` | Use modern C# features (with Stubs polyfills) |
 | `EnforceExtendedAnalyzerRules` | Catches common analyzer authoring mistakes at compile time (e.g. RS1035) |
 | `IncludeBuildOutput=false` | Prevents the DLL from landing in `lib/` — it goes into `analyzers/dotnet/cs/` instead |
@@ -145,13 +145,15 @@ Both `Microsoft.CodeAnalysis.CSharp` and `BulletsForHumanity.Scribe` must use `P
 
 ### Multi-targeting
 
-If your generator also needs a net10.0 target (e.g. for test projects that reference it directly), use conditional targeting:
+If your generator also needs a net10.0 target (e.g. for test projects that reference it directly), use `TargetFrameworks` instead:
 
 ```xml
 <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
 ```
 
 Each polyfill in `Stubs.cs` turns itself off on the framework version that added the real type.
+
+The [packaging targets](#packaging) below are for one framework. With several, `dotnet pack` fails with MSB4057, because the targets that find the DLLs exist only in the build of a single framework. The SDK handles both.
 
 ---
 

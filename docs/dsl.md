@@ -98,7 +98,7 @@ Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file 
 | `SHOP0000` | `SHOP0005` | `SHOP0000` to `SHOP0999` |
 | `SHOP000` | `SHOP005` | `SHOP000` to `SHOP999`, so every ID with three digits |
 
-Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects.
+Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects. `SCRIBE907` does the same for a pattern that isn't a regular expression, an empty name and an impossible count. It sees only constants.
 
 Two rules may share an ID when they belong together, such as the right name and the right place of a handler. Users can then only turn them off together.
 
@@ -110,6 +110,8 @@ Two rules may share an ID when they belong together, such as the right name and 
 | 300 to 399 | Counting and relations |
 | 400 to 489 | What code does |
 | 490 to 499 | The shape itself |
+
+A rule about a modifier that is missing or wrong points at the modifiers or the keyword, such as `class`. Most others point at the name. A rule about an argument, parameter or link points at exactly that.
 
 To change one rule, pass the ID, or the ID and a message. A `DiagnosticSpec` also changes the severity, the place that is reported and the code fix. In a message, `{0}` is usually the name of the match:
 
@@ -375,7 +377,17 @@ public sealed class EventGenerator : IIncrementalGenerator
 | `ToReferencedProvider(context)` | Only the matches in references |
 | `ToProviderWithLocations(context)` | Models with their location and what is wrong with them |
 
-The first three leave rules alone: a type that breaks one still gets its code. That is usually right, because missing code causes errors that hide the real one. To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
+The first three leave rules alone: a type that breaks one still gets its code. That is usually right, because missing code causes errors that hide the real one.
+
+There is one exception. When your code adds a second part to a type and the user forgot `partial`, the compiler reports CS0260 and throws away everything that analyzers found, also your `MustBePartial`. Let the generator report the rule itself:
+
+```text
+s_events.ReportMissingPartial(context);
+```
+
+The user then gets your message in the build. An editor runs analyzers as well, so there it can appear twice. `Implement` has its own error for this.
+
+To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
 
 ```csharp
 [Generator(LanguageNames.CSharp)]

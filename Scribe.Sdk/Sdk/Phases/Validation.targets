@@ -6,6 +6,9 @@
       before Build so errors surface before any wasted work.
 
       Accepted values: Library, Companion, Analyzer, Meta.
+
+      Generators and rules use C# 14. An older SDK would only say that '14' is an invalid option for
+      /langversion.
   -->
 
   <Target Name="_ScribeSdkValidateProjectType" BeforeTargets="BeforeBuild;Restore;CoreCompile">
@@ -19,5 +22,10 @@
                  and '$(_IsScribeAnalyzer)' != 'true'
                  and '$(_IsScribeMeta)' != 'true'"
       Text="Scribe.Sdk: '$(ScribeSdkProjectType)' is not a valid &lt;ScribeSdkProjectType&gt; in '$(MSBuildProjectFile)'. Accepted values: Library, Companion, Analyzer, Meta." />
+    <Error
+      Condition="'$(NETCoreSdkVersion)' != ''
+                 and '$(MSBuildRuntimeType)' == 'Core'
+                 and $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.100'))"
+      Text="Scribe.Sdk: building '$(MSBuildProjectFile)' needs the .NET SDK 10 or newer, and this is $(NETCoreSdkVersion). Projects that use the finished package can stay on an older one." />
   </Target>
 </Project>

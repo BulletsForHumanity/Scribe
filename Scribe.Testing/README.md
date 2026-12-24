@@ -69,4 +69,6 @@ The file needs the lines `<!-- rules:start -->` and `<!-- rules:end -->` around 
 
 A project references only the .NET framework until you add more.
 
+Test code is parsed by the Roslyn version your test project uses, which is 4.8 unless something asks for a newer one. For newer C#, such as extension blocks, add `<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0" />` to the test project. The library keeps its own version.
+
 Your test project needs its own references to `BulletsForHumanity.Scribe` and, for code fixes, `BulletsForHumanity.Scribe.Fixes`. The project with the rules marks them as private, so they don't come along.

@@ -32,6 +32,29 @@ public class UsageShapeTests
     private static readonly CallShape s_append = Stencil.Calls().On("Shop.IStore").Named("^Append");
 
     [Fact]
+    public Task Only_members_that_the_named_type_has_count() =>
+        Check(
+            new ShapeSet(
+                Stencil.Calls().On("System.IDisposable").MustNotExist("T1"),
+                Stencil.Calls().On("Base").MustNotExist("T2")),
+            """
+            class Base { public virtual void Run() { } public void Stay() { } }
+            class Special : Base { public override void Run() { } public void Extra() { } }
+            class Resource : IDisposable { public virtual void Dispose() { } public void Reset() { } }
+            class Better : Resource { public override void Dispose() { } }
+            interface ILease : IDisposable { void Extend(); }
+            class C
+            {
+                void M(Special s, Better b, ILease l)
+                {
+                    s.{|T2:Run|}(); s.{|T2:Stay|}(); s.Extra();
+                    b.{|T1:Dispose|}(); b.Reset();
+                    l.{|T1:Dispose|}(); l.Extend();
+                }
+            }
+            """);
+
+    [Fact]
     public Task Calls_can_be_forbidden() =>
         Check(
             s_append.MustNotExist("T1"),

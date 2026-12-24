@@ -9,6 +9,22 @@ namespace Scribe.Tests.Shapes;
 /// <summary>Rules about how many of something a type or a method contains.</summary>
 public class CountingRulesTests
 {
+    [Fact]
+    public async Task A_name_reaches_the_messages_of_all_rules()
+    {
+        var widget = Stencil.Types().Implementing("IWidget");
+        var rules = widget.MustBeSealed().CalledA("widget").MustBePartial("SHOP001", "Type it: {0}")
+            .MustNotHave(Stencil.Methods().CalledA("handler").MustBeStatic());
+
+        var found = await new Scribe.Testing.TestProject("interface IWidget; class A : IWidget;").AnalyzeAsync(rules.ToAnalyzer());
+
+        found.Select(static diagnostic => diagnostic.GetMessage(null)).ShouldBe(
+            ["Widget 'A' must be declared 'sealed'", "Type it: A"], ignoreOrder: true);
+        var sealedWidget = widget.MustBeSealed();
+        (await new Scribe.Testing.TestProject("interface IWidget; class A : IWidget;")
+            .AnalyzeAsync(new ShapeAnalyzer(sealedWidget, sealedWidget.CalledA("widget")))).ShouldHaveSingleItem();
+    }
+
     private static readonly MethodShape s_open = Stencil.Methods().Named("^Open");
     private static readonly MethodShape s_close = Stencil.Methods().Named("^Close");
 

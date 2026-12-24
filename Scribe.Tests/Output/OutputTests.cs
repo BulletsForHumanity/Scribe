@@ -40,13 +40,11 @@ public class OutputTests
         output.Files.Count.ShouldBe(4);
         output.Files.Single(static file => file.Key.StartsWith("Extensions.AddAll", StringComparison.Ordinal)).Value
             .ShouldContain("""
-                using System.Collections.Generic;
-
                 namespace Shop.App;
 
                 partial class Extensions
                 {
-                    internal static partial List<string?> AddAll(this List<string?> names)
+                    internal static partial global::System.Collections.Generic.List<string?> AddAll(this global::System.Collections.Generic.List<string?> names)
                     {
                         names.Add("One");
                         names.Add("Two");
@@ -56,6 +54,51 @@ public class OutputTests
                 """);
         project.AssertCached(new Filler());
     }
+
+    [Fact]
+    public void A_filled_method_keeps_to_the_meaning_that_names_have_in_the_project()
+    {
+        var project = new TestProject("""
+            global using System; global using System.Threading; global using System.Timers;
+            class FillAttribute : Attribute;
+            namespace Shop
+            {
+                class List; class Type;
+                static partial class Setup
+                {
+                    static string Console => "";
+                    [Fill] public static partial void Add(System.Timers.Timer? timer, System.Collections.Generic.List<System.Type> types, Type own);
+                }
+            }
+            """);
+
+        var code = project.Generate(new Writer("""
+            var list = new global::System.Collections.Generic.@List<int>();
+            global::System.@Console.WriteLine(new global::System.Timers.@Timer(1).Interval);
+            global::System.@GC.Collect();
+            """)).AssertCompiles().SingleFile();
+
+        code.ShouldContain("""
+            namespace Shop;
+
+            using global::System;
+            using global::System.Timers;
+
+            """);
+        code.ShouldContain("new Timer(1)");
+        code.ShouldContain("new global::System.Collections.Generic.List<int>()");
+        code.ShouldContain("global::System.Console.Write");
+        code.ShouldContain("    GC.Collect");
+    }
+
+    [Fact]
+    public void Without_a_namespace_a_filled_method_has_complete_names() =>
+        new TestProject("""
+            global using System.Threading; global using System.Timers;
+            class FillAttribute : System.Attribute;
+            static partial class Setup { [Fill] public static partial void Add(); }
+            """).Generate(new Writer("_ = new global::System.Timers.@Timer(1);")).AssertCompiles().SingleFile()
+            .ShouldContain("new global::System.Timers.Timer(1)");
 
     [Fact]
     public void A_method_without_matches_or_with_a_body_still_compiles() =>
@@ -150,6 +193,12 @@ public class OutputTests
                     quill.Line($"return {names.Name};");
                 }
             });
+    }
+
+    private sealed class Writer(string body) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context) =>
+            context.FillMarkedMethods("FillAttribute", context.CompilationProvider, (quill, _, _) => quill.Lines(body));
     }
 
     private sealed class Conditional(Condition condition) : IIncrementalGenerator

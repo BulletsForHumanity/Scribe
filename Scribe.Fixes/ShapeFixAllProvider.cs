@@ -52,6 +52,11 @@ internal sealed class ShapeFixAllProvider(ShapeFixes fixes) : FixAllProvider
                 }
 
                 var node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
+                if (!await FixLimits.AllowAsync(document, node, diagnostic, ct).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 if (!marks.TryGetValue(node, out var mark))
                 {
                     marks.Add(node, mark = new SyntaxAnnotation());

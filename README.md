@@ -76,7 +76,7 @@ A class that implements `IWidget` and isn't sealed is now a build error, `SHOP00
 
 To offer code fixes too, add [`BulletsForHumanity.Scribe.Fixes`](Scribe.Fixes/README.md). To publish the rules, run `dotnet pack`: the package contains everything it needs.
 
-**Supported versions:** projects that use your library need the .NET SDK 8.0.100 or Visual Studio 2022 17.8, or newer. The `4.8.0` above is what makes that possible, because an analyzer only loads in a compiler that is at least as new as the Roslyn version it was built with.
+**Supported versions:** projects that use your library need the .NET SDK 8.0.100 or Visual Studio 2022 17.8, or newer. The `4.8.0` above is what makes that possible, because an analyzer only loads in a compiler that is at least as new as the Roslyn version it was built with. To build the library itself you need the .NET SDK 10.
 
 See [Project Setup](docs/project-setup.md) for the other project types and all settings.
 
@@ -91,7 +91,7 @@ A minimal generator project without the SDK:
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0</TargetFrameworks>
+    <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>14</LangVersion>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IncludeBuildOutput>false</IncludeBuildOutput>

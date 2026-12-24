@@ -33,10 +33,17 @@ internal static class DeclarationEditing
             ? declaration
             : declaration.EditModifiers(modifiers =>
             {
+                modifiers = SyntaxFactory.TokenList(modifiers.Where(other => !Excludes(modifier, other.Kind())));
                 var rank = Array.IndexOf(s_modifierOrder, modifier);
                 var insertAt = modifiers.TakeWhile(other => Array.IndexOf(s_modifierOrder, other.Kind()) < rank).Count();
                 return modifiers.Insert(insertAt, Token(modifier));
             });
+
+    private static bool Excludes(SyntaxKind added, SyntaxKind present) => added switch
+    {
+        SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword or SyntaxKind.VirtualKeyword => present == SyntaxKind.SealedKeyword,
+        _ => false,
+    };
 
     private static bool CanHave(MemberDeclarationSyntax declaration, SyntaxKind modifier) => declaration.Kind() switch
     {
@@ -60,7 +67,7 @@ internal static class DeclarationEditing
         var kind = SyntaxFacts.GetKeywordKind(visibility);
         return s_visibilities.Contains(kind)
             ? declaration.EditModifiers(modifiers => SyntaxFactory.TokenList(modifiers
-                .Where(static modifier => !s_visibilities.Contains(modifier.Kind()))
+                .Where(static modifier => !s_visibilities.Contains(modifier.Kind()) && !modifier.IsKind(SyntaxKind.FileKeyword))
                 .Prepend(Token(kind))))
             : declaration;
     }
@@ -183,15 +190,7 @@ internal static class DeclarationEditing
         }
 
         var line = declaration.EndOfLine();
-        if (type.OpenBraceToken.IsMissing || type.OpenBraceToken.IsKind(SyntaxKind.None))
-        {
-            // class C;
-            type = type
-                .WithOpenBraceToken(SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithLeadingTrivia(line).WithTrailingTrivia(line))
-                .WithCloseBraceToken(SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(type.SemicolonToken.TrailingTrivia))
-                .WithSemicolonToken(default);
-        }
-
+        type = type.WithBraces(line);
         var leading = type.Members.Count == 0
             ? type.OpenBraceToken.TrailingTrivia.Any(SyntaxKind.EndOfLineTrivia) ? SyntaxFactory.TriviaList() : SyntaxFactory.TriviaList(line)
             : type.Members.Last().GetTrailingTrivia().Any(SyntaxKind.EndOfLineTrivia)
@@ -206,7 +205,16 @@ internal static class DeclarationEditing
             .WithAdditionalAnnotations(Formatter.Annotation);
     }
 
-    /// <summary>Add a public constructor without parameters, after the fields.</summary>
+    // class C;
+    private static TypeDeclarationSyntax WithBraces(this TypeDeclarationSyntax type, SyntaxTrivia line) =>
+        !type.OpenBraceToken.IsMissing && !type.OpenBraceToken.IsKind(SyntaxKind.None)
+            ? type
+            : type
+                .WithOpenBraceToken(SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithLeadingTrivia(line).WithTrailingTrivia(line))
+                .WithCloseBraceToken(SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(type.SemicolonToken.TrailingTrivia))
+                .WithSemicolonToken(default);
+
+    /// <summary>Add a public constructor without parameters, after the fields, or make the existing one public.</summary>
     public static MemberDeclarationSyntax AddConstructor(this MemberDeclarationSyntax declaration)
     {
         if (declaration is not TypeDeclarationSyntax type)
@@ -214,6 +222,13 @@ internal static class DeclarationEditing
             return declaration;
         }
 
+        if (type.Members.OfType<ConstructorDeclarationSyntax>().FirstOrDefault(static made =>
+            made.ParameterList.Parameters.Count == 0 && !made.Modifiers.Any(SyntaxKind.StaticKeyword)) is { } existing)
+        {
+            return type.ReplaceNode(existing, existing.SetVisibility("public"));
+        }
+
+        type = type.WithBraces(declaration.EndOfLine());
         var constructor = SyntaxFactory.ConstructorDeclaration(type.Identifier.WithoutTrivia())
             .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
             .WithBody(SyntaxFactory.Block());

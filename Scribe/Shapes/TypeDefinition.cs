@@ -24,7 +24,9 @@ internal sealed class TypeDefinition : ShapeDefinition
         bool includesReferences,
         string? name = null)
     {
-        _alternatives = alternatives;
+        _alternatives = name is null
+            ? alternatives
+            : alternatives.Select(rules => rules with { Checks = rules.Checks.Select(check => check.CalledA(name)).ToImmutableArray() }).ToImmutableArray();
         _fusion = fusion;
         _name = name;
         IncludesReferences = includesReferences;
@@ -72,7 +74,7 @@ internal sealed class TypeDefinition : ShapeDefinition
 
     protected override ShapeDefinition Without(ICollection<ShapeCheck> checks) =>
         new TypeDefinition(
-            ImmutableArray.Create(_alternatives[0] with { Checks = _alternatives[0].Checks.RemoveAll(checks.Contains) }),
+            ImmutableArray.Create(_alternatives[0] with { Checks = _alternatives[0].Checks.RemoveAll(check => checks.Contains(check.Unnamed)) }),
             fusion: null, IncludesReferences, _name);
 
     public override string Describe(bool plural) =>

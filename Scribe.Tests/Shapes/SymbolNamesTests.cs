@@ -29,6 +29,12 @@ public class SymbolNamesTests
         files["App.class.g.cs"].ShouldContain("typeof(global::App.@class)");
     }
 
+    [Fact]
+    public void Names_that_differ_only_in_case_get_different_files() =>
+        new TestProject("namespace App { interface IWidget; class Id<T> : IWidget; class ID<T> : IWidget; class Third : IWidget; } namespace app { class X : App.IWidget; }")
+            .Generate(new NamesGenerator()).AssertCompiles().Files.Keys
+            .Select(static name => name.ToUpperInvariant()).Distinct().Count().ShouldBe(4);
+
 #pragma warning disable RS1036, RS1038, RS1041 // Only used in this test
     [Generator(LanguageNames.CSharp)]
     private sealed class NamesGenerator : IIncrementalGenerator

@@ -209,9 +209,33 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
     {
         string[] names = [Shape.ValidName(typeName), .. (otherTypeNames ?? []).Select(Shape.ValidName)];
         return With(
-            usage => Owners(usage).Any(type => type.AllInterfaces.Concat(SelfAndBases(type))
-                .Any(candidate => names.Any(name => MetadataName.Matches(candidate, name)))),
+            usage => Owners(usage).Any(type => SelfAndBases(type).Concat(type.AllInterfaces).Any(candidate =>
+                names.Any(name => MetadataName.Matches(candidate, name))
+                && (usage.Extended is not null || Has(candidate, type, usage.Member!)))),
             names);
+    }
+
+    // A class that implements IDisposable can have a Reset. That one isn't a member of IDisposable.
+    private static bool Has(INamedTypeSymbol owner, INamedTypeSymbol type, ISymbol member) =>
+        SelfAndOverridden(member).Any(declared => SelfAndBases(owner).Concat(owner.AllInterfaces).Any(candidate =>
+            SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, declared.ContainingType.OriginalDefinition)))
+        || (owner.TypeKind == TypeKind.Interface
+            && owner.GetMembers().Any(promised =>
+                type.FindImplementationForInterfaceMember(promised) is { } found
+                && SelfAndOverridden(member).Contains(found, SymbolEqualityComparer.Default)));
+
+    private static IEnumerable<ISymbol> SelfAndOverridden(ISymbol member)
+    {
+        for (var current = member; current is not null; current = current switch
+        {
+            IMethodSymbol method => method.OverriddenMethod,
+            IPropertySymbol property => property.OverriddenProperty,
+            IEventSymbol raised => raised.OverriddenEvent,
+            _ => null,
+        })
+        {
+            yield return current;
+        }
     }
 
     /// <summary>Look only at members whose name matches a regular expression.</summary>
@@ -537,7 +561,21 @@ internal sealed class Usage
 
     /// <summary>The type that <see cref="Member"/> extends, if it is an extension method.</summary>
     public ITypeSymbol? Extended =>
-        Member is IMethodSymbol { IsExtensionMethod: true } method ? (method.ReducedFrom ?? method).Parameters[0].Type : null;
+        Member switch
+        {
+            IMethodSymbol { IsExtensionMethod: true } method => (method.ReducedFrom ?? method).Parameters[0].Type,
+            // A static member of an extension block has no parameter to look at, only the type in front of it.
+            { IsStatic: true, ContainingType.TypeKind: ExtensionBlock } => Unwrapped(Operation.Syntax) is MemberAccessExpressionSyntax access
+                ? Operation.SemanticModel?.GetSymbolInfo(access.Expression).Symbol as ITypeSymbol
+                : null,
+            _ => null,
+        };
+
+    // TypeKind.Extension, which Roslyn has since 5.0.
+    private const TypeKind ExtensionBlock = (TypeKind)14;
+
+    private static SyntaxNode Unwrapped(SyntaxNode syntax) =>
+        syntax is InvocationExpressionSyntax call ? call.Expression : syntax;
 
     /// <summary>For messages: the type that <see cref="Member"/> is used on.</summary>
     public string Owner => (Instance?.Type ?? Extended ?? Member?.ContainingType)?.Name ?? "";
