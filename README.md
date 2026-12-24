@@ -12,7 +12,18 @@ Scribe has two main parts. **Shapes** describe what code must look like. From on
 
 ## Getting Started
 
-This makes a small rule library: every `IWidget` has to be sealed.
+The quickest way, with the .NET SDK 10:
+
+```bash
+dotnet new install BulletsForHumanity.Scribe.Templates
+dotnet new scribe -n Shop.Rules --prefix SHOP
+```
+
+This gives you a library with rules, code fixes and a generator, its tests, and a sample app that breaks a rule on purpose. For rules that only your own solution needs, add `--local`. More in [Scribe.Templates](Scribe.Templates/README.md).
+
+### Step by Step
+
+This makes a small rule library by hand: every `IWidget` has to be sealed.
 
 **1.** Add a `global.json` to your solution root:
 
@@ -243,6 +254,8 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | [**Scribe.Testing**](Scribe.Testing/README.md) | Test helpers for analyzers, generators and code fixes, in its own package |
 | [**Marked methods and conditions**](docs/writing-generators.md#filling-a-marked-method) | Fill in a partial method, or write a file only when a package or setting is there |
 | [**Ready-made implementations**](docs/writing-generators.md#ready-made-implementations) | Parsing, formatting, comparison and JSON for types that wrap a value |
+| [**Templates**](Scribe.Templates/README.md) | `dotnet new scribe` starts a library with tests and a sample |
+| [**Skill**](Scribe/skills/scribe/SKILL.md) | Teaches coding agents to use Scribe. It is in the package, and `dotnet-package-skills install` copies it into your repository |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` marker substitution for structural shells |
@@ -260,6 +273,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | ------- | --------------- |
 | [Writing Generators with Quill](docs/writing-generators.md) | How to structure a generator using the Transform → Register → Render pattern |
 | [Project Setup & Infrastructure](docs/project-setup.md) | .csproj configuration, packaging, LocalDev multi-repo workflow |
+| [Gallery](docs/gallery.md) | Well-known generators and analyzers, rewritten in a few lines |
 | [The Shape DSL](docs/dsl.md) | How to describe types once and use that in analyzers, generators and code fixes |
 | [Glossary](docs/glossary.md) | Definitions of the Shape and Quill terms |
 | [Quill Feature Reference](docs/quill-reference.md) | Complete API reference for every Quill method and scope type |

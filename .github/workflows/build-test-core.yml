@@ -8,6 +8,7 @@ on:
       - 'Scribe.Fixes/**'
       - 'Scribe.Ink/**'
       - 'Scribe.Scriptorium/**'
+      - 'Scribe.Templates/**'
       - 'Scribe.Testing/**'
       - 'Scribe.Tests/**'
       - 'Scribe.slnx'
@@ -24,6 +25,7 @@ on:
       - 'Scribe.Fixes/**'
       - 'Scribe.Ink/**'
       - 'Scribe.Scriptorium/**'
+      - 'Scribe.Templates/**'
       - 'Scribe.Testing/**'
       - 'Scribe.Tests/**'
       - 'Scribe.slnx'
@@ -137,6 +139,7 @@ jobs:
           dotnet pack Scribe/Scribe.csproj             --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Fixes/Scribe.Fixes.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Ink/Scribe.Ink.csproj     --configuration Release --no-build --output .artifacts/packages
+          dotnet pack Scribe.Templates/Scribe.Templates.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Testing/Scribe.Testing.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Scriptorium/Scribe.Scriptorium.csproj --configuration Release --no-build --output .artifacts/packages
 

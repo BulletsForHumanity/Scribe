@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Template_Rules.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BulletsForHumanity.Scribe.Fixes" Version="0.0.0-scribe" />
+    <PackageReference Include="BulletsForHumanity.Scribe.Testing" Version="0.0.0-scribe" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <ProjectReference Include="../Template-Rules/Template-Rules.csproj" />
+    <Using Include="Scribe.Testing" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

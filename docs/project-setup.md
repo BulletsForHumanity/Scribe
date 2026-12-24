@@ -6,6 +6,8 @@ This guide covers how to configure a source generator or analyzer project that u
 
 ## Scribe SDK (Recommended)
 
+To start a new library, use the [template](../Scribe.Templates/README.md): `dotnet new scribe -n Shop.Rules`. This page explains what it sets up, and how to add it to a project you have.
+
 The simplest way to set up a generator or analyzer project is with the **Scribe SDK**. It handles all boilerplate automatically.
 
 ### 1. Add a `global.json`

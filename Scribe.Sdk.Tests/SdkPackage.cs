@@ -40,7 +40,8 @@ public sealed class SdkPackage : IAsyncLifetime
     {
         var workspace = new Workspace(
             Path.Combine(_root, Guid.NewGuid().ToString("N")[..8]),
-            Path.Combine(_root, "packages")
+            Path.Combine(_root, "packages"),
+            _version
         );
 
         // The feed is the only source for the SDK, so a published version can't stand in for it.

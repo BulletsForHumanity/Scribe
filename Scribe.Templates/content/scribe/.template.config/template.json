@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Max Obrist",
+  "classifications": ["Roslyn", "Analyzer", "Source Generator"],
+  "identity": "BulletsForHumanity.Scribe.Templates.Library",
+  "groupIdentity": "BulletsForHumanity.Scribe.Library",
+  "name": "Scribe rule library",
+  "description": "Your own C# rules with code fixes and a source generator, with tests and a sample app that shows them.",
+  "shortName": "scribe",
+  "tags": { "language": "C#", "type": "solution" },
+  "sourceName": "Template-Rules",
+  "defaultName": "Shop.Rules",
+  "preferNameDirectory": true,
+  "symbols": {
+    "prefix": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "The letters that your rule IDs start with, such as SHOP for SHOP001. Taken from the first word of the name if you leave it out."
+    },
+    "no-generator": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Only rules and code fixes, no source generator."
+    },
+    "local": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Only one project, for rules of the solution you are in. It isn't published, and is added to the solution."
+    },
+    "generator": { "type": "computed", "value": "(!no-generator)" },
+    "derivedPrefix": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "prefix"
+    },
+    "rulePrefix": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": { "sourceVariableName": "prefix", "fallbackVariableName": "derivedPrefix" },
+      "replaces": "TMPL"
+    },
+    "scribeVersion": {
+      "type": "generated",
+      "generator": "constant",
+      "parameters": { "value": "SCRIBE_VERSION" },
+      "replaces": "0.0.0-scribe"
+    },
+    "scribeSdkVersion": {
+      "type": "generated",
+      "generator": "constant",
+      "parameters": { "value": "SCRIBE_SDK" },
+      "replaces": "0.0.0-sdk"
+    }
+  },
+  "forms": {
+    "firstWord": { "identifier": "replace", "pattern": "[^A-Za-z].*$", "replacement": "" },
+    "upper": { "identifier": "upperCaseInvariant" },
+    "orRule": { "identifier": "replace", "pattern": "^$", "replacement": "RULE" },
+    "prefix": { "identifier": "chain", "steps": ["firstWord", "upper", "orRule"] }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(local)",
+          "exclude": ["Template-Rules.slnx", "global.json", "README.md", "Template-Rules.Tests/**", "Template-Rules.Sample/**"],
+          "rename": { "Template-Rules/": "" }
+        },
+        { "condition": "(generator)", "exclude": ["**/Handler*"] },
+        { "condition": "(!generator)", "exclude": ["**/Key*"] }
+      ]
+    }
+  ],
+  "primaryOutputs": [
+    { "condition": "(local)", "path": "Template-Rules.csproj" }
+  ],
+  "postActions": [
+    {
+      "condition": "(local)",
+      "description": "Add the project to the solution",
+      "manualInstructions": [{ "text": "Run 'dotnet sln add' with the new project." }],
+      "actionId": "D396686C-DE0E-4DE6-906D-291CD29FC5DE",
+      "args": { "primaryOutputIndexes": "0" },
+      "continueOnError": true
+    },
+    {
+      "condition": "(local)",
+      "description": "Use the rules in your projects",
+      "manualInstructions": [
+        { "text": "Add this to each project that the rules are for: <ProjectReference Include='path/to/the/new.csproj' OutputItemType='Analyzer' ReferenceOutputAssembly='false' />" }
+      ],
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true
+    },
+    {
+      "condition": "(!local)",
+      "description": "Try it",
+      "manualInstructions": [
+        { "text": "Go to the new folder and run 'dotnet build'. The sample breaks one of your rules on purpose." }
+      ],
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true
+    }
+  ]
+}

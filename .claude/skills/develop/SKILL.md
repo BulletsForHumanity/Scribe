@@ -9,7 +9,7 @@ Scribe ships two products from this repository, with separate versions and relea
 
 | You are changing | Product | Read |
 | --- | --- | --- |
-| `Scribe/` (except `build/`), `Scribe.Fixes/`, `Scribe.Testing/`, `Scribe.Ink/`, `Scribe.Scriptorium/` | Library: `BulletsForHumanity.Scribe`, `.Scribe.Fixes` and `.Scribe.Testing`, always with the same version | [library.md](library.md) |
+| `Scribe/` (except `build/`), `Scribe.Fixes/`, `Scribe.Testing/`, `Scribe.Templates/`, `Scribe.Ink/`, `Scribe.Scriptorium/` | Library: `BulletsForHumanity.Scribe`, `.Scribe.Fixes`, `.Scribe.Testing` and `.Scribe.Templates`, always with the same version | [library.md](library.md) |
 | `Scribe.Sdk/`, `Scribe/build/` | SDK, `BulletsForHumanity.Scribe.Sdk` | [sdk.md](sdk.md) |
 
 `Scribe/build/Scribe.LocalDev.*` ships in both packages, so a change there affects both.
@@ -45,6 +45,8 @@ The docs are part of the change. Search `docs/`, both READMEs and `.claude/CLAUD
 | Quill | `docs/quill-reference.md`; `docs/architecture-quill.md` if the mechanism changed |
 | Shapes | `docs/dsl.md`. `DslDocumentationTests` compiles and runs its C# examples |
 | Code fixes, test kit | `Scribe.Fixes/README.md`, `Scribe.Testing/README.md` |
+| Templates | `Scribe.Templates/README.md`. `TemplatesTests` in `Scribe.Sdk.Tests` creates and builds them |
+| Public API that users call often | `Scribe/skills/scribe/SKILL.md`, which ships in the package, `docs/gallery.md` and the templates in `Scribe.Templates/content`. Tests compile all three |
 | How a generator is written | `docs/writing-generators.md` |
 | SDK properties, items or packaging | `Scribe.Sdk/README.md` and `docs/project-setup.md`; `docs/architecture-infrastructure.md` if the mechanism changed |
 | LocalDev | `docs/project-setup.md`, `docs/architecture-infrastructure.md` |

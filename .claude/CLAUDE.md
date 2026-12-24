@@ -45,7 +45,8 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: markers, rules, counting, relations, what code does |
 | [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide, marked methods, conditional output, ready-made implementations, performance |
 | [Project Setup](../docs/project-setup.md) | .csproj configuration, packaging, Stubs, LocalDev multi-repo workflow with automatic local NuGet resolution |
-| [Scribe.Fixes](../Scribe.Fixes/README.md), [Scribe.Testing](../Scribe.Testing/README.md) | The code-fix package and the test kit |
+| [Gallery](../docs/gallery.md) | Well-known generators and analyzers, written with Scribe |
+| [Scribe.Fixes](../Scribe.Fixes/README.md), [Scribe.Testing](../Scribe.Testing/README.md), [Scribe.Templates](../Scribe.Templates/README.md) | The code-fix package, the test kit and the `dotnet new` templates |
 | [Quill Reference](../docs/quill-reference.md) | Complete Quill API reference |
 | [Architecture: Quill](../docs/architecture-quill.md) | Internal architecture of the Quill builder |
 | [Architecture: Infrastructure](../docs/architecture-infrastructure.md) | Build system internals — LocalDev props/targets, override file generation, version suffixing |

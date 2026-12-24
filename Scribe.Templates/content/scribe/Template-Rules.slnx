@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Template-Rules/Template-Rules.csproj" />
+  <Project Path="Template-Rules.Sample/Template-Rules.Sample.csproj" />
+  <Project Path="Template-Rules.Tests/Template-Rules.Tests.csproj" />
+</Solution>

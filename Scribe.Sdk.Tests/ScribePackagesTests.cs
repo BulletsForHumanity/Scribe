@@ -63,23 +63,24 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         return workspace.RunInAsync("Old", "build");
     }
 
-    private static async Task<string> PackScribeAsync(Workspace workspace)
+    internal static async Task<string> PackScribeAsync(Workspace workspace, params string[] others)
     {
         var feed = Path.Combine(workspace.Root, "scribe");
 
         // Packing Scribe builds its companion, but doesn't restore it. A fresh checkout has nothing restored yet.
         (await Tool.RunAsync(
             SdkPackage.RepositoryRoot, null, "restore", Path.Combine("Scribe.Ink", "Scribe.Ink.csproj"))).ShouldSucceed();
-        foreach (var project in new[] { "Scribe", "Scribe.Fixes" })
+        foreach (var project in others.Prepend("Scribe.Fixes").Prepend("Scribe"))
         {
             (await Tool.RunAsync(
-                SdkPackage.RepositoryRoot, null, "pack", Path.Combine(project, project + ".csproj"), "-c", "Release", "-o", feed))
+                SdkPackage.RepositoryRoot, null, "pack", Path.Combine(project, project + ".csproj"), "-c", "Release", "-o", feed,
+                "-p:TemplateSdkVersion=" + workspace.SdkVersion))
                 .ShouldSucceed();
         }
 
         var version = Path.GetFileNameWithoutExtension(
             Directory.GetFiles(feed, "BulletsForHumanity.Scribe.Fixes.*.nupkg").Single())["BulletsForHumanity.Scribe.Fixes.".Length..];
-        workspace.AddFeed("scribe", feed, "BulletsForHumanity.Scribe", "BulletsForHumanity.Scribe.Fixes");
+        workspace.AddFeed("scribe", feed, ["BulletsForHumanity.Scribe", "BulletsForHumanity.Scribe.Fixes", .. others.Select(static other => "BulletsForHumanity." + other)]);
         return version;
     }
 
@@ -88,9 +89,15 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
     {
         using var workspace = sdk.CreateWorkspace();
         var version = await PackScribeAsync(workspace);
+        using (var package = await System.IO.Compression.ZipFile.OpenReadAsync(
+            Path.Combine(workspace.Root, "scribe", $"BulletsForHumanity.Scribe.{version}.nupkg"), TestContext.Current.CancellationToken))
+        {
+            package.GetEntry("skills/scribe/SKILL.md").ShouldNotBeNull("The skill for coding agents is missing");
+        }
+
         var readme = await File.ReadAllTextAsync(
             Path.Combine(SdkPackage.RepositoryRoot, "README.md"), TestContext.Current.CancellationToken);
-        var blocks = readme[readme.IndexOf("## Getting Started", StringComparison.Ordinal)..].ReplaceLineEndings("\n")
+        var blocks = readme[readme.IndexOf("### Step by Step", StringComparison.Ordinal)..].ReplaceLineEndings("\n")
             .Split("```").Where(static (_, index) => index % 2 == 1)
             .Select(static block => block[(block.IndexOf('\n', StringComparison.Ordinal) + 1)..]).ToArray();
         workspace.Write("Rules/Rules.csproj", blocks[1].Replace("0.6.*", version, StringComparison.Ordinal));

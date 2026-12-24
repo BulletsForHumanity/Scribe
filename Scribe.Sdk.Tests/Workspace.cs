@@ -7,8 +7,9 @@ public sealed class Workspace : IDisposable
 {
     private readonly string _nugetPackages;
 
-    public Workspace(string root, string nugetPackages)
+    public Workspace(string root, string nugetPackages, string sdkVersion)
     {
+        SdkVersion = sdkVersion;
         Root = root;
         _nugetPackages = nugetPackages;
         Directory.CreateDirectory(Repository);
@@ -17,6 +18,8 @@ public sealed class Workspace : IDisposable
     }
 
     public string Root { get; }
+
+    public string SdkVersion { get; }
 
     public string Repository => Path.Combine(Root, "repo");
 
