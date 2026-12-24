@@ -47,6 +47,7 @@ internal static class DeclarationEditing
 
     private static bool CanHave(MemberDeclarationSyntax declaration, SyntaxKind modifier) => declaration.Kind() switch
     {
+        _ when modifier == SyntaxKind.PublicKeyword => true,
         SyntaxKind.EnumDeclaration or SyntaxKind.DelegateDeclaration => false,
         SyntaxKind.StructDeclaration or SyntaxKind.RecordStructDeclaration =>
             modifier is SyntaxKind.PartialKeyword or SyntaxKind.ReadOnlyKeyword,
