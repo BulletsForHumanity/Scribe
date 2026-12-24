@@ -71,6 +71,15 @@ public class UsageShapeTests
             """);
 
     [Fact]
+    public Task Calls_can_be_on_every_type_of_a_shape() =>
+        Check(
+            Stencil.Calls().On(Stencil.Types().Implementing("System.IDisposable")).MustNotExist("T1"),
+            """
+            class Resource : IDisposable { public void Dispose() { } public void Reset() { } public static Resource Create() => new(); }
+            class C { void M(Resource r, object o) { r.{|T1:Reset|}(); r.{|T1:Dispose|}(); Resource.{|T1:Create|}(); o.ToString(); } }
+            """);
+
+    [Fact]
     public Task Calls_can_be_on_one_of_several_types() =>
         Check(
             Stencil.Calls().On("Shop.IStore", "Shop.ICache").Named("^(Load|Clear)$").MustNotExist("T1"),

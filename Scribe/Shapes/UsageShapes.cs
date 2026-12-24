@@ -181,7 +181,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
     private protected static CheckFinding Finding(params string[] args) => new(EquatableArray.Create(args));
 
-    private static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
+    private protected static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
         places is null || places.Length == 0 || places.Contains(null!)
             ? throw new ArgumentException("At least one shape is needed, and none may be null.", nameof(places))
             : places.Select(static place => place.Definition).ToArray();
@@ -213,6 +213,20 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
                 names.Any(name => MetadataName.Matches(candidate, name))
                 && (usage.Extended is not null || Has(candidate, type, usage.Member!)))),
             names);
+    }
+
+    /// <summary>
+    ///     Look only at members of types that match <paramref name="type"/>, whether they are declared there or
+    ///     only used on one. Only the markers of the shape count.
+    /// </summary>
+    /// <param name="type">For example every type that implements an interface.</param>
+    /// <param name="otherTypes">More shapes. A match of any of them will do.</param>
+    public TSelf On(TypeShape type, params TypeShape[] otherTypes)
+    {
+        var definitions = DefinitionsOf([type, .. otherTypes ?? []]);
+        return With(
+            usage => Owners(usage).Any(owner => definitions.Any(definition => definition.AppliesTo(owner, usage.Compilation))),
+            definitions.SelectMany(static definition => definition.NamedTypes));
     }
 
     // A class that implements IDisposable can have a Reset. That one isn't a member of IDisposable.

@@ -117,6 +117,30 @@ public sealed partial class Relation : RuleSource
                 new DiagnosticSpec(id, title, message),
                 (link, _, _) => predicate(link.Source, link.Target) ? null : Names(link));
 
+    /// <summary>Add your own rule that needs the compilation, or whose message says more than the two names.</summary>
+    /// <param name="predicate">Whether the source and the target are fine together.</param>
+    /// <param name="id">Diagnostic ID.</param>
+    /// <param name="title">One-line title.</param>
+    /// <param name="message">Message.</param>
+    /// <param name="messageArgs">What <paramref name="message"/> names. Without it, the source and the target.</param>
+    /// <param name="severity">Severity.</param>
+    public Relation Check(
+        Func<ISymbol, INamedTypeSymbol, Compilation, bool> predicate,
+        string id,
+        string title,
+        string message,
+        Func<ISymbol, INamedTypeSymbol, Compilation, EquatableArray<string>>? messageArgs = null,
+        DiagnosticSeverity severity = DiagnosticSeverity.Warning) =>
+        predicate is null
+            ? throw new ArgumentNullException(nameof(predicate))
+            : ForEachLink(
+                null,
+                severity,
+                new DiagnosticSpec(id, title, message),
+                (link, compilation, _) => predicate(link.Source, link.Target, compilation)
+                    ? null
+                    : messageArgs?.Invoke(link.Source, link.Target, compilation) ?? Names(link));
+
     /// <summary>
     ///     The types that <paramref name="source"/> points at, for an analyzer of your own. It is empty when
     ///     <paramref name="source"/> doesn't match the relation's source.

@@ -246,6 +246,7 @@ public static readonly Relation HandlerPlacement =
 | `MustNotRepeat()` | No target twice from the same source. With several paths, that also means only one of these attributes for each target |
 | `MustNotLoop()` | The links never lead back to the start |
 | `MustBeNamed(target => …)` | The name follows from the target |
+| `Check((source, target) => …)` | Your own condition for the two |
 
 `Through` is for a link that starts at a member. Here an event names the aggregate that applies it, and a method of that aggregate has to name the event:
 
@@ -321,7 +322,9 @@ public static readonly LambdaShape LostError =
 | `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
-`On` and `NotInside` take several types or shapes, and any of them will do. In your own messages, `{0}` is what is used. For calls and other uses of a member, the last argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
+`On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
+
+In your own messages, `{0}` is what is used. For calls and other uses of a member, the last argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
 
 These rules see one place at a time and don't follow values through a method.
 

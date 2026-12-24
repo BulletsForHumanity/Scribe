@@ -246,6 +246,19 @@ public class RelationTests
             "class Pay : ICommand { } class PayHandler : Handler<Pay> { } class Other : {|T1:Handler<Pay>|} { }");
 
     [Fact]
+    public async Task Your_own_rule_can_say_more_than_the_two_names()
+    {
+        var rule = s_handles.Check(
+            static (_, _, compilation) => compilation.GetTypeByMetadataName("Missing") is not null,
+            "T1", "Title", "{0}/{1}", static (handler, command, _) => EquatableArray.Create(command.Name, handler.Name + "!"));
+
+        var found = await new TestProject(Contracts + "class Pay : ICommand { } class A : Handler<Pay> { }")
+            .AnalyzeAsync(new ShapeAnalyzer(rule));
+
+        found.ShouldHaveSingleItem().GetMessage(null).ShouldBe("Pay/A!");
+    }
+
+    [Fact]
     public void A_generator_gets_a_model_for_every_link()
     {
         var project = new TestProject(Contracts + """
