@@ -9,7 +9,8 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Scribe.Ink;
 
 /// <summary>
-///     SCRIBE905 — flags an ID that an author gives a rule, when it is in the range of the built-in rules.
+///     SCRIBE905 — flags an ID that an author gives a rule, when it is in the range that Scribe reserves for
+///     built-in rules, whether or not a rule uses it yet.
 ///     Two rules with one ID can't be configured apart.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -17,14 +18,14 @@ public sealed class ReservedRuleIdAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "SCRIBE905";
 
-    private const int Reserved = 500;
+    private const int Reserved = 1000;
 
     private static readonly Regex s_id = new("^([A-Za-z][A-Za-z0-9_]*?)([0-9]{3,8})$", RegexOptions.CultureInvariant);
 
     private static readonly DiagnosticDescriptor Descriptor = new(
         id: DiagnosticId,
         title: "Rule ID is reserved for built-in rules",
-        messageFormat: "'{0}' is in the range of the built-in rules, {1} to {2}. Use another ID, or give the built-in rules another range with ScribeRuleIds.",
+        messageFormat: "'{0}' is in the range that is reserved for built-in rules, {1} to {2}. Use another ID, or give the built-in rules another range with ScribeRuleIds.",
         category: "Scribe.Shape",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

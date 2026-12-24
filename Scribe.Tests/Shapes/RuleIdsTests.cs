@@ -36,7 +36,7 @@ public class RuleIdsTests
         Ids("""[assembly: Scribe.RuleIds("SHOP000")] """ + rules).ShouldAllBe(static id => id.StartsWith("SHOP") && id.Length == 7 || id == "OWN1");
         Ids("""[assembly: Scribe.RuleIds("SHOP0000")] """ + rules).ShouldContain("SHOP0005");
         Ids("""[assembly: Scribe.RuleIds("X2_9000")] """ + rules).ShouldContain("X2_9005");
-        foreach (var wrong in new[] { "SHOP", "SHOP00", "9000", "SHOP900", "SH-000" })
+        foreach (var wrong in new[] { "SHOP", "SHOP00", "9000", "SHOP900", "SHOP9500", "SH-000" })
         {
             Should.Throw<Exception>(() => Ids($"[assembly: Scribe.RuleIds(\"{wrong}\")] " + rules))
                 .GetBaseException().Message.ShouldContain($"The first rule ID '{wrong}'");

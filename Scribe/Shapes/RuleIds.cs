@@ -13,10 +13,8 @@ internal static class RuleIds
 {
     private const string Default = "SCRIBE";
 
-    // Built-in rules have numbers below this.
-    private const int Count = 500;
-
-    private static readonly Regex s_pattern = new("^([A-Za-z][A-Za-z0-9_]*?)([0-9]{3,8})$", RegexOptions.CultureInvariant);
+    // Scribe owns the 1000 IDs that start here, so built-in rules always have three digits.
+    private static readonly Regex s_pattern = new("^([A-Za-z][A-Za-z0-9_]*?)([0-9]{0,5}000)$", RegexOptions.CultureInvariant);
 
     /// <summary>The first ID that <paramref name="author"/> gives to the built-in rules, or <see langword="null"/>.</summary>
     public static string? Of(Assembly author)
@@ -26,10 +24,10 @@ internal static class RuleIds
             return null;
         }
 
-        return s_pattern.Match(first) is { Success: true } match && Format(match, Count - 1).Length == first.Length
+        return s_pattern.IsMatch(first)
             ? first
             : throw new InvalidOperationException(
-                $"The first rule ID '{first}' of {author.GetName().Name} must be letters and then at least three digits, with room for {Count} IDs: SHOP000, SHOP0000 or SHOP9000.");
+                $"The first rule ID '{first}' of {author.GetName().Name} must be a name and a number that ends in 000, such as SHOP9000 or SHOP000.");
     }
 
     public static string Apply(string? first, string id) =>

@@ -68,7 +68,7 @@ Set these in the project file of your analyzer or generator:
 
 | Setting | Does |
 | --- | --- |
-| `<ScribeRuleIds>SHOP000</ScribeRuleIds>` | Reports the built-in rules as `SHOP005` instead of `SCRIBE005`. The value is the ID they count from, so `SHOP9000` gives `SHOP9005`. An ID that you give a rule yourself stays as it is. More in [Rules](dsl.md#rules) |
+| `<ScribeRuleIds>SHOP9000</ScribeRuleIds>` | Reports the built-in rules as `SHOP9005` instead of `SCRIBE005`, and reserves `SHOP9000` to `SHOP9999` for Scribe. An ID that you give a rule yourself stays as it is. More in [Rules](dsl.md#rules) |
 | `<ScribeHeader>false</ScribeHeader>` | Leaves the decorative header and the closing line out of generated files |
 | `<ScribeProjectProperty Include="ShopHubs" />` (an item) | Lets your generator read `$(ShopHubs)` of the projects that use it, with [`Condition.ProjectProperty`](writing-generators.md#output-that-depends-on-the-project). Needs the SDK |
 

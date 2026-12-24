@@ -53,7 +53,7 @@ What a generator needs to know about one match, as a record that compares by val
 
 ### Rule IDs
 
-The IDs that your users see for the built-in rules. `<ScribeRuleIds>SHOP000</ScribeRuleIds>` turns `SCRIBE005` into `SHOP005`.
+The IDs that your users see for the built-in rules. `<ScribeRuleIds>SHOP9000</ScribeRuleIds>` turns `SCRIBE005` into `SHOP9005`.
 
 ### Code fix
 

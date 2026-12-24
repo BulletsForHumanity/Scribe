@@ -88,15 +88,15 @@ The first word says how serious it is:
 
 There are rules for modifiers, visibility, kinds, names, namespaces, base types, interfaces, attributes, return types, parameters and accessors. The editor lists them after `Must`.
 
-Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file says which IDs your users see instead. It is the ID that the built-in rules count from:
+Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file says which IDs your users see instead. It is the first of 1,000 IDs that you reserve for Scribe, and it ends in `000`:
 
-| Setting | `MustBeSealed` reports |
-| --- | --- |
-| `SHOP000` | `SHOP005` |
-| `SHOP0000` | `SHOP0005` |
-| `SHOP9000` | `SHOP9005` |
+| Setting | `MustBeSealed` reports | Reserved for Scribe |
+| --- | --- | --- |
+| `SHOP9000` | `SHOP9005` | `SHOP9000` to `SHOP9999` |
+| `SHOP0000` | `SHOP0005` | `SHOP0000` to `SHOP0999` |
+| `SHOP000` | `SHOP005` | `SHOP000` to `SHOP999`, so every ID with three digits |
 
-The built-in rules use 500 IDs from there. Give your own rules any other ID, such as `SHOP500` with the first setting. `SCRIBE905` warns about one inside the range.
+Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it.
 
 | Numbers | Rules about |
 | --- | --- |
@@ -113,8 +113,8 @@ To change one rule, pass the ID, or a `DiagnosticSpec` for its message and sever
 public static readonly TypeShape Command =
     Stencil.Types()
         .Implementing("Shop.ICommand")
-        .MustBeSealed("SHOP500")
-        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP501", Message: "Name '{0}' has to end with Command"))
+        .MustBeSealed("SHOP1000")
+        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP1001", Message: "Name '{0}' has to end with Command"))
         .CalledA("command");
 ```
 
@@ -127,7 +127,7 @@ public static readonly TypeShape ImmutableEvent =
     Stencil.Types().Implementing("Shop.IEvent").CheckEach(
         find: static (type, _, _) => type.GetMembers().OfType<IPropertySymbol>()
             .Where(static property => property.SetMethod is { IsInitOnly: false }),
-        id: "SHOP502",
+        id: "SHOP1002",
         title: "Events don't change",
         message: "'{0}.{1}' must not have a setter",
         messageArgs: static (type, property) => EquatableArray.Create(type.Name, property.Name),
@@ -142,8 +142,8 @@ public static readonly TypeShape ImmutableEvent =
 public static readonly TypeShape Query =
     Stencil.Types().Implementing("Shop.IQuery").When(
         it => it.OfKind(TypeKinds.Class | TypeKinds.Record),
-        then => then.MustBeSealed("SHOP503"),
-        otherwise => otherwise.MustBeReadOnly("SHOP504"));
+        then => then.MustBeSealed("SHOP1003"),
+        otherwise => otherwise.MustBeReadOnly("SHOP1004"));
 ```
 
 `Stencil.OneOf(a, b)` accepts a type that follows the rules of any of the shapes, and reports once when it follows none.
@@ -176,7 +176,7 @@ public static readonly TypeShape Handler =
     Stencil.Types()
         .DerivedFrom("Shop.Handler`1")
         .Concrete()
-        .MustHaveExactly(1, "SHOP505", s_handleAsync, s_handle)
+        .MustHaveExactly(1, "SHOP1005", s_handleAsync, s_handle)
         .CalledA("handler");
 ```
 
@@ -188,8 +188,8 @@ A member shape can also have rules of its own. `DeclaredIn` skips other places, 
 public static readonly MethodShape Applies =
     Stencil.Methods()
         .WithAttribute("Shop.AppliesAttribute`1")
-        .MustBeDeclaredIn(Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate"), "SHOP506")
-        .MustReturn("void", "SHOP507");
+        .MustBeDeclaredIn(Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate"), "SHOP1006")
+        .MustReturn("void", "SHOP1007");
 ```
 
 `Having(a)` is the marker form: only types that contain a match of `a`.
@@ -202,11 +202,11 @@ Describe an attribute once and use it on any shape:
 
 ```csharp
 private static readonly AttributeShape s_table = Stencil.Attribute("Shop.TableAttribute`1")
-    .TypeArgumentMustBe(0, Stencil.Types().Implementing("Shop.IKey"), "SHOP508")
-    .ArgumentMustNotBeEmpty(0, "SHOP509");
+    .TypeArgumentMustBe(0, Stencil.Types().Implementing("Shop.IKey"), "SHOP1008")
+    .ArgumentMustNotBeEmpty(0, "SHOP1009");
 
 public static readonly TypeShape Table =
-    Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP510");
+    Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP1010");
 ```
 
 `WithAttribute(s_table)` uses it as a marker and checks the arguments too. The rules about arguments point at the argument.
@@ -226,10 +226,10 @@ Relations count like members, from either end. Rules about the link itself go on
 
 ```csharp
 public static readonly TypeShape HandledCommand =
-    Command.MustHaveExactly(1, "SHOP511", Handles);
+    Command.MustHaveExactly(1, "SHOP1011", Handles);
 
 public static readonly Relation HandlerPlacement =
-    Handles.SourceMustBeNestedInTarget("SHOP512");
+    Handles.SourceMustBeNestedInTarget("SHOP1012");
 ```
 
 | Rule on a relation | Means |
@@ -253,8 +253,8 @@ private static readonly Relation s_applies =
 
 public static readonly Relation AppliedBy =
     Event.RelatedTo(s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0))
-        .TargetMustMatch("SHOP513")
-        .MustBeReturnedBy(s_applies, "SHOP514");
+        .TargetMustMatch("SHOP1013")
+        .MustBeReturnedBy(s_applies, "SHOP1014");
 ```
 
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
@@ -269,7 +269,7 @@ In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
 
 ```csharp
 public static readonly CallShape Save =
-    Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP515");
+    Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP1015");
 ```
 
 | Rule | Means |

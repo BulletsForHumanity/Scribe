@@ -9,14 +9,14 @@ public class ReservedRuleIdAnalyzerTests
 {
     [Theory]
     [InlineData("Stencil.Types().MustBeSealed(\"SHOP100\")")]
-    [InlineData("Stencil.Types().MustBeSealed(new DiagnosticSpec(Id: \"SHOP499\"))")]
+    [InlineData("Stencil.Types().MustBeSealed(new DiagnosticSpec(Id: \"SHOP999\"))")]
     [InlineData("Stencil.Types().MustHaveExactly(1, \"SHOP005\", Stencil.Methods())")]
     [InlineData("Stencil.Types().Check((_, _, _) => true, id: \"SHOP101\", title: \"\", message: \"\")")]
     public async Task Reports_an_ID_of_the_built_in_rules(string rule) =>
         (await IdsAsync(rule)).ShouldBe(["SCRIBE905"]);
 
     [Theory]
-    [InlineData("Stencil.Types().MustBeSealed(\"SHOP500\")")]
+    [InlineData("Stencil.Types().MustBeSealed(\"SHOP1000\")")]
     [InlineData("Stencil.Types().MustBeSealed(\"WORD100\")")]
     [InlineData("Stencil.Types().MustBeNamed(\"SHOP100\")")]
     [InlineData("Stencil.Types().MustBeSealed()")]
@@ -26,7 +26,9 @@ public class ReservedRuleIdAnalyzerTests
     public async Task The_built_in_rules_can_move_away()
     {
         (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP100\")", first: "SHOP9000")).ShouldBeEmpty();
-        (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP9100\")", first: "SHOP9000")).ShouldBe(["SCRIBE905"]);
+        (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP8999\")", first: "SHOP9000")).ShouldBeEmpty();
+        (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP2000\")", first: "SHOP1000")).ShouldBeEmpty();
+        (await IdsAsync("Stencil.Types().MustBeSealed(\"SHOP9999\")", first: "SHOP9000")).ShouldBe(["SCRIBE905"]);
     }
 
     private static async Task<IEnumerable<string>> IdsAsync(string rule, string first = "SHOP000") =>
