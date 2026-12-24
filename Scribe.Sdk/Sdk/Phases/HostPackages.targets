@@ -1,0 +1,38 @@
+<Project>
+  <!--
+      Scribe.Sdk — Phase: Host packages
+
+      Packages the compiler host already provides. Analyzer, Companion and Meta leave their DLLs
+      out when they collect the private dependencies to ship next to the analyzer. Everything
+      named Microsoft.CodeAnalysis* is left out as well, by prefix.
+
+      The list holds packages that reach a project only through Roslyn in practice. Smaller ones
+      such as System.Memory or Microsoft.Bcl.AsyncInterfaces aren't on it: a private dependency
+      may need a newer version than the host has.
+
+      A package the project references directly is bundled. The exceptions are
+      System.Collections.Immutable and System.Reflection.Metadata: they are part of
+      Roslyn's own API, so they must always come from the host.
+
+      Add to the list in a project with:
+        <ScribeSdkHostPackage Include="Some.Package" />
+  -->
+  <ItemGroup>
+    <ScribeSdkHostPackage Include="Humanizer.Core" />
+    <ScribeSdkHostPackage Include="System.Composition" />
+    <ScribeSdkHostPackage Include="System.Composition.AttributedModel" />
+    <ScribeSdkHostPackage Include="System.Composition.Convention" />
+    <ScribeSdkHostPackage Include="System.Composition.Hosting" />
+    <ScribeSdkHostPackage Include="System.Composition.Runtime" />
+    <ScribeSdkHostPackage Include="System.Composition.TypedParts" />
+    <ScribeSdkHostPackage Include="System.Text.Encoding.CodePages" />
+    <ScribeSdkHostPackage Include="System.Threading.Channels" />
+    <ScribeSdkHostPackage Remove="@(PackageReference)" />
+
+    <ScribeSdkHostPackage Include="System.Collections.Immutable" />
+    <ScribeSdkHostPackage Include="System.Reflection.Metadata" />
+
+    <!-- The metadata the collecting targets match on. -->
+    <_ScribeSdkHostPackage Include="@(ScribeSdkHostPackage)" NuGetPackageId="%(Identity)" />
+  </ItemGroup>
+</Project>

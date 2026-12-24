@@ -16,9 +16,6 @@
 
   <!-- ── Analyzer defaults ───────────────────────────────────────────────── -->
   <PropertyGroup>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <PackageType>Analyzer</PackageType>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- RS1038: "compiler extension must not reference Workspaces assemblies"
          fires on any analyzer package that also ships code fixers (which
          require Microsoft.CodeAnalysis.CSharp.Workspaces). Suppressing here
@@ -40,12 +37,13 @@
   <!-- ── Private dependency DLLs into analyzers/dotnet/cs/ ───────────────── -->
   <Target Name="_ScribeSdkAddAnalyzerDependencies"
           BeforeTargets="_GetPackageFiles"
-          DependsOnTargets="ResolvePackageAssets">
+          DependsOnTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <_ScribeSdkDep Include="@(ReferenceCopyLocalPaths)"
                      Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''
-                                and '$([System.String]::Copy(&quot;%(ReferenceCopyLocalPaths.NuGetPackageId)&quot;).StartsWith(&quot;Microsoft.CodeAnalysis&quot;))' != 'True'
+                                and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))
                                 and '%(Extension)' == '.dll'" />
+      <_ScribeSdkDep Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
       <None Include="@(_ScribeSdkDep)"
             Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>

@@ -1,0 +1,39 @@
+<Project>
+  <!--
+      Scribe.Sdk — Phase: Defaults (late)
+
+      Defaults that depend on the project body. Imported after the body and before
+      Microsoft.NET.Sdk's targets, which fill in their own defaults for anything still empty.
+      Each one is set only when empty, so the project can override it.
+  -->
+
+  <!-- Defaults.props sets TargetFramework before it can see TargetFrameworks. Take it back, or
+       the project would build as single-targeted. -->
+  <PropertyGroup Condition="'$(_ScribeSdkDefaultedTargetFramework)' == 'true'
+                            and '$(TargetFrameworks)' != ''
+                            and '$(TargetFramework)' == 'netstandard2.0'">
+    <TargetFramework></TargetFramework>
+  </PropertyGroup>
+
+  <!-- A Library ships its XML docs. CS1591 stays quiet when the SDK turned the docs on, so a
+       missing comment doesn't become a new warning. -->
+  <PropertyGroup Condition="'$(_IsScribeLibrary)' == 'true' and '$(GenerateDocumentationFile)' == ''">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Bundled DLLs live in analyzers/dotnet/cs/, not lib/, and nobody reads their XML docs. -->
+  <PropertyGroup Condition="'$(_IsScribeCompanion)' == 'true'
+                            or '$(_IsScribeAnalyzer)' == 'true'
+                            or '$(_IsScribeMeta)' == 'true'">
+    <GenerateDocumentationFile Condition="'$(GenerateDocumentationFile)' == ''">false</GenerateDocumentationFile>
+    <IncludeBuildOutput Condition="'$(IncludeBuildOutput)' == ''">false</IncludeBuildOutput>
+    <!-- Puts private NuGet dependencies into ReferenceCopyLocalPaths, where the packaging
+         targets collect them. -->
+    <CopyLocalLockFileAssemblies Condition="'$(CopyLocalLockFileAssemblies)' == ''">true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_IsScribeAnalyzer)' == 'true' or '$(_IsScribeMeta)' == 'true'">
+    <PackageType Condition="'$(PackageType)' == ''">Analyzer</PackageType>
+  </PropertyGroup>
+</Project>

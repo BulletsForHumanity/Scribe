@@ -59,10 +59,10 @@ The SDK handles everything else:
 | `IncludeSymbols` | `false` | PDB is embedded in the DLL |
 | `DebugType` | `embedded` | IDE debugging support |
 | `Nullable` | `enable` | Null-safety |
-| `GenerateDocumentationFile` | `false` | Not needed for bundled DLLs |
+| `GenerateDocumentationFile` | `true` for a `Library`, otherwise `false` | A Library ships its XML docs; bundled DLLs don't need them |
 | `CopyLocalLockFileAssemblies` | `true` | Enables private dependency bundling |
 
-You can override these in your `.csproj`, except `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies`. The SDK sets those itself, because the packaging of analyzers depends on them. They don't apply to a `Library`.
+You can override all of these in your `.csproj`. To multi-target, set `TargetFrameworks`; the `TargetFramework` default then steps aside. `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies` don't apply to a `Library`.
 
 ## Stubs.cs Polyfills
 
@@ -76,7 +76,7 @@ The SDK auto-includes `Stubs.cs` with polyfill types for modern C# features on n
 - `scoped ref` parameters (C# 11)
 - Nullable flow analysis attributes
 
-All polyfills are guarded by `#if !NET5_0_OR_GREATER` and deactivate on modern targets.
+Each polyfill turns itself off on the framework version that added the real type. On net6.0, for example, `required` still comes from the polyfill.
 
 **Opt out:** Set `<ScribeSdkIncludeStubs>false</ScribeSdkIncludeStubs>` if you provide your own.
 
@@ -86,7 +86,7 @@ All polyfills are guarded by `#if !NET5_0_OR_GREATER` and deactivate on modern t
 
 - Your analyzer DLL is placed in `analyzers/dotnet/cs/`
 - Private dependencies (like Scribe) are bundled alongside
-- Roslyn SDK DLLs are excluded (provided by the compiler host)
+- Roslyn and the packages only Roslyn needs are left out, because the compiler host provides them. Add `<ScribeSdkHostPackage Include="Some.Package" />` to leave out another one.
 
 ## LocalDev
 
@@ -112,8 +112,12 @@ For a generator or analyzer that only serves its own solution, set the project t
 Reference it from the projects that use it:
 
 ```xml
-<ProjectReference Include="..\MyMeta\MyMeta.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+<ScribeMeta Include="..\MyMeta\MyMeta.csproj" PackageId="MyOrg.MyMeta" />
 ```
+
+This is a project reference, so the generator is always built from the source in your solution. In a project that doesn't use the Scribe SDK, write the `ProjectReference` yourself, with `OutputItemType="Analyzer"` and `ReferenceOutputAssembly="false"`.
+
+If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in the consuming project. It then uses the package that each Debug build of the generator writes to `$(ScribeRoot)/.artifacts/packages`. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
 
 ## Links
 

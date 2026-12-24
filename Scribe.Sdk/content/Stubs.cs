@@ -2,7 +2,10 @@
 //
 // These types are recognised by the compiler by their well-known fully-qualified names.
 // Marking them internal prevents conflicts with the real BCL types when the binary is
-// loaded in a .NET 5+ host (which already carries the real definitions).
+// loaded in a newer host (which already carries the real definitions).
+//
+// Each type is guarded by the framework version that added it, so a project that targets, say,
+// net6.0 still gets the ones that arrived in .NET 7.
 //
 // Feature map:
 //   C# 9   init setters / record types    → IsExternalInit
@@ -13,22 +16,25 @@
 //                                           InterpolatedStringHandlerArgumentAttribute
 //   C# 11  required members               → RequiredMemberAttribute
 //                                           CompilerFeatureRequiredAttribute
+//                                           SetsRequiredMembersAttribute
 //   C# 11  scoped ref parameters          → ScopedRefAttribute
 //   Nullable flow analysis attributes     → System.Diagnostics.
 
 // ── System.Runtime.CompilerServices ──────────────────────────────────────────
 
-#if !NET5_0_OR_GREATER
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.Runtime.CompilerServices
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 {
+#if !NET5_0_OR_GREATER
     /// <summary>
     ///     Marks the <c>init</c> accessor and is required for <c>record</c> types.
     ///     The compiler looks for this class by its fully-qualified name.
     /// </summary>
     internal static class IsExternalInit { }
+#endif
 
+#if !NET7_0_OR_GREATER
     /// <summary>Enables the <c>required</c> modifier on members (C# 11).</summary>
     [AttributeUsage(
         AttributeTargets.Class
@@ -39,7 +45,9 @@ namespace System.Runtime.CompilerServices
         AllowMultiple = false
     )]
     internal sealed class RequiredMemberAttribute : Attribute { }
+#endif
 
+#if !NET7_0_OR_GREATER
     /// <summary>
     ///     Companion to <see cref="RequiredMemberAttribute" />. The compiler emits this on
     ///     every constructor of a type that has required members (C# 11).
@@ -61,11 +69,15 @@ namespace System.Runtime.CompilerServices
         public const string RefStructs = nameof(RefStructs);
         public const string RequiredMembers = nameof(RequiredMembers);
     }
+#endif
 
+#if !NET5_0_OR_GREATER
     /// <summary>Enables <c>[ModuleInitializer]</c> on a static void method (C# 9).</summary>
     [AttributeUsage(AttributeTargets.Method, Inherited = false)]
     internal sealed class ModuleInitializerAttribute : Attribute { }
+#endif
 
+#if !NET5_0_OR_GREATER
     /// <summary>
     ///     Suppresses zero-initialisation of locals in the decorated method or type (C# 9).
     /// </summary>
@@ -81,7 +93,9 @@ namespace System.Runtime.CompilerServices
         Inherited = false
     )]
     internal sealed class SkipLocalsInitAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER
     /// <summary>
     ///     Captures the source-text of the argument passed to a decorated parameter (C# 10).
     /// </summary>
@@ -93,11 +107,15 @@ namespace System.Runtime.CompilerServices
 
         public string ParameterName { get; }
     }
+#endif
 
+#if !NET6_0_OR_GREATER
     /// <summary>Marks a type as a custom interpolated string handler (C# 10).</summary>
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
     internal sealed class InterpolatedStringHandlerAttribute : Attribute { }
+#endif
 
+#if !NET6_0_OR_GREATER
     /// <summary>
     ///     Specifies which arguments of a method call are passed to a custom interpolated
     ///     string handler (C# 10).
@@ -113,19 +131,32 @@ namespace System.Runtime.CompilerServices
 
         public string[] Arguments { get; }
     }
+#endif
 
+#if !NET7_0_OR_GREATER
     /// <summary>
     ///     Indicates that a parameter is <c>scoped</c> — its ref-safety scope does not
     ///     extend beyond the method boundary (C# 11).
     /// </summary>
     [AttributeUsage(AttributeTargets.Parameter, Inherited = false)]
     internal sealed class ScopedRefAttribute : Attribute { }
+#endif
 }
 
 // ── System.Diagnostics.CodeAnalysis — nullable flow analysis ─────────────────
 
 namespace System.Diagnostics.CodeAnalysis
 {
+#if !NET7_0_OR_GREATER
+    /// <summary>
+    ///     Marks a constructor that sets every required member (C# 11). The compiler also needs it
+    ///     for the copy constructor of a <c>record</c> with <c>required</c> members.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Constructor, Inherited = false)]
+    internal sealed class SetsRequiredMembersAttribute : Attribute { }
+#endif
+
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that an output will not be <see langword="null" /> even if the
     ///     corresponding type allows it.
@@ -138,7 +169,9 @@ namespace System.Diagnostics.CodeAnalysis
         Inherited = false
     )]
     internal sealed class NotNullAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that an output may be <see langword="null" /> even if the
     ///     corresponding type does not allow it.
@@ -151,21 +184,27 @@ namespace System.Diagnostics.CodeAnalysis
         Inherited = false
     )]
     internal sealed class MaybeNullAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>Specifies that <see langword="null" /> is allowed as an input even if the type does not allow it.</summary>
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Parameter | AttributeTargets.Property,
         Inherited = false
     )]
     internal sealed class AllowNullAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>Specifies that <see langword="null" /> is disallowed as an input even if the type allows it.</summary>
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Parameter | AttributeTargets.Property,
         Inherited = false
     )]
     internal sealed class DisallowNullAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that when the method returns <see cref="ReturnValue" />, the
     ///     decorated parameter will not be <see langword="null" />.
@@ -177,7 +216,9 @@ namespace System.Diagnostics.CodeAnalysis
 
         public bool ReturnValue { get; }
     }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that when the method returns <see cref="ReturnValue" />, the
     ///     decorated parameter or return value may be <see langword="null" />.
@@ -189,7 +230,9 @@ namespace System.Diagnostics.CodeAnalysis
 
         public bool ReturnValue { get; }
     }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that the return value of the decorated member is non-null when the
     ///     named parameter is non-null.
@@ -201,11 +244,15 @@ namespace System.Diagnostics.CodeAnalysis
 
         public string ParameterName { get; }
     }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>Applied to a method that will never return under any circumstance.</summary>
     [AttributeUsage(AttributeTargets.Method, Inherited = false)]
     internal sealed class DoesNotReturnAttribute : Attribute { }
+#endif
 
+#if !NETCOREAPP3_0_OR_GREATER && !NETSTANDARD2_1_OR_GREATER
     /// <summary>
     ///     Specifies that the method will not return if the decorated boolean parameter
     ///     has the specified value.
@@ -217,7 +264,9 @@ namespace System.Diagnostics.CodeAnalysis
 
         public bool ParameterValue { get; }
     }
+#endif
 
+#if !NET5_0_OR_GREATER
     /// <summary>
     ///     Specifies that the method or property ensures that the listed members are not
     ///     <see langword="null" />.
@@ -235,7 +284,9 @@ namespace System.Diagnostics.CodeAnalysis
 
         public string[] Members { get; }
     }
+#endif
 
+#if !NET5_0_OR_GREATER
     /// <summary>
     ///     Specifies that the method or property ensures that the listed members are not
     ///     <see langword="null" /> when returning the specified value.
@@ -262,5 +313,5 @@ namespace System.Diagnostics.CodeAnalysis
         public bool ReturnValue { get; }
         public string[] Members { get; }
     }
-}
 #endif
+}

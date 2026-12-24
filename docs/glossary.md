@@ -378,7 +378,7 @@ Assembly-level attribute (`[assembly: ScribeHeader("…")]`) that brands every g
 
 ### Stubs
 
-`netstandard2.0` polyfill types (`init`, `record`, `required`, nullable annotations) in `Stubs.cs`, guarded by `#if !NET5_0_OR_GREATER`. Analyzers must target `netstandard2.0` because the Roslyn compiler hosts them on .NET Framework-equivalent surfaces — these stubs let modern C# language features compile against that target.
+`netstandard2.0` polyfill types (`init`, `record`, `required`, nullable annotations) in `Stubs.cs`, each guarded by the framework version that added the real type. Analyzers must target `netstandard2.0` because the Roslyn compiler hosts them on .NET Framework-equivalent surfaces — these stubs let modern C# language features compile against that target.
 
 ### LocalDev
 

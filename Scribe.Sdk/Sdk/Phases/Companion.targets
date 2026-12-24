@@ -27,13 +27,8 @@
 
   <!-- ── Companion defaults ──────────────────────────────────────────────── -->
   <PropertyGroup>
-    <!-- Companion DLL lives in analyzers/dotnet/cs/ of the host's package. -->
-    <IncludeBuildOutput>false</IncludeBuildOutput>
     <!-- Companions never produce their own nupkg. -->
     <IsPackable>false</IsPackable>
-    <!-- Bundle private NuGet dependencies into ReferenceCopyLocalPaths so
-         GetAnalyzerFiles can harvest them. -->
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- Expose private deps to in-solution ProjectReference consumers. -->
     <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
   </PropertyGroup>
@@ -42,9 +37,9 @@
   <!--
       Returns the set of DLLs that should land in analyzers/dotnet/cs/ of the
       host Library's package: the companion's own assembly plus every NuGet-
-      sourced runtime dependency, minus the Roslyn host assemblies (which are
-      already in the compiler's load context — bundling them causes version
-      conflicts at analyze time).
+      sourced runtime dependency, minus the packages the compiler host provides
+      (see HostPackages.targets — bundling Roslyn's own causes version conflicts
+      at analyze time).
 
       Depends on Build (not just ResolveAssemblyReferences) because the host
       library invokes this target via a nested <MSBuild> call. In that nested
@@ -57,15 +52,12 @@
           DependsOnTargets="Build"
           Returns="@(_AnalyzerFile)">
     <ItemGroup>
-      <_AnalyzerFile Include="$(TargetPath)" />
-      <_AnalyzerFile Include="@(ReferenceCopyLocalPaths)"
-                     Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''
-                                and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.Common'
-                                and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.CSharp'
-                                and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.CSharp.Workspaces'
-                                and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.Workspaces.Common'
-                                and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'System.Collections.Immutable'
-                                and '%(Extension)' == '.dll'" />
+      <_ScribeSdkCompanionDep Include="@(ReferenceCopyLocalPaths)"
+                              Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''
+                                         and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))
+                                         and '%(Extension)' == '.dll'" />
+      <_ScribeSdkCompanionDep Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_AnalyzerFile Include="$(TargetPath);@(_ScribeSdkCompanionDep)" />
     </ItemGroup>
   </Target>
 
@@ -79,21 +71,19 @@
 
       Filter matches GetAnalyzerFiles: only .dll files (excluding .xml docs,
       which break CSC as /reference with CS0009), and excluding Roslyn host
-      assemblies + System.Collections.Immutable. The latter is critical — it
+      packages (see HostPackages.targets). System.Collections.Immutable is critical — it
       ships as a package on netstandard2.0 (v9.0.0) but is in-box on net10+
       (v10.0.0); exporting v9 to a net10 consumer causes CS0433 duplicate-type
       errors on ImmutableArray<T>.
   -->
   <Target Name="GetDependencyTargetPaths">
     <ItemGroup>
-      <TargetPathWithTargetPlatformMoniker Include="@(ReferenceCopyLocalPaths)"
-                                           IncludeRuntimeDependency="false"
-                                           Condition="'%(Extension)' == '.dll'
-                                                      and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.Common'
-                                                      and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.CSharp'
-                                                      and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.CSharp.Workspaces'
-                                                      and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Microsoft.CodeAnalysis.Workspaces.Common'
-                                                      and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'System.Collections.Immutable'" />
+      <_ScribeSdkDependencyPath Include="@(ReferenceCopyLocalPaths)"
+                                Condition="'%(Extension)' == '.dll'
+                                           and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <TargetPathWithTargetPlatformMoniker Include="@(_ScribeSdkDependencyPath)"
+                                           IncludeRuntimeDependency="false" />
     </ItemGroup>
   </Target>
 </Project>

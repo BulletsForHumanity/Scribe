@@ -24,14 +24,17 @@
           build/Scribe.LocalDev.props       — consumer-side LocalDev infra
         <user .csproj body>
         Sdk.targets
-          Microsoft.NET.Sdk (.targets)
           Phases/Classification.targets     — compute _IsScribeX flags
+          Phases/Defaults.targets           — overridable defaults that need the project body
+          Microsoft.NET.Sdk (.targets)
           Phases/Validation.targets         — fail if ScribeSdkProjectType missing/invalid
+          Phases/HostPackages.targets       — packages the compiler host provides
           Phases/Stubs.targets              — inject Stubs.cs polyfills
           Phases/Library.targets            — Library type + companion embedding
           Phases/Companion.targets          — Companion type + GetAnalyzerFiles
           Phases/Analyzer.targets           — Analyzer (standalone) type
           Phases/Meta.targets               — Meta type + auto-pack + override
+          Phases/MetaConsumer.targets       — resolve ScribeMeta items
           build/Scribe.LocalDev.targets     — producer-side LocalDev infra
   -->
 

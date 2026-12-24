@@ -2,19 +2,24 @@
   <!--
       BulletsForHumanity.Scribe.Sdk — Entry point (late phase)
 
-      Thin wrapper: chains to Microsoft.NET.Sdk then imports each phase in order.
+      Thin wrapper: sets the defaults that need the project body, chains to
+      Microsoft.NET.Sdk, then imports each phase in order.
       See Sdk.props header for the complete phase layout.
   -->
+
+  <!-- Before Microsoft.NET.Sdk, which fills in its own value for every property still empty. -->
+  <Import Project="$(MSBuildThisFileDirectory)Phases\Classification.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)Phases\Defaults.targets" />
 
   <!-- Chain to the standard .NET SDK. -->
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 
-  <!-- Phases. Order matters: Classification sets flags → Validation checks them
+  <!-- Phases. Order matters: Validation checks the flags Classification set
        → type-specific phases only import when the matching flag is set. Gating
        at the Import level (rather than on every PropertyGroup/Target inside)
        keeps the per-type files free of per-node conditions that could drift. -->
-  <Import Project="$(MSBuildThisFileDirectory)Phases\Classification.targets" />
   <Import Project="$(MSBuildThisFileDirectory)Phases\Validation.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)Phases\HostPackages.targets" />
   <Import Project="$(MSBuildThisFileDirectory)Phases\Stubs.targets"
           Condition="'$(ScribeSdkIncludeStubs)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)Phases\Library.targets"
