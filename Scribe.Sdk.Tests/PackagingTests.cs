@@ -52,6 +52,35 @@ public sealed class PackagingTests(SdkPackage sdk)
             .ShouldBe(["analyzers/dotnet/cs/Gen.dll"]);
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("<IsPackable>true</IsPackable>", true)]
+    public async Task Packing_leaves_out_a_solution_local_generator_unless_it_asks(string property, bool isPacked)
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Gen", "Meta", property, Roslyn);
+        var output = Path.Combine(workspace.Root, "out");
+
+        (await workspace.RunAsync("pack", "Gen", "-o", output, $"-p:ScribeRoot={workspace.Root}")).ShouldSucceed();
+
+        Directory.Exists(output).ShouldBe(isPacked);
+        File.Exists(Path.Combine(workspace.Artifacts, "Gen.Directory.Packages.targets")).ShouldBe(isPacked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_debug_build_packs_a_solution_local_generator_only_outside_of_ci(bool isCi)
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project("Gen", "Meta", items: Roslyn);
+
+        (await workspace.RunAsync(
+            "build", "Gen", $"-p:ScribeRoot={workspace.Root}", $"-p:ContinuousIntegrationBuild={(isCi ? "true" : "false")}")).ShouldSucceed();
+
+        workspace.LocalPackages().Length.ShouldBe(isCi ? 0 : 1);
+    }
+
     [Fact]
     public async Task Project_properties_of_a_library_and_its_companions_reach_the_package()
     {

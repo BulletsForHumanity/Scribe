@@ -7,16 +7,11 @@
       (wired via ProjectReference OutputItemType="Analyzer") to emit code into
       the consumer's assembly. Never shipped as a standalone NuGet package.
 
-      Auto-packs on every build when the solution uses UseArtifactsOutput=true
-      (i.e. $(ArtifactsPath) is set) — producing a timestamped -dev.* package
-      that consuming projects resolve via a PackageVersion override emitted to
-      $(ArtifactsPath)<PackageId>.Directory.Packages.targets.
-
-      Meta defaults to packable — solution-internal consumers still reference
-      the -dev.* nupkg (via the LocalDev override) rather than ProjectReference,
-      because Visual Studio's analyzer load context only refreshes cleanly on
-      PackageReference changes. Opt out with <IsPackable>false</IsPackable>
-      only for Meta projects nothing ever references as a package.
+      Not packable by default (Defaults.targets), so "dotnet pack" on the solution
+      leaves it out. A local Debug build is the exception: it packs a timestamped
+      -dev.* package and writes a PackageVersion override to
+      $(ScribeArtifactsDir)<PackageId>.Directory.Packages.targets, for consumers that set
+      ScribeMetaAsPackage. <IsPackable> in the project file overrides both.
 
       The consumer's Directory.Build.targets must import override files via
       wildcard:
@@ -37,14 +32,6 @@
 
   <!-- This file is only imported when $(_IsScribeMeta) is true (gate lives on
        the <Import> in Sdk.targets). No per-node conditions needed inside. -->
-
-  <!-- ── Meta defaults (all types) ───────────────────────────────────────── -->
-  <PropertyGroup>
-    <!-- Meta always packs by default. Consumers (including in-solution siblings)
-         resolve the -dev.* package via LocalDev override, which is the path that
-         supports VS analyzer hot-refresh on code changes. -->
-    <IsPackable Condition="'$(IsPackable)' == ''">true</IsPackable>
-  </PropertyGroup>
 
   <!-- ── Workspace-shared artifacts directory ────────────────────────────── -->
   <!-- Meta is a local-dev-only construct. It always targets the shared
@@ -119,7 +106,8 @@
        the same file twice. -->
   <Target Name="_ScribeSdkMetaOverride"
           AfterTargets="Pack"
-          Condition="'$(ScribeArtifactsDir)' != ''
+          Condition="'$(IsPackable)' == 'true'
+                     and '$(ScribeArtifactsDir)' != ''
                      and '$(PackageId)' != ''">
     <PropertyGroup>
       <_ScribeMetaOverrideVersion>$(NuGetPackageVersion)</_ScribeMetaOverrideVersion>
