@@ -300,6 +300,63 @@ public class UsageShapeTests
             .ShouldBe(["'Append' must only be called in a handler", "'Added' should not be created here"], ignoreOrder: true);
     }
 
+    [Theory]
+    [InlineData("new {|T1:Added|}();")]
+    [InlineData("if (yes) { new {|T2:Added|}(); }")]
+    [InlineData("if (yes) { } else { new {|T2:Added|}(); }")]
+    [InlineData("if (new {|T1:Added|}() is null) { }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); } new {|T1:Added|}();")]
+    [InlineData("if (yes) { new {|T2:Added|}(); } else { new {|T2:Added|}(); }")]
+    [InlineData("if (yes) { new {|T2:Added|}(); } new {|T1:Gone|}();")]
+    [InlineData("switch (yes) { case true: new {|T2:Added|}(); break; }")]
+    [InlineData("_ = yes switch { true => new {|T2:Added|}(), _ => null };")]
+    [InlineData("_ = new {|T1:Added|}() switch { null => 1, _ => 2 };")]
+    [InlineData("_ = yes ? new {|T2:Added|}() : null;")]
+    [InlineData("other = other ?? new {|T2:Added|}();")]
+    [InlineData("other ??= new {|T2:Added|}();")]
+    [InlineData("_ = yes && new {|T2:Added|}() != null;")]
+    [InlineData("_ = other?.Equals(new {|T2:Added|}());")]
+    [InlineData("try { new {|T1:Gone|}(); } catch { new {|T2:Added|}(); }")]
+    [InlineData("while (yes) { new {|T1:Added|}(); }")]
+    public Task Always_and_sometimes_divide_what_a_method_does(string body) =>
+        Check(
+            new ShapeSet(
+                Stencil.Creations().Of(s_event).Always().MustNotExist("T1"),
+                Stencil.Creations().Of(s_event).Sometimes().MustNotExist("T2")),
+            $$"""class C { void M(bool yes, object? other) { {{body}} } void N() { } }""");
+
+    [Fact]
+    public Task Sometimes_works_for_calls_and_reads() =>
+        Check(
+            new ShapeSet(
+                s_append.Sometimes().MustNotExist("T1"),
+                Stencil.Reads().On("System.DateTime").Sometimes().MustNotExist("T2")),
+            """
+            class C
+            {
+                void M(IStore s, bool yes) { s.Load(); if (yes) { s.{|T1:Append|}(DateTime.{|T2:Now|}); } }
+                void N(IStore s, bool yes) { s.Append(DateTime.UtcNow); if (yes) { s.Append(DateTime.{|T2:Now|}); } }
+            }
+            """);
+
+    [Fact]
+    public async Task A_declaration_can_be_the_wrong_one()
+    {
+        var handles = s_handler.RelatedTo(s_command, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
+        var raises = s_command.RelatedTo(s_event, via => via.Attribute("Shop.RaisesAttribute`1").TypeArgument(0));
+        var rule = Stencil.Creations().Of(s_event).Sometimes().ShouldNotBeDeclaredThrough([handles, raises], "T1", "{0}, {1}, {3}");
+        const string source = """
+            [Raises<Added>] class Add : ICommand { }
+            class AddHandler : Handler<Add> { void M(bool yes) { if (yes) { new {|T1:Added|}(); new Gone(); } } }
+            class Outside { void M(bool yes) { if (yes) { new Added(); } } }
+            """;
+
+        await Check(rule, source);
+
+        (await new TestProject(Contracts + source).AnalyzeAsync(rule.ToAnalyzer()))
+            .ShouldHaveSingleItem().GetMessage(CultureInfo.InvariantCulture).ShouldBe("Added, AddHandler, Add");
+    }
+
     [Fact]
     public void Relations_have_to_connect()
     {

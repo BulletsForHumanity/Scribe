@@ -4,13 +4,14 @@ using Microsoft.CodeAnalysis;
 
 namespace Scribe.Scriptorium;
 
-/// <summary>Emits every severity of the rules on relations and attribute shapes.</summary>
+/// <summary>Emits every severity of the rules on relations, attribute shapes and code.</summary>
 /// <remarks>Runs only while Scribe itself is built. Consumers get the compiled methods.</remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class SeverityRulesGenerator : IIncrementalGenerator
 {
     private static readonly (string Class, string Name, string Parameters, string Call, string Arguments, string Doc)[] s_rules =
     [
+        ("TypeShape", "{0}BeAccompaniedBy", "System.Func<INamedTypeSymbol, string?> name, TypeShape companion", "Accompanied", "name, companion", "Require another type in the same namespace, with a name that depends on this one: <c>order => \"I\" + order.Name + \"Command\"</c>. It has to match the filters of <paramref name=\"companion\"/>, and the code fix creates it. Where <paramref name=\"name\"/> returns null, nothing is needed."),
         ("Relation", "Target{0}Match", "", "TargetMatches", "null", "Require every type that is named to match the relation's target. Without this rule, other types are ignored. The reference is reported, also when it names something unrelated."),
         ("Relation", "Target{0}Match", "TypeShape shape", "TargetMatches", "shape", "Require every type that is named to match <paramref name=\"shape\"/>. The reference is reported."),
         ("Relation", "Source{0}BeNestedInTarget", "", "SourceNested", "", "Require the source to sit inside the type it points at, at any depth."),
@@ -22,6 +23,7 @@ public sealed class SeverityRulesGenerator : IIncrementalGenerator
         ("UsageShape<TOperation, TSelf>", "{0}NotExist", "", "Forbidden", "", "Forbid this code."),
         ("UsageShape<TOperation, TSelf>", "{0}BeInside", "Shape place", "OnlyInside", "place", "Require this code to be inside a match of <paramref name=\"place\"/>, at any depth."),
         ("UsageShape<TOperation, TSelf>", "{0}BeDeclaredThrough", "Relation[] path", "Declared", "path", "Require what is used to be declared by the match that the code is in. The relations lead from there to the declared type, one after the other: <c>[Handles, Raises]</c> goes from a handler to its command, and from there to its events. Code outside of any match is left alone."),
+        ("UsageShape<TOperation, TSelf>", "{0}NotBeDeclaredThrough", "Relation[] path", "NotDeclared", "path", "Forbid what is used to be declared this way by the match that the code is in. The relations work as in <c>MustBeDeclaredThrough</c>."),
         ("FunctionShape<TOperation, TSelf>", "{0}BeStatic", "", "Static", "", "Require <c>static</c>, which forbids to capture variables and so avoids allocations."),
         ("FunctionShape<TOperation, TSelf>", "{0}NotBeAsync", "", "NotAsync", "", "Forbid the <c>async</c> modifier."),
         ("AttributeShape", "TypeArgument{0}Be", "int index, TypeShape shape", "TypeArgumentIs", "new(index), shape", "Require a type argument to match <paramref name=\"shape\"/>. Only its filters count."),

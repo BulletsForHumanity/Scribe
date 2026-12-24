@@ -65,6 +65,23 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         return With(usage => !usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
     }
 
+    /// <summary>
+    ///     Look only at what the member does whenever it gets there: at least one of these uses is outside of
+    ///     every branch. See <see cref="Sometimes"/>.
+    /// </summary>
+    public TSelf Always() => With(static usage => !usage.IsOnlyInBranches);
+
+    /// <summary>
+    ///     Look only at what the member does in branches alone: <c>if</c>, <c>switch</c>, <c>?:</c>, <c>??</c>,
+    ///     <c>?.</c>, <c>&amp;&amp;</c>, <c>||</c> or <c>catch</c>. Uses of the same member or type in the same
+    ///     body count together, so each is either <see cref="Always"/> or <see cref="Sometimes"/>.
+    /// </summary>
+    /// <remarks>
+    ///     This looks at the code around a use and doesn't follow the flow. Loops don't count as branches, and
+    ///     neither does an early <c>return</c> before it.
+    /// </remarks>
+    public TSelf Sometimes() => With(static usage => usage.IsOnlyInBranches);
+
     /// <summary>Look only at code that passes <paramref name="predicate"/>.</summary>
     public TSelf Matching(Func<TOperation, bool> predicate) =>
         predicate is null
@@ -111,6 +128,36 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
     private TSelf Declared(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation[] path)
     {
+        var links = LinksOf(path);
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE403", "Undeclared use", "'{0}' is " + Verb + " in '{1}', which doesn't declare it"),
+            usage =>
+            {
+                if (Follow(usage, links) is not { IsDeclared: false } found)
+                {
+                    return null;
+                }
+
+                // Only clear when there is one place to declare it.
+                var owner = found.Declaring.Count == 1 ? found.Declaring[0] as INamedTypeSymbol : null;
+                return found.Finding with
+                {
+                    Properties = owner is null
+                        ? null
+                        : links[links.Length - 1].Missing(owner, usage.Target!.OriginalDefinition)?.ToFix(owner),
+                };
+            },
+            links);
+    }
+
+    private TSelf NotDeclared(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation[] path)
+    {
+        var links = LinksOf(path);
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE406", "Use declared the wrong way", "'{0}' is " + Verb + " in '{1}' in a way that '{3}' doesn't declare"),
+            usage => Follow(usage, links) is { IsDeclared: true } found ? found.Finding : null);
+    }
+
+    private static RelationLinks[] LinksOf(Relation[] path)
+    {
         if (path is null || path.Length == 0 || path.Contains(null!))
         {
             throw new ArgumentException("At least one relation is needed, and none may be null.", nameof(path));
@@ -124,38 +171,36 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
             }
         }
 
-        var links = path.Select(static relation => relation.Links).ToArray();
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE403", "Undeclared use", "'{0}' is " + Verb + " in '{1}', which doesn't declare it"),
-            usage =>
-            {
-                if (usage.Target is not { } target
-                    || usage.Enclosing.FirstOrDefault(symbol =>
-                        links[0].Source.Definition.AppliesTo(symbol, usage.Compilation)) is not { } start)
-                {
-                    return null;
-                }
+        return path.Select(static relation => relation.Links).ToArray();
+    }
 
-                IReadOnlyList<ISymbol> reached = [start], declaring = [];
-                foreach (var link in links)
-                {
-                    declaring = reached;
-                    reached = reached
-                        .SelectMany(symbol => link.From(symbol, usage.Compilation, usage.Cancellation))
-                        .Select(static found => (ISymbol)found.Target)
-                        .ToList();
-                }
+    /// <summary>
+    ///     Goes from the match around the code to the types it declares. <see langword="null"/> when there is
+    ///     no match, or when nothing is used that could be declared.
+    /// </summary>
+    private static (bool IsDeclared, IReadOnlyList<ISymbol> Declaring, CheckFinding Finding)? Follow(Usage usage, RelationLinks[] links)
+    {
+        if (usage.Target is not { } target
+            || usage.Enclosing.FirstOrDefault(symbol =>
+                links[0].Source.Definition.AppliesTo(symbol, usage.Compilation)) is not { } start)
+        {
+            return null;
+        }
 
-                return reached.Contains(target.OriginalDefinition, SymbolEqualityComparer.Default)
-                    ? null
-                    : Finding(usage.Name, Wording.NameOf(start), usage.Owner) with
-                    {
-                        // Only clear when there is one place to declare it.
-                        Properties = declaring.Count == 1 && declaring[0] is INamedTypeSymbol owner
-                            ? links[links.Length - 1].Missing(owner, target.OriginalDefinition)?.ToFix(owner)
-                            : null,
-                    };
-            },
-            links);
+        IReadOnlyList<ISymbol> reached = [start], declaring = [];
+        foreach (var link in links)
+        {
+            declaring = reached;
+            reached = reached
+                .SelectMany(symbol => link.From(symbol, usage.Compilation, usage.Cancellation))
+                .Select(static found => (ISymbol)found.Target)
+                .ToList();
+        }
+
+        return (
+            reached.Contains(target.OriginalDefinition, SymbolEqualityComparer.Default),
+            declaring,
+            Finding(usage.Name, Wording.NameOf(start), usage.Owner, Wording.NameOf(declaring.FirstOrDefault() ?? start)));
     }
 
     private protected TSelf Add(
@@ -712,6 +757,57 @@ internal sealed class Usage
             AnonymousMethodExpressionSyntax method => method.DelegateKeyword.GetLocation(),
             var other => other.GetLocation(),
         };
+
+    /// <summary>Whether the member uses this, here and elsewhere in the same body, only in branches.</summary>
+    public bool IsOnlyInBranches
+    {
+        get
+        {
+            if (!IsInBranch(Operation))
+            {
+                return false;
+            }
+
+            var root = Operation;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            return root.DescendantsAndSelf().All(other =>
+                other.Kind != Operation.Kind || !IsSameUse(new Usage(_context, other)) || IsInBranch(other));
+        }
+    }
+
+    private bool IsSameUse(Usage other) =>
+        Member is not null
+            ? SymbolEqualityComparer.Default.Equals(Member.OriginalDefinition, other.Member?.OriginalDefinition)
+                && (IsRead == other.IsRead || IsWrite == other.IsWrite)
+            : Function is null && Target is not null && SymbolEqualityComparer.Default.Equals(Target, other.Target);
+
+    private static bool IsInBranch(IOperation operation)
+    {
+        for (var inner = operation; inner.Parent is { } around; inner = around)
+        {
+            if (around switch
+            {
+                IConditionalOperation conditional => inner != conditional.Condition,
+                ISwitchCaseOperation section => section.Body.Contains(inner),
+                ISwitchExpressionArmOperation or ICatchClauseOperation => true,
+                ICoalesceOperation coalesce => inner == coalesce.WhenNull,
+                ICoalesceAssignmentOperation assignment => inner == assignment.Value,
+                IConditionalAccessOperation access => inner == access.WhenNotNull,
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } both =>
+                    inner == both.RightOperand,
+                _ => false,
+            })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public bool IsInside(ShapeDefinition[] places) =>
         Enclosing.Any(symbol => places.Any(place => place.AppliesTo(symbol, Compilation)));

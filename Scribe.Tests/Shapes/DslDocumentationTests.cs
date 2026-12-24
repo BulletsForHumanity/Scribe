@@ -24,6 +24,7 @@ public class DslDocumentationTests
             public class TableAttribute<T>(string name) : Attribute;
             public class AppliesAttribute<T> : Attribute;
             public class AppliedByAttribute<T> : Attribute;
+            public class RaisesAttribute<T> : Attribute;
         }
 
         """;
@@ -50,6 +51,7 @@ public class DslDocumentationTests
             }
             [AppliedBy<Order>] sealed record Added(int Count) : IEvent;
             class Order : IAggregate { [Applies<Added>] void Apply(Added added) { } }
+            record struct OrderKey : IKey;
             class Key : IKey;
             [Table<Key>("orders")] class Orders : ITable;
             sealed class Find : IQuery;
@@ -64,8 +66,13 @@ public class DslDocumentationTests
             class {|SHOP1012:Both|} : Handler<TwoCommand> { void {|SHOP1005:Handle|}() { } Task {|SHOP1005:HandleAsync|}() => Task.CompletedTask; }
             [{|SHOP1014:AppliedBy<Order>|}] sealed record Lost : IEvent { public int {|SHOP1002:Count|} { get; set; } }
             [{|SHOP1013:AppliedBy<string>|}] sealed record Wrong : IEvent;
-            class Order : IAggregate;
+            class {|SHOP1019:Order|} : IAggregate;
             class Elsewhere { [Applies<Lost>] {|SHOP1007:int|} {|SHOP1006:Apply|}() { new Store().{|SHOP1015:Save|}(); return 1; } }
+            sealed record Paid : IEvent;
+            [Raises<Paid>] sealed class PayCommand : ICommand
+            {
+                class PayHandler : Handler<PayCommand> { Task HandleAsync() { if (DateTime.MaxValue.Year > 1) { new {|SHOP1020:Paid|}(); } return Task.CompletedTask; } }
+            }
             {|SHOP1003:class|} Find : IQuery;
             struct {|SHOP1004:Get|} : IQuery;
             [Table<{|SHOP1008:string|}>({|SHOP1009:""|})] class Orders : ITable;

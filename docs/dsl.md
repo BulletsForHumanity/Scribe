@@ -200,6 +200,21 @@ public static readonly MethodShape Applies =
 
 `Having(a)` is the filter form: only types that contain a match of `a`.
 
+### What belongs next to a type
+
+`MustBeAccompaniedBy` asks for another type in the same namespace, with a name that follows from this one:
+
+```csharp
+private static readonly TypeShape s_key = Stencil.Types().OfKind(TypeKinds.RecordStruct).Implementing("Shop.IKey").CalledA("key");
+
+public static readonly TypeShape Aggregate =
+    Stencil.Types()
+        .Implementing("Shop.IAggregate")
+        .MustBeAccompaniedBy(static type => type.Name + "Key", s_key, "SHOP1019");
+```
+
+So `Order` needs an `OrderKey`, a record struct that implements `IKey`. The code fix creates it. Where the function returns `null`, nothing is needed.
+
 ---
 
 ## Attributes
@@ -299,7 +314,7 @@ These match code inside method bodies and initializers:
 | `Stencil.Lambdas()` | Lambdas and anonymous methods | `Async`, `ReturningVoid`, `PassedTo` |
 | `Stencil.LocalFunctions()` | Local functions | `Async`, `ReturningVoid`, `Named` |
 
-`Inside`, `NotInside` and `Matching` work on all of them.
+`Inside`, `NotInside`, `Always`, `Sometimes` and `Matching` work on all of them.
 
 ```csharp
 public static readonly CallShape Save =
@@ -320,11 +335,24 @@ public static readonly LambdaShape LostError =
 | `MustNotExist()` | Never do this |
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
 | `MustBeDeclaredThrough(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
+| `MustNotBeDeclaredThrough(relations)` | The opposite: this declaration is the wrong one |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
+
+`Sometimes()` looks at what a method does only in branches, such as inside an `if`, `switch`, `??` or `catch`. `Always()` looks at the rest. Together with a relation, they check that a declaration tells the truth. This one finds an event that is declared as certain and only created in a branch:
+
+```csharp
+public static readonly Relation Raises =
+    Command.RelatedTo(Event, via => via.Attribute("Shop.RaisesAttribute`1").TypeArgument(0));
+
+public static readonly CreationShape OnlySometimes =
+    Stencil.Creations().Of(Event).Sometimes().ShouldNotBeDeclaredThrough([Handles, Raises], "SHOP1020");
+```
+
+They look at the code around each use and don't follow the flow: a loop isn't a branch, and neither is an early `return` before it.
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
 
-In your own messages, `{0}` is what is used. For calls and other uses of a member, the last argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
+In your own messages, `{0}` is what is used. For calls and other uses of a member, another argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. In the rules about declarations, `{3}` is the type that has the declaration. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
 
 These rules see one place at a time and don't follow values through a method.
 
@@ -340,8 +368,8 @@ To write one of the generated classes yourself, declare a class with its name, a
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
-    ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy, ShopRules.Save,
-    ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError);
+    ShopRules.Aggregate, ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy,
+    ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
