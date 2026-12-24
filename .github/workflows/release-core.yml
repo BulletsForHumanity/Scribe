@@ -12,6 +12,7 @@ on:
 permissions:
   contents: write
   actions: read
+  id-token: write # to sign in to nuget.org
 
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -72,13 +73,21 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "### 📦 Scribe core: $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
+      # Trusted publishing: a policy on nuget.org names this repository and this file.
+      # The key it returns works for an hour.
+      - name: Sign in to NuGet
+        if: inputs.dry-run != 'true'
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Push to NuGet
         if: inputs.dry-run != 'true'
-        continue-on-error: true
         run: |
           dotnet nuget push ".artifacts/packages/*.nupkg" \
             --source https://api.nuget.org/v3/index.json \
-            --api-key ${{ secrets.NUGET_API_KEY }} \
+            --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }} \
             --skip-duplicate
 
       - name: Generate release notes
@@ -94,7 +103,7 @@ jobs:
 
           # Restrict log to paths that belong to Scribe core
           NOTES=$(git log $RANGE --pretty=format:"- %s" --no-merges -- \
-            Scribe Scribe.Fixes Scribe.Ink Scribe.Scriptorium Scribe.Testing Scribe.Tests \
+            Scribe Scribe.Fixes Scribe.Ink Scribe.Scriptorium Scribe.Templates Scribe.Testing Scribe.Tests \
             Scribe.slnx Directory.Build.props Directory.Build.targets \
             Directory.Packages.props global.json version.json \
             ':(exclude)Scribe.Sdk' | head -50)

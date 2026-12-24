@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+      Scribe.Templates: `dotnet new scribe` and `dotnet new scribe-shape`.
+      Nothing in content/ is compiled here. Scribe.Sdk.Tests creates projects from the package,
+      builds them and runs their tests.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>BulletsForHumanity.Scribe.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Description>Templates for `dotnet new`: a library with your own C# rules, code fixes and source generator, with tests and a sample app.</Description>
+    <PackageTags>dotnet-new;templates;roslyn;analyzer;source-generator;code-fix</PackageTags>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- NU5128: the package has no lib folder. NU5119 and NoDefaultExcludes: .template.config starts with a dot. -->
+    <NoWarn>$(NoWarn);NU5128;NU5119</NoWarn>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\LICENSE" Pack="true" PackagePath="" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="content\**" Exclude="content\scribe\.template.config\template.json" Pack="true" PackagePath="content\" />
+  </ItemGroup>
+
+  <!-- A new project gets this version of Scribe, and the SDK version that the README names.
+       template.json must not contain a backslash: MSBuild turns it into a slash on Linux. -->
+  <Target Name="_AddTemplateConfigs" BeforeTargets="_GetPackageFiles" DependsOnTargets="GetBuildVersion">
+    <PropertyGroup>
+      <TemplateSdkVersion Condition="'$(TemplateSdkVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../README.md')), '(?&lt;=Scribe\.Sdk": ")[^"]+'))</TemplateSdkVersion>
+      <_ScribeTemplate>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)content/scribe/.template.config/template.json'))</_ScribeTemplate>
+      <_ScribeTemplateFile>$(IntermediateOutputPath)template.json</_ScribeTemplateFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ScribeTemplateFile)" Overwrite="true"
+                      Lines="$(_ScribeTemplate.Replace('SCRIBE_VERSION', '$(PackageVersion)').Replace('SCRIBE_SDK', '$(TemplateSdkVersion)'))" />
+    <ItemGroup>
+      <None Include="$(_ScribeTemplateFile)" Pack="true" PackagePath="content/scribe/.template.config/" />
+    </ItemGroup>
+  </Target>
+</Project>

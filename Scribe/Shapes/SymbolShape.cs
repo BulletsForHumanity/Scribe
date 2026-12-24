@@ -104,7 +104,7 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
 
     /// <summary>
     ///     Look only at symbols that sit directly inside a match of <paramref name="owner"/>. Only its
-    ///     markers count, not its rules. Use <see cref="MustBeDeclaredIn"/> to report the others.
+    ///     markers count, not its rules. Use <c>MustBeDeclaredIn</c> to report the others.
     /// </summary>
     public TSelf DeclaredIn(Shape owner) =>
         WithFilter(SymbolFilter.InsideOf(owner ?? throw new ArgumentNullException(nameof(owner))));
@@ -159,11 +159,11 @@ public abstract partial class SymbolShape<TSymbol, TSelf> : Shape
             spec: spec);
     }
 
-    /// <summary>Warning-level variant of <see cref="MustBeDeclaredIn"/>.</summary>
+    /// <summary>Warning-level variant of <c>MustBeDeclaredIn</c>.</summary>
     public TSelf ShouldBeDeclaredIn(Shape owner, DiagnosticSpec? spec = null) =>
         MustBeDeclaredIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Warning));
 
-    /// <summary>Info-level variant of <see cref="MustBeDeclaredIn"/>.</summary>
+    /// <summary>Info-level variant of <c>MustBeDeclaredIn</c>.</summary>
     public TSelf CouldBeDeclaredIn(Shape owner, DiagnosticSpec? spec = null) =>
         MustBeDeclaredIn(owner, SeverityVariants.WithSeverity(spec, DiagnosticSeverity.Info));
 
@@ -328,6 +328,19 @@ public abstract partial class MemberShape<TSymbol, TSelf> : SymbolShape<TSymbol,
 
     /// <summary>Look only at members that aren't static.</summary>
     public TSelf Instance() => WithFilter(SymbolFilter.Where(static member => !member.IsStatic, "that is not static"));
+
+    /// <summary>Look only at members that override an inherited one.</summary>
+    public TSelf Overriding() => WithFilter(SymbolFilter.Where(static member => member.IsOverride, "that overrides another"));
+
+    // Asking for more would only lead to code that doesn't compile.
+    private static bool CanBeVirtual(ISymbol member) =>
+        member is
+        {
+            IsStatic: false,
+            DeclaredAccessibility: not Accessibility.Private,
+            ContainingType: { TypeKind: TypeKind.Class, IsSealed: false },
+        }
+        and (IPropertySymbol or IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary });
 
     /// <summary>Look only at members with one of these visibilities.</summary>
     public TSelf WithVisibility(params Accessibility[] visibilities)

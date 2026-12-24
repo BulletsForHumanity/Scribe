@@ -1,11 +1,7 @@
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Fixes;
-using Scribe.Ink;
 using Scribe.Testing;
 
 namespace Scribe.Tests.Shapes;
@@ -13,7 +9,7 @@ namespace Scribe.Tests.Shapes;
 /// <summary>Compiles all C# examples of <c>docs/dsl.md</c> as one library, and uses it.</summary>
 public class DslDocumentationTests
 {
-    private static readonly Assembly s_library = Compile();
+    private static readonly Assembly s_library = DocumentLibrary.Compile("docs/dsl.md");
 
     private const string Contracts = """
         using System;
@@ -74,6 +70,12 @@ public class DslDocumentationTests
             struct {|SHOP1004:Get|} : IQuery;
             [Table<{|SHOP1008:string|}>({|SHOP1009:""|})] class Orders : ITable;
             class {|SHOP1010:Plain|} : ITable;
+            class Careless
+            {
+                DateTime Now => DateTime.{|SHOP1016:Now|};
+                void Fail() => throw {|SHOP1017:new Exception()|};
+                Action Lost => {|SHOP1018:async () =>|} await Task.Yield();
+            }
             """).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
 
     [Theory]
@@ -89,43 +91,4 @@ public class DslDocumentationTests
     }
 
     private static T Create<T>(string name) => (T)Activator.CreateInstance(s_library.GetType(name)!)!;
-
-    /// <summary>Blocks that declare types stand alone. The others are members of <c>ShopRules</c>.</summary>
-    private static Assembly Compile()
-    {
-        var blocks = Regex.Matches(ReadDocument("dsl.md"), "```csharp\n(.*?)```", RegexOptions.Singleline)
-            .Select(static match => match.Groups[1].Value).ToList();
-        var types = blocks.Where(static block => Regex.IsMatch(block, @"^(\[|public sealed|public static class)", RegexOptions.None)).ToList();
-        var source = $$"""
-            using System; using System.Linq; using System.Threading.Tasks;
-            using Microsoft.CodeAnalysis; using Microsoft.CodeAnalysis.Diagnostics;
-            using Scribe; using Scribe; using Scribe;
-            [ScribeRules] public static class ShopRules { {{string.Concat(blocks.Except(types))}} }
-            {{string.Concat(types)}}
-            """;
-        var input = new TestProject(source)
-            .WithReference(typeof(Stencil)).WithReference(typeof(Compilation)).WithReference(typeof(CSharpCompilation))
-            .WithReference(typeof(ShapeCodeFixProvider)).WithReference(typeof(CodeFixProvider))
-            .WithReference(typeof(System.Composition.SharedAttribute))
-            .ToCompilation();
-        CSharpGeneratorDriver.Create(
-                [new RulesGenerator().AsSourceGenerator()], parseOptions: (CSharpParseOptions)input.SyntaxTrees.First().Options)
-            .RunGeneratorsAndUpdateCompilation(input, out var output, out _);
-
-        using var image = new MemoryStream();
-        var result = output.Emit(image);
-        result.Diagnostics.Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
-        return Assembly.Load(image.ToArray());
-    }
-
-    private static string ReadDocument(string name)
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(folder.FullName, "Scribe.slnx")))
-        {
-            folder = folder.Parent!;
-        }
-
-        return File.ReadAllText(Path.Combine(folder.FullName, "docs", name)).ReplaceLineEndings("\n");
-    }
 }

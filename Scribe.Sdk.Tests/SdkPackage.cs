@@ -8,8 +8,13 @@ namespace Scribe.Sdk.Tests;
 /// <summary>Packs Scribe.Sdk once and gives every test an empty workspace that uses it.</summary>
 public sealed class SdkPackage : IAsyncLifetime
 {
+    private static readonly string[] s_scribePackages = ["Scribe", "Scribe.Fixes", "Scribe.Testing", "Scribe.Templates"];
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "scribe-sdk-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly Lazy<Task<string>> _scribeFeed;
     private string _version = "";
+
+    public SdkPackage() => _scribeFeed = new(PackScribeAsync);
 
     public static string RepositoryRoot { get; } = Path.GetFullPath(
         typeof(SdkPackage)
@@ -65,6 +70,39 @@ public sealed class SdkPackage : IAsyncLifetime
             $$"""{ "msbuild-sdks": { "BulletsForHumanity.Scribe.Sdk": "{{_version}}" } }"""
         );
         return workspace;
+    }
+
+    /// <summary>Gives a workspace Scribe's own packages, in the folder <c>scribe</c>, and returns their version.</summary>
+    public async Task<string> AddScribeAsync(Workspace workspace)
+    {
+        var feed = Path.Combine(workspace.Root, "scribe");
+        Directory.CreateDirectory(feed);
+        foreach (var package in Directory.GetFiles(await _scribeFeed.Value, "*.nupkg"))
+        {
+            File.Copy(package, Path.Combine(feed, Path.GetFileName(package)));
+        }
+
+        workspace.AddFeed("scribe", feed, [.. s_scribePackages.Select(static name => "BulletsForHumanity." + name)]);
+        const string id = "BulletsForHumanity.Scribe.Fixes.";
+        return Path.GetFileNameWithoutExtension(Directory.GetFiles(feed, id + "*.nupkg").Single())[id.Length..];
+    }
+
+    // Once for all tests: they run at the same time, and two builds of one project write the same files.
+    private async Task<string> PackScribeAsync()
+    {
+        var feed = Path.Combine(_root, "scribe");
+
+        // Packing Scribe builds its companion, but doesn't restore it. A fresh checkout has nothing restored yet.
+        (await Tool.RunAsync(RepositoryRoot, null, "restore", Path.Combine("Scribe.Ink", "Scribe.Ink.csproj"))).ShouldSucceed();
+        foreach (var project in s_scribePackages)
+        {
+            (await Tool.RunAsync(
+                RepositoryRoot, null, "pack", Path.Combine(project, project + ".csproj"), "-c", "Release", "-o", feed,
+                "-p:TemplateSdkVersion=" + _version))
+                .ShouldSucceed();
+        }
+
+        return feed;
     }
 
     public ValueTask DisposeAsync()

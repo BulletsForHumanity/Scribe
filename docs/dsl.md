@@ -2,7 +2,7 @@
 
 A shape describes some of the code in a project: which types or members you mean, and what has to be true of them. You write it once. Scribe turns it into an analyzer, code fixes and the input of a generator.
 
-Terms are in the [Glossary](glossary.md). For writing the generated code, see [Writing Generators](writing-generators.md).
+Terms are in the [Glossary](glossary.md). For writing the generated code, see [Writing Generators](writing-generators.md). For complete examples, see the [Gallery](gallery.md).
 
 The C# examples on this page belong to one library, for commands, events and their handlers. `DslDocumentationTests` compiles and runs them together.
 
@@ -47,7 +47,7 @@ Everything in the `Scribe` package is in the namespace `Scribe`.
 | `Stencil.Properties()`, `Indexers()`, `Fields()`, `EnumMembers()`, `Events()` | Those members |
 | `Stencil.Members()` | Any member |
 | `Stencil.Parameters()`, `TypeParameters()` | Parameters, of anything that has them except lambdas and local functions |
-| `Stencil.Calls()`, `Creations()` | Method calls and `new`, see [Calls and new](#calls-and-new) |
+| `Stencil.Calls()`, `Creations()`, `Reads()`, `Throws()` and others | Code inside methods, see [What code does](#what-code-does) |
 | `Stencil.Attribute(name)` | One attribute, see [Attributes](#attributes) |
 
 A shape looks at the project that is being compiled. `IncludingReferences()` adds the projects and packages it references. Only generators use that: an analyzer never reports on code that is already compiled.
@@ -60,7 +60,7 @@ A shape looks at the project that is being compiled. `IncludingReferences()` add
 | --- | --- |
 | Everything | `WithAttribute`, `Named`, `InNamespace`, `Matching`, `Having` |
 | Types | `Implementing`, `DerivedFrom`, `OfKind`, `Concrete`, `NestedIn`, `MatchingAnyOf` |
-| Members | `DeclaredIn`, `Static`, `Instance`, `WithVisibility` |
+| Members | `DeclaredIn`, `Static`, `Instance`, `Overriding`, `WithVisibility` |
 | Methods, and what has a type | `Returning`, `OfType` |
 
 `Named` and `InNamespace` take a regular expression. `Matching` takes any condition you write yourself.
@@ -108,17 +108,17 @@ Two rules may share an ID when they belong together, such as the right name and 
 | 100 to 199 | Members, parameters and type parameters |
 | 200 to 299 | Attributes |
 | 300 to 399 | Counting and relations |
-| 400 to 489 | Calls and `new` |
+| 400 to 489 | What code does |
 | 490 to 499 | The shape itself |
 
-To change one rule, pass the ID, or a `DiagnosticSpec` for its message and severity too:
+To change one rule, pass the ID, or the ID and a message. A `DiagnosticSpec` also changes the severity, the place that is reported and the code fix. In a message, `{0}` is usually the name of the match:
 
 ```csharp
 public static readonly TypeShape Command =
     Stencil.Types()
         .Implementing("Shop.ICommand")
         .MustBeSealed("SHOP1000")
-        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP1001", Message: "Name '{0}' has to end with Command"))
+        .MustBeNamed("Command$", "SHOP1001", "Name '{0}' has to end with Command")
         .CalledA("command");
 ```
 
@@ -267,13 +267,36 @@ In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
 
 ---
 
-## Calls and new
+## What code does
 
-`Stencil.Calls()` and `Stencil.Creations()` match code inside method bodies:
+These match code inside method bodies and initializers:
+
+| Start | Matches | Narrow it with |
+| --- | --- | --- |
+| `Stencil.Calls()` | Method calls | `On`, `Named`, `Of` |
+| `Stencil.MethodReferences()` | Methods passed on without a call, as in `Action save = store.Save` | `On`, `Named`, `Of` |
+| `Stencil.Reads()`, `Writes()` | Uses of properties and fields. `x.Count += 1` is both | `On`, `Named`, `Of` |
+| `Stencil.Creations()` | `new` | `Of` |
+| `Stencil.Throws()` | `throw` with an exception, not a bare `throw;` | `Of` |
+| `Stencil.TypeOfs()` | `typeof` | `Of` |
+| `Stencil.Awaits()` | `await`, `await foreach` and `await using` | |
+| `Stencil.Lambdas()` | Lambdas and anonymous methods | `Async`, `ReturningVoid`, `PassedTo` |
+| `Stencil.LocalFunctions()` | Local functions | `Async`, `ReturningVoid`, `Named` |
+
+`Inside`, `NotInside` and `Matching` work on all of them.
 
 ```csharp
 public static readonly CallShape Save =
     Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP1015");
+
+public static readonly AccessShape Clock =
+    Stencil.Reads().On("System.DateTime").Named("^(Utc)?Now$").MustNotExist("SHOP1016");
+
+public static readonly ThrowShape VagueError =
+    Stencil.Throws().Of("System.Exception").ShouldNotExist("SHOP1017");
+
+public static readonly LambdaShape LostError =
+    Stencil.Lambdas().Async().ReturningVoid().MustNotExist("SHOP1018");
 ```
 
 | Rule | Means |
@@ -281,8 +304,9 @@ public static readonly CallShape Save =
 | `MustNotExist()` | Never do this |
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
 | `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
+| `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
-The markers `Inside` and `NotInside` limit where to look. These rules see one call at a time. They don't follow values through a method, and they don't see a method that is passed on without calling it, as in `Action save = store.Save`.
+These rules see one place at a time and don't follow values through a method.
 
 ---
 
@@ -296,7 +320,8 @@ To write one of the generated classes yourself, declare a class with its name, a
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
-    ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy, ShopRules.Save);
+    ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy, ShopRules.Save,
+    ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
@@ -355,11 +380,11 @@ public sealed class StrictEventGenerator : IIncrementalGenerator
 
 `WithAttribute` is the fastest marker, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
 
-For code that goes into a method the user marked, and for output that depends on a package or a project setting, see [Writing Generators](writing-generators.md#filling-a-marked-method).
+For code that goes into a method the user marked, for output that depends on a package or a project setting, and for ready-made parsing, comparison and JSON, see [Writing Generators](writing-generators.md#filling-a-marked-method).
 
 ---
 
 ## What it doesn't do
 
-- **Follow data through a method.** Rules about calls look at one call at a time. Anything more needs an operation analyzer of your own.
+- **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an operation analyzer of your own.
 - **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.

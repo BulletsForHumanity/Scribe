@@ -13,6 +13,7 @@
   <Project Path="Scribe.Scriptorium/Scribe.Scriptorium.csproj" />
   <Project Path="Scribe.Sdk/Scribe.Sdk.csproj" />
   <Project Path="Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj" />
+  <Project Path="Scribe.Templates/Scribe.Templates.csproj" />
   <Project Path="Scribe.Testing/Scribe.Testing.csproj" />
   <Project Path="Scribe.Tests/Scribe.Tests.csproj" />
 </Solution>

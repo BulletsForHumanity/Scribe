@@ -64,7 +64,7 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         foreach (var usage in _usages)
         {
-            context.RegisterOperationAction(usage.Analyze, usage.Kind);
+            context.RegisterOperationAction(usage.Analyze, usage.Kinds);
         }
 
         foreach (var shape in _shapes)

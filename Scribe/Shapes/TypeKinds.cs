@@ -3,7 +3,7 @@ using System;
 namespace Scribe;
 
 /// <summary>
-///     Kinds of type, for <see cref="TypeShape.OfKind"/> and <see cref="TypeShape.MustBeOfKind"/>. Each
+///     Kinds of type, for <see cref="TypeShape.OfKind"/> and <c>MustBeOfKind</c>. Each
 ///     value is one keyword in the source, so <see cref="Class"/> doesn't include records.
 /// </summary>
 [Flags]

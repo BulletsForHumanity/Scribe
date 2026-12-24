@@ -41,15 +41,23 @@ public class CodeFixTests
         (await changed.AllowingCompilerErrors().AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task A_member_is_brought_in_line()
+    public static TheoryData<RuleSource, string, string> MemberFixes => new()
     {
-        var shape = Stencil.Methods().Named("^Run$").MustBeStatic();
+        { Stencil.Methods().Named("^Run$").MustBeStatic(), "public void Run() { }", "public static void Run() { }" },
+        { Stencil.Methods().Named("^Run$").MustBeVirtual(), "public void Run() { }", "public virtual void Run() { }" },
+        { Stencil.Methods().Named("^Run$").MustNotBeVirtual(), "public virtual void Run() { }", "public void Run() { }" },
+        { Stencil.Properties().Named("^Run$").MustNotBeRequired(), "public required int Run { get; set; }", "public int Run { get; set; }" },
+        { Stencil.Fields().Named("^Run$").MustBeRequired(), "public int Run;", "public required int Run;" },
+    };
 
-        var changed = await new TestProject("class C\n{\n    // Why.\n    public void Run() { }\n}")
-            .FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+    [Theory]
+    [MemberData(nameof(MemberFixes))]
+    public async Task A_member_is_brought_in_line(RuleSource rule, string before, string after)
+    {
+        var changed = await new TestProject($"public class C\n{{\n    // Why.\n    {before}\n}}")
+            .FixAsync(new ShapeCodeFixProvider(rule), new ShapeAnalyzer(rule));
 
-        changed.Source.ShouldBe("class C\n{\n    // Why.\n    public static void Run() { }\n}");
+        changed.Source.ShouldBe($"public class C\n{{\n    // Why.\n    {after}\n}}");
     }
 
     [Fact]

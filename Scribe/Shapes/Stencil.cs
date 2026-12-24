@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Scribe;
 
@@ -17,7 +18,7 @@ namespace Scribe;
 ///             .ShouldBeSealed();              // rule: reported as a warning
 ///     </code>
 /// </example>
-public static class Stencil
+public static partial class Stencil
 {
     // GetCallingAssembly finds the author's RuleIds, and would find another one from an inlined method.
 
@@ -99,6 +100,42 @@ public static class Stencil
     /// <summary>Look at code that creates an object with <c>new</c>.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static CreationShape Creations() => new(UsageRules.For(OperationKind.ObjectCreation, Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at code that reads a property or field.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static AccessShape Reads() => new(UsageRules.For([OperationKind.PropertyReference, OperationKind.FieldReference], static usage => usage.IsRead, Assembly.GetCallingAssembly()), writes: false);
+
+    /// <summary>Look at code that gives a property or field a new value, also in an object initializer.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static AccessShape Writes() => new(UsageRules.For([OperationKind.PropertyReference, OperationKind.FieldReference], static usage => usage.IsWrite, Assembly.GetCallingAssembly()), writes: true);
+
+    /// <summary>Look at code that passes a method on without calling it, such as <c>Action save = store.Save</c>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static MethodReferenceShape MethodReferences() => new(UsageRules.For(OperationKind.MethodReference, Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at code that throws an exception.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static ThrowShape Throws() => new(UsageRules.For([OperationKind.Throw], static usage => usage.Operation is IThrowOperation { Exception: not null }, Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at <c>typeof</c>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static TypeOfShape TypeOfs() => new(UsageRules.For(OperationKind.TypeOf, Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at <c>await</c>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static AwaitShape Awaits() => new(UsageRules.For(
+        [OperationKind.Await, OperationKind.Loop, OperationKind.Using, OperationKind.UsingDeclaration],
+        static usage => usage.Operation is IAwaitOperation or IForEachLoopOperation { IsAsynchronous: true }
+            or IUsingOperation { IsAsynchronous: true } or IUsingDeclarationOperation { IsAsynchronous: true },
+        Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at lambdas.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static LambdaShape Lambdas() => new(UsageRules.For(OperationKind.AnonymousFunction, Assembly.GetCallingAssembly()));
+
+    /// <summary>Look at local functions.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static LocalFunctionShape LocalFunctions() => new(UsageRules.For(OperationKind.LocalFunction, Assembly.GetCallingAssembly()));
 
     /// <summary>
     ///     Compose alternatives. A type passes when it satisfies all rules of at least one of them.

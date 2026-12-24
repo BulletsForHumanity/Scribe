@@ -1,0 +1,325 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Scribe;
+
+/// <summary>Why a feature can't be written.</summary>
+internal sealed record ValueProblem(string Feature, string Reason);
+
+/// <summary>What the runtime and the value's type offer, which decides what can be written.</summary>
+[Flags]
+internal enum ValueAbilities
+{
+    None = 0,
+    Parsable = 1,
+    SpanParsable = 2,
+    Utf8SpanParsable = 4,
+    Formattable = 8,
+    SpanFormattable = 16,
+    Utf8SpanFormattable = 32,
+}
+
+/// <summary>A field or an automatic property.</summary>
+// Name: its name in code.
+// Type: a type reference for Quill.
+// Abilities: what its type can do. Text can do everything the framework has.
+// Json: the suffix of the reader's method, such as Int32, or null.
+internal sealed record ValueMember(string Name, string Type, bool IsText, bool IsNullable, ValueAbilities Abilities, string? Json)
+{
+    /// <summary>Whether the default format would lose something, as it does with fractions of a second.</summary>
+    public bool IsTime => Type is "global::System.@DateTime" or "global::System.@DateTimeOffset"
+        or "global::System.@DateOnly" or "global::System.@TimeOnly";
+
+    /// <summary>Whether it can be text and back, which the key of a JSON object has to be.</summary>
+    public bool CanBeText => IsText || Can(ValueAbilities.Parsable | ValueAbilities.Formattable);
+
+    public bool Can(ValueAbilities abilities) => (Abilities & abilities) == abilities;
+}
+
+/// <summary>A type that gets implementations.</summary>
+// Name: the name with type parameters, as code inside the type writes it.
+// Types: headers of the types around it and its own, from the outside in.
+// PathInNamespace: the name with the types around it.
+// Written: members that the user wrote, such as CompareTo(object).
+// Taken: names that mean something else where the type is, so they can't be shortened.
+internal sealed record ValueType(
+    string Name,
+    string Namespace,
+    string HintName,
+    EquatableArray<string> Types,
+    string PathInNamespace,
+    bool IsStruct,
+    bool HasUtf8,
+    ValueFeatures Features,
+    EquatableArray<ValueMember> Values,
+    bool HasConstructor,
+    bool HasIsValid,
+    EquatableArray<string> Written,
+    EquatableArray<string> Taken,
+    EquatableArray<ValueProblem> Problems,
+    LocationInfo? Location)
+{
+    /// <summary>Every name that <see cref="ValueRenderer"/> marks for Quill to shorten.</summary>
+    private static readonly HashSet<string> s_shortened = new(StringComparer.Ordinal)
+    {
+        "ArgumentException", "ArgumentNullException", "ArrayPool", "Comparer", "CultureInfo", "DateTimeStyles", "Encoding",
+        "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
+        "IParsable", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
+        "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "MaybeNullWhen",
+        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter",
+    };
+
+    private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, ValueFeatures features)
+    {
+        var type = match.Symbol;
+        var compilation = match.Compilation;
+        var problems = new List<ValueProblem>();
+        var members = ValuesOf(type);
+        var values = members.Select(member => Describe(member, compilation)).ToArray();
+        var constructor = members.Length == 1 && TakesValue(type, TypeOf(members[0]));
+
+        if (type.IsRecord)
+        {
+            features &= ~ValueFeatures.Equality;
+        }
+
+        if (WhyNever(type, compilation) is { } never)
+        {
+            Refuse(features, "generated code", never);
+        }
+        else if (values.Length == 0)
+        {
+            Refuse(features, "generated code", "it has no field or automatic property");
+        }
+        else
+        {
+            if (members.FirstOrDefault(member => !CanCompare(TypeOf(member))) is { } incomparable)
+            {
+                Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
+            }
+
+            var single = values[0];
+            var onlyOne = values.Length > 1 ? "it needs exactly one value, but has " + values.Length : null;
+            var create = onlyOne ?? (constructor || CanInitialize(type, members[0])
+                ? null
+                : $"it needs a constructor that takes '{single.Type.Replace("global::", "").Replace("@", "")}'");
+            if ((create ?? (single.Can(ValueAbilities.Parsable) ? null
+                : Exists(compilation, "System.IParsable`1") ? $"the type of '{single.Name}' can't be parsed" : "it needs .NET 7 or later")) is { } noParsing)
+            {
+                Refuse(ValueFeatures.Parsing, "parsing", noParsing);
+            }
+
+            if ((onlyOne ?? (single.Can(ValueAbilities.Formattable) ? null : $"the type of '{single.Name}' can't be formatted")) is { } noFormatting)
+            {
+                Refuse(ValueFeatures.Formatting, "formatting", noFormatting);
+            }
+
+            if ((create
+                ?? (Exists(compilation, "System.Text.Json.Serialization.Metadata.JsonTypeInfo`1") ? null : "it needs System.Text.Json 7 or later")
+                ?? (IsGeneric(type) ? "generic types aren't supported" : null)) is { } noJson)
+            {
+                Refuse(ValueFeatures.Json, "a JSON converter", noJson);
+            }
+        }
+
+        if (type.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonConverterAttribute"))
+        {
+            features &= ~ValueFeatures.Json;
+        }
+
+        return new ValueType(
+            type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+            type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
+            match.FileName + ".Values.g.cs",
+            EquatableArray.From(MarkedMethod.TypesAround(type)),
+            PathOf(type),
+            type.IsValueType,
+            Exists(compilation, "System.IUtf8SpanParsable`1"),
+            features,
+            EquatableArray.From(values),
+            constructor,
+            members.Length == 1 && ValidatesValue(type, TypeOf(members[0])),
+            EquatableArray.From(type.GetMembers().OfType<IMethodSymbol>().Where(static method => !method.IsImplicitlyDeclared).Select(Signature)),
+            EquatableArray.From(TakenNames(type)),
+            EquatableArray.From(problems),
+            LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
+
+        void Refuse(ValueFeatures refused, string what, string reason)
+        {
+            if ((features & refused) != 0)
+            {
+                problems.Add(new ValueProblem(what, reason));
+                features &= ~refused;
+            }
+        }
+    }
+
+    private static string? WhyNever(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly))
+        {
+            return "it is in another project";
+        }
+
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || type.IsStatic || type.IsRefLikeType)
+        {
+            return "only classes, structs and records can have it";
+        }
+
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (!current.DeclaringSyntaxReferences.Any(static reference =>
+                reference.GetSyntax() is TypeDeclarationSyntax declaration && declaration.Modifiers.Any(SyntaxKind.PartialKeyword)))
+            {
+                return $"'{current.Name}' has to be partial";
+            }
+        }
+
+        // Comparing or parsing half of the values would be wrong without anyone noticing.
+        return type.IsValueType || type.BaseType is null or { SpecialType: SpecialType.System_Object }
+            ? null
+            : "it has a base class";
+    }
+
+    private static ISymbol[] ValuesOf(INamedTypeSymbol type)
+    {
+        var fields = type.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic).ToArray();
+        return type.GetMembers()
+            .Where(member => member switch
+            {
+                IFieldSymbol field => !field.IsStatic && !field.IsImplicitlyDeclared,
+                IPropertySymbol property => fields.Any(field =>
+                    SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)),
+                _ => false,
+            })
+            .ToArray();
+    }
+
+    private static ITypeSymbol TypeOf(ISymbol member) =>
+        member is IFieldSymbol field ? field.Type : ((IPropertySymbol)member).Type;
+
+    private static ValueMember Describe(ISymbol member, Compilation compilation)
+    {
+        var type = TypeOf(member);
+        var isText = type.SpecialType == SpecialType.System_String;
+        var abilities = ValueAbilities.None;
+        foreach (var (name, ability) in new[]
+        {
+            ("IParsable`1", ValueAbilities.Parsable), ("ISpanParsable`1", ValueAbilities.SpanParsable),
+            ("IUtf8SpanParsable`1", ValueAbilities.Utf8SpanParsable), ("IFormattable", ValueAbilities.Formattable),
+            ("ISpanFormattable", ValueAbilities.SpanFormattable), ("IUtf8SpanFormattable", ValueAbilities.Utf8SpanFormattable),
+        })
+        {
+            // An enum has some of these, but formats through reflection and can't be parsed the same way.
+            if (Exists(compilation, "System." + name)
+                && (isText || (type.TypeKind != TypeKind.Enum && type.AllInterfaces.Any(candidate => MetadataName.Matches(candidate, "System." + name)))))
+            {
+                abilities |= ability;
+            }
+        }
+
+        // Generated code calls it by name.
+        if (!isText && !type.GetMembers("ToString").OfType<IMethodSymbol>().Any(static method =>
+            method is { DeclaredAccessibility: Accessibility.Public, Parameters.Length: 2 }))
+        {
+            abilities &= ~(ValueAbilities.Formattable | ValueAbilities.SpanFormattable | ValueAbilities.Utf8SpanFormattable);
+        }
+
+        var name2 = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
+        return new ValueMember(
+            name2, MarkedMethod.Marked(type.ToDisplayParts(s_type)), isText,
+            type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
+            abilities, JsonMethod(type));
+    }
+
+    private static string? JsonMethod(ITypeSymbol type) =>
+        type.SpecialType switch
+        {
+            SpecialType.System_String => "String",
+            SpecialType.System_Boolean => "Boolean",
+            SpecialType.System_Byte => "Byte",
+            SpecialType.System_SByte => "SByte",
+            SpecialType.System_Int16 => "Int16",
+            SpecialType.System_UInt16 => "UInt16",
+            SpecialType.System_Int32 => "Int32",
+            SpecialType.System_UInt32 => "UInt32",
+            SpecialType.System_Int64 => "Int64",
+            SpecialType.System_UInt64 => "UInt64",
+            SpecialType.System_Single => "Single",
+            SpecialType.System_Double => "Double",
+            SpecialType.System_Decimal => "Decimal",
+            SpecialType.System_DateTime => "DateTime",
+            _ when type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset" => type.Name,
+            _ => null,
+        };
+
+    private static bool CanCompare(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
+            type = nullable.TypeArguments[0];
+        }
+
+        return type.TypeKind == TypeKind.Enum
+            || (type is ITypeParameterSymbol parameter ? parameter.ConstraintTypes.SelectMany(static found => found.AllInterfaces.Concat([(INamedTypeSymbol)found])) : type.AllInterfaces)
+                .Any(static candidate => MetadataName.Matches(candidate, "System.IComparable`1") || MetadataName.Matches(candidate, "System.IComparable"));
+    }
+
+    private static bool TakesValue(INamedTypeSymbol type, ITypeSymbol value) =>
+        !type.IsAbstract && type.InstanceConstructors.Any(constructor =>
+            constructor.Parameters.Length == 1
+            && constructor.Parameters[0].RefKind is RefKind.None or RefKind.In
+            && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, value));
+
+    private static bool CanInitialize(INamedTypeSymbol type, ISymbol value) =>
+        !type.IsAbstract
+        && type.InstanceConstructors.Any(static constructor => constructor.Parameters.IsEmpty)
+        && value is IPropertySymbol { SetMethod: not null } or IFieldSymbol { IsReadOnly: false };
+
+    private static bool ValidatesValue(INamedTypeSymbol type, ITypeSymbol value) =>
+        type.GetMembers("IsValid").OfType<IMethodSymbol>().Any(method =>
+            method is { IsStatic: true, ReturnType.SpecialType: SpecialType.System_Boolean, Parameters.Length: 1 }
+            && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, value));
+
+    private static bool IsGeneric(INamedTypeSymbol type) =>
+        type.IsGenericType || (type.ContainingType is { } outer && IsGeneric(outer));
+
+    private static string PathOf(INamedTypeSymbol type) =>
+        (type.ContainingType is { } outer ? PathOf(outer) + "." : "") + type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+
+    private static bool Exists(Compilation compilation, string metadataName) =>
+        !compilation.GetTypesByMetadataName(metadataName).IsEmpty;
+
+    private static string Signature(IMethodSymbol method) =>
+        method.Name + "(" + string.Join(", ", method.Parameters.Select(static parameter =>
+            parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", ""))) + ")";
+
+    // A type in the same namespace, or in one around it, wins over a using.
+    private static IEnumerable<string> TakenNames(INamedTypeSymbol type)
+    {
+        var taken = new SortedSet<string>(StringComparer.Ordinal);
+        for (INamespaceOrTypeSymbol? around = type; around is not null;
+            around = (INamespaceOrTypeSymbol?)around.ContainingType ?? around.ContainingNamespace)
+        {
+            foreach (var name in s_shortened)
+            {
+                // System itself is around types in System.Something.
+                if (around is INamedTypeSymbol ? !around.GetMembers(name).IsEmpty
+                    : around.GetTypeMembers(name).Any(found => found.ContainingNamespace.ToDisplayString() is var space
+                        && space != "System" && !space.StartsWith("System.", StringComparison.Ordinal)))
+                {
+                    taken.Add(name);
+                }
+            }
+        }
+
+        return taken;
+    }
+}

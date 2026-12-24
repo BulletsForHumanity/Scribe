@@ -96,6 +96,136 @@ public class UsageShapeTests
             "class A { void One(int a) { } void Fine() => One(1); void Other() => {|T1:One|}(1); }");
 
     [Fact]
+    public Task Properties_and_fields_are_read() =>
+        Check(
+            new ShapeSet(
+                Stencil.Reads().On("System.DateTime").Named("^(Utc)?Now$").MustNotExist("T1"),
+                Stencil.Reads().On("Counter").MustNotExist("T2")),
+            """
+            class Counter { public int Count { get; set; } public int Field; }
+            class A
+            {
+                DateTime M() => DateTime.{|T1:Now|};
+                string Name => nameof(DateTime.Now);
+                void N(Counter c, Counter? d)
+                {
+                    c.Count = 1; c.{|T2:Count|} += 1; c.{|T2:Field|}++; (c.Count, c.Field) = (1, 2);
+                    int x = c.{|T2:Count|}; x = d?.{|T2:Count|} ?? 0; Out(out c.Field); Ref(ref c.{|T2:Field|});
+                    if (c is { {|T2:Count|}: 1 }) { }
+                    _ = new Counter { Count = 1 };
+                }
+                void Out(out int x) => x = 1;
+                void Ref(ref int x) { }
+            }
+            """);
+
+    [Fact]
+    public Task Properties_and_fields_are_written()
+    {
+        var counter = Stencil.Types().Named("^Counter$");
+        return Check(
+            new ShapeSet(
+                Stencil.Writes().Of(Stencil.Properties().DeclaredIn(counter)).MustBeInside(counter, "T1"),
+                Stencil.Writes().Of(Stencil.Fields().DeclaredIn(counter)).MustBeInside(counter, "T2")),
+            """
+            class Counter { public int Count { get; set; } public int Field; void M() { Count = 1; Field = 1; } }
+            class A
+            {
+                void N(Counter c)
+                {
+                    c.{|T1:Count|} = 1; c.{|T1:Count|} += 1; c.{|T2:Field|}++; (c.{|T1:Count|}, c.{|T2:Field|}) = (1, 2);
+                    int x = c.Count; Out(out c.{|T2:Field|}); Ref(ref c.{|T2:Field|});
+                    _ = new Counter { {|T1:Count|} = 1 };
+                }
+                void Out(out int x) => x = 1;
+                void Ref(ref int x) { }
+            }
+            """);
+    }
+
+    [Fact]
+    public Task Methods_are_passed_on() =>
+        Check(
+            Stencil.MethodReferences().On("Shop.IStore").MustNotExist("T1"),
+            "class A { void M(Store s) { Action a = s.{|T1:Load|}; s.Load(); a = N; } void N() { } }");
+
+    [Fact]
+    public Task Exceptions_are_thrown() =>
+        Check(
+            new ShapeSet(
+                Stencil.Throws().Of("System.Exception").MustNotExist("T1"),
+                Stencil.Throws().Of(Stencil.Types().DerivedFrom("System.ArgumentException")).MustNotExist("T2")),
+            """
+            class A
+            {
+                void M(object? o)
+                {
+                    try { throw {|T1:new Exception()|}; } catch { throw; }
+                }
+                object N(object? o) => o ?? throw {|T2:new ArgumentNullException()|};
+                void O() => throw new InvalidOperationException();
+            }
+            """);
+
+    [Fact]
+    public Task Types_are_named_in_typeof() =>
+        Check(
+            new ShapeSet(
+                Stencil.TypeOfs().Of(s_event).MustNotExist("T1"),
+                Stencil.TypeOfs().Of("Shop.Handler`1").MustNotExist("T2")),
+            "class A { Type _a = typeof({|T1:Added|}), _b = typeof({|T2:Handler<>|}), _c = typeof({|T2:Handler<int>|}), _d = typeof(int[]); }");
+
+    [Fact]
+    public async Task Code_waits()
+    {
+        var rules = Stencil.Awaits().Inside(Stencil.Methods().Named("^M$")).MustNotExist();
+        const string code = """
+            using System; using System.Collections.Generic; using System.Threading.Tasks;
+            class A
+            {
+                async Task M(IAsyncEnumerable<int> many, IAsyncDisposable one)
+                {
+                    {|SCRIBE401:await|} Run();
+                    {|SCRIBE401:await|} foreach (var x in many) { }
+                    {|SCRIBE401:await|} using (one) { }
+                    {|SCRIBE401:await|} using var y = one;
+                    foreach (var z in new int[0]) { }
+                }
+                async Task Run() => await Task.Yield();
+            }
+            """;
+
+        await new TestProject(code).AssertDiagnosticsAsync(rules.ToAnalyzer());
+        (await new TestProject("class A { async System.Threading.Tasks.Task M() => await M(); }").AnalyzeAsync(rules.ToAnalyzer()))
+            .Single().GetMessage(CultureInfo.InvariantCulture).ShouldBe("'M' must not be awaited here");
+    }
+
+    [Fact]
+    public Task Lambdas_and_local_functions_have_rules_too() =>
+        Check(
+            new ShapeSet(
+                Stencil.Lambdas().PassedTo(Stencil.Calls().Named("^Fast$")).MustBeStatic("T1"),
+                Stencil.Lambdas().Async().ReturningVoid().MustNotExist("T2"),
+                Stencil.LocalFunctions().Named("^Local").MustBeStatic("T3"),
+                Stencil.LocalFunctions().MustNotBeAsync("T4")),
+            """
+            class A
+            {
+                void Fast(Action a) { }
+                void Slow(Func<System.Threading.Tasks.Task> a) { }
+                void M()
+                {
+                    Fast({|T1:() =>|} { }); Fast(static () => { }); Fast({|T1:delegate|} { });
+                    Fast({|T2:static async () =>|} await System.Threading.Tasks.Task.Yield());
+                    Slow(async () => await System.Threading.Tasks.Task.Yield());
+                    void {|T3:Local|}() { }
+                    static void Local2() { }
+                    async void {|T4:Other|}() => await System.Threading.Tasks.Task.Yield();
+                }
+            }
+            """);
+
+    [Fact]
     public async Task Messages_say_what_and_where()
     {
         var project = new TestProject(Contracts + "class A { object M(IStore s) { s.Append(1); return new Added(); } }");

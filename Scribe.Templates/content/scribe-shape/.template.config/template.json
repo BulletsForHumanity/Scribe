@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Max Obrist",
+  "classifications": ["Roslyn", "Analyzer"],
+  "identity": "BulletsForHumanity.Scribe.Templates.Shape",
+  "groupIdentity": "BulletsForHumanity.Scribe.Shape",
+  "name": "Scribe shape",
+  "description": "One more shape for a rule library, with its test. Run it in the folder of the solution.",
+  "shortName": "scribe-shape",
+  "tags": { "language": "C#", "type": "item" },
+  "sourceName": "Widget",
+  "defaultName": "Order",
+  "symbols": {
+    "rules": {
+      "type": "parameter",
+      "datatype": "string",
+      "isRequired": true,
+      "description": "The name of the project with the rules, such as Shop.Rules.",
+      "fileRename": "Template-Rules",
+      "replaces": "Template-Rules"
+    },
+    "rulesNamespace": {
+      "type": "derived",
+      "valueSource": "rules",
+      "valueTransform": "safe_namespace",
+      "replaces": "Template_Rules"
+    },
+    "no-test": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Only the shape, for rules without a test project."
+    }
+  },
+  "forms": { "safe_namespace": { "identifier": "safe_namespace" } },
+  "sources": [
+    { "modifiers": [{ "condition": "(no-test)", "exclude": ["Template-Rules.Tests/**"] }] }
+  ]
+}

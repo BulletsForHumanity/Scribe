@@ -1,0 +1,23 @@
+<Project Sdk="BulletsForHumanity.Scribe.Sdk/0.0.0-sdk">
+  <PropertyGroup>
+    <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
+    <RootNamespace>Template_Rules</RootNamespace>
+    <!-- Rules that you don't give an ID of your own are reported as TMPL9000 to TMPL9999. -->
+    <ScribeRuleIds>TMPL9000</ScribeRuleIds>
+    <!-- RS2008 asks for a list of released rules. Remove this once you want to keep one. -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+<!--#if (local) -->
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+<!--#else -->
+    <Version>0.1.0</Version>
+    <Description>What the rules are for.</Description>
+<!--#endif -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 4.8.0 lets the library run in the .NET SDK 8.0.100 and Visual Studio 2022 17.8, or newer. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe.Fixes" Version="0.0.0-scribe" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
