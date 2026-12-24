@@ -97,8 +97,36 @@ public sealed class WidgetGenerator : IIncrementalGenerator
 **Tips:**
 
 - The syntactic predicate (`IsPartialRecord`) runs on every keystroke — keep it fast and allocation-free.
-- The semantic transform runs only when the syntactic filter matches — it's safe to do more work here.
-- `.Collect()` batches all targets for a single source-output callback. Use this when you need to see all targets at once (e.g. for a registration class). For per-type output, you can also register directly on the unbatched pipeline.
+- The semantic transform runs for every node that passes the predicate, and again after every edit, because an edit anywhere can change what a type means. Make the predicate as narrow as you can.
+- `.Collect()` batches all targets for a single source-output callback. Use this when you need to see all targets at once (e.g. for a registration class). For per-type output, register directly on the unbatched pipeline, so that a change to one type doesn't render the others again.
+
+---
+
+## Keeping It Fast
+
+The editor runs generators again as code changes, so a slow one is felt while typing. Three things decide how fast yours is.
+
+**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes: finding those means looking at every type in the project after every edit.
+
+**Return models that compare by value.** Roslyn compares the new model with the last one and stops when they are equal. Two mistakes make every comparison fail, and nothing visibly breaks, so Scribe reports them:
+
+| ID | Reports | Instead |
+| --- | --- | --- |
+| `SCRIBE200`, `SCRIBE400` | A model that holds a Roslyn object, such as an `ISymbol` or a `Location`, in a shape or in a hand-written pipeline | Copy out the strings you need; use `LocationInfo` for a position |
+| `SCRIBE401` | A model that contains a `List`, an array, an `ImmutableArray` or a class without `Equals` | `EquatableArray`, or make the class a record |
+
+A step followed by `WithComparer` is not checked, and neither is a record with its own `Equals`.
+
+**Write fast code.** `SCRIBE402` reports code written to a Quill that is slow for the users of your generator or doesn't work with AOT:
+
+| Reports | Instead |
+| --- | --- |
+| `dynamic` | The concrete type |
+| `Activator.CreateInstance`, `MakeGenericType`, `MakeGenericMethod` | The constructor call or the closed generic type |
+| Reflection, such as `typeof(X).GetProperties()` or `GetCustomAttribute` | Read it in the generator and write out the result |
+| `new Regex(…)` or `new JsonSerializerOptions(…)` outside a static field | A `static readonly` field |
+
+It reads only text that stands directly in the `Line`, `Lines`, `Block` or similar call. Code from a variable or a helper method isn't checked, so treat it as a reminder, not a guarantee.
 
 ---
 

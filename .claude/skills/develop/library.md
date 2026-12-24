@@ -8,7 +8,7 @@
 | `Scribe/Shapes/` | The Shape DSL: `Stencil.cs` starts a shape, `TypeShape.cs` holds its checks, `Shape_T*.cs` turn it into an analyzer or a provider |
 | `Scribe/Cache/` | Values that are safe to keep in an incremental pipeline: `EquatableArray`, `LocationInfo`, `ReferenceSetComparer` |
 | `Scribe/Attributes/` | Reading attribute data |
-| `Scribe.Ink/` | Code fixes. Ships inside the Scribe package |
+| `Scribe.Ink/` | Code fixes, and analyzers for people who write generators. Ships inside the Scribe package |
 | `Scribe.Scriptorium/` | A generator that runs only while Scribe itself builds. `TypeCheckTable.cs` holds the simple `Must*` checks |
 
 ## Constraints
@@ -23,7 +23,7 @@
 A mistake here breaks nothing visible. The generator just gets slow, so check it on purpose.
 
 - Never keep an `ISymbol`, `SyntaxNode`, `Compilation` or `Location` in a model. Use strings, `LocationInfo` and `EquatableArray`.
-- Models compare by value. `ImmutableArray` and `List` don't.
+- Models compare by value. `ImmutableArray` and `List` don't. For users, `CacheCorrectnessAnalyzer` and `PipelineModelAnalyzer` in `Scribe.Ink` report both mistakes.
 - Output is deterministic: sort with `StringComparer.Ordinal`.
 - Data from referenced projects is keyed on `ReferenceSetComparer`, and that step never reads the current project's own assembly.
 - Test it: run, make an unrelated edit, run again, and assert the step was cached. `Scribe.Tests/Shapes/PrismIncrementalityTests.cs` shows how.
