@@ -54,6 +54,19 @@ public class AttributeSubLensTests
     }
 
     [Fact]
+    public void Lens_diagnostics_point_into_the_source_so_pragma_can_silence_them()
+    {
+        var shape = Stencil.ExposeRecord()
+            .Attributes("System.ObsoleteAttribute", configure: attr =>
+                attr.ConstructorArg<string>(0, message => message.MustNotBeEmpty()))
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+        const string Declaration = "[System.Obsolete(\"\")] public record Widget;";
+
+        RunAnalyzer(shape, Declaration).ShouldHaveSingleItem().Location.IsInSource.ShouldBeTrue();
+        RunAnalyzer(shape, "#pragma warning disable SCRIBE081\n" + Declaration).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void ConstructorArg_type_mismatch_yields_silent_pass()
     {
         // Arg is string but we ask for int → TryCoerce fails → 0 observed.

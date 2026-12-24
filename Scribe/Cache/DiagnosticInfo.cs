@@ -12,7 +12,7 @@ namespace Scribe.Cache;
 ///         Flows through the incremental pipeline alongside the symbol data it accompanies.
 ///         At the emission stage, callers combine it with a user-provided
 ///         <see cref="DiagnosticDescriptor"/> (which contains non-cacheable state) and
-///         materialise a real <see cref="Diagnostic"/> via <see cref="Materialize"/>.
+///         materialise a real <see cref="Diagnostic"/> via <see cref="Materialize(DiagnosticDescriptor)"/>.
 ///     </para>
 /// </remarks>
 public readonly record struct DiagnosticInfo(
@@ -33,9 +33,13 @@ public readonly record struct DiagnosticInfo(
     ///     The descriptor to use. Its <see cref="DiagnosticDescriptor.Id"/> should match
     ///     <see cref="Id"/> — this is not enforced here, callers are responsible.
     /// </param>
-    public Diagnostic Materialize(DiagnosticDescriptor descriptor)
+    public Diagnostic Materialize(DiagnosticDescriptor descriptor) =>
+        Materialize(descriptor, Location?.ToLocation());
+
+    /// <summary>As <see cref="Materialize(DiagnosticDescriptor)"/>, but at a location that is already known.</summary>
+    internal Diagnostic Materialize(DiagnosticDescriptor descriptor, Location? at)
     {
-        var location = Location?.ToLocation() ?? Microsoft.CodeAnalysis.Location.None;
+        var location = at ?? Microsoft.CodeAnalysis.Location.None;
 
         if (FocusPath is null)
         {

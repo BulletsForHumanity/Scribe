@@ -156,12 +156,12 @@ public sealed partial class Shape<TModel>
             var focus = FocusOn(type);
             foreach (var violation in _shape.Evaluate(focus, ctx.Compilation, ctx.CancellationToken))
             {
-                ctx.ReportDiagnostic(ToDiagnostic(violation, focus, ctx.CancellationToken));
+                ctx.ReportDiagnostic(ToDiagnostic(violation, focus, ctx.Compilation, ctx.CancellationToken));
             }
         }
 
         private static Diagnostic ToDiagnostic(
-            ShapeViolation violation, TypeFocus type, CancellationToken ct)
+            ShapeViolation violation, TypeFocus type, Compilation compilation, CancellationToken ct)
         {
             Location? location;
             ImmutableDictionary<string, string?> properties;
@@ -193,7 +193,12 @@ public sealed partial class Shape<TModel>
             else
             {
                 // Lens violations already point at the offender and carry no fix.
-                return violation.ToInfo().Materialize(violation.Descriptor);
+                // The type's own trees come first, in case several trees share a path.
+                var trees = type.Symbol.DeclaringSyntaxReferences
+                    .Select(static reference => reference.SyntaxTree)
+                    .Concat(compilation.SyntaxTrees);
+                return violation.ToInfo().Materialize(
+                    violation.Descriptor, violation.Location?.ToLocation(trees));
             }
 
             return Diagnostic.Create(
