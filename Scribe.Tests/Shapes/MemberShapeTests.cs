@@ -122,7 +122,7 @@ public class MemberShapeTests
             .MustBeGeneric("T2")
             .MustBeAsync("T4")
             .MustReturn("void", "T5")
-            .MustHaveParameters("T6", ["string", "int[]"])
+            .MustHaveParameters(["string", "int[]"], "T6")
             .ToAnalyzer());
 
     [Fact]

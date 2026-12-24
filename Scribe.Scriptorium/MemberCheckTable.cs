@@ -171,7 +171,7 @@ internal static class MemberCheckTable
             Squiggle: "Identifier", Fix: "None",
             Predicate: "!sym.IsGenericMethod",
             Doc: "<summary>Forbid type parameters on the method itself.</summary>") { On = s_methods },
-        new("MustHaveNoParameters", "SCRIBE127", "Member must not have parameters",
+        new("MustNotHaveParameters", "SCRIBE127", "Member must not have parameters",
             "Member '{0}' must not have parameters",
             Squiggle: "Identifier", Fix: "None",
             Predicate: "sym.Parameters.IsEmpty",

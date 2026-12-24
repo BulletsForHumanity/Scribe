@@ -119,7 +119,7 @@ public class RelationTests
     [Fact]
     public Task Both_ends_have_to_agree() =>
         Check(
-            new ShapeSet(s_appliedBy.MustBeReturnedBy(s_applies, "T1"), s_applies.MustBeReturnedBy(s_appliedBy, "T2")),
+            new ShapeSet(s_appliedBy.TargetMustPointBack(s_applies, "T1"), s_applies.TargetMustPointBack(s_appliedBy, "T2")),
             """
             [AppliedBy<Cart>, {|T1:AppliedBy<Order>|}] class Added : IEvent { }
             class Gone : IEvent { }

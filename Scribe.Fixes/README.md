@@ -37,7 +37,7 @@ public sealed class WidgetFixes() : ShapeCodeFixProvider(WidgetRules.Widget);
 | Modifiers, visibility, attributes, base types | Adds or removes them |
 | `MustBeRecord`, `MustBeValueType` and other kinds | Changes the kind of type |
 | `MustHaveAtLeast`, `MustHaveExactly` and the like | Adds the missing member, or creates the missing type |
-| `MustBeReturnedBy` | Adds the attribute, base type or member that points back |
+| `TargetMustPointBack` | Adds the attribute, base type or member that points back |
 | `SourceMustBeNestedInTarget` | Moves the type |
 | `MustNotRepeat` with attributes | Removes one of the two. You choose which |
 | `MustBeNamed` on a relation | Renames the type everywhere |

@@ -86,7 +86,7 @@ internal static class TypeCheckTable
                 types that already carry an attribute, use <see cref="WithAttribute{T}"/>.
             </summary>
             """),
-        new("MustNotHaveAttribute", "SCRIBE004", "Type must not carry forbidden attribute",
+        new("MustNotHaveAttribute", "SCRIBE004", "Type must not have forbidden attribute",
             "Type '{0}' must not be annotated with '[{1}]'",
             Squiggle: "AttributeList", Fix: "RemoveAttribute",
             Predicate: "!MetadataName.HasAttribute(sym, name)",

@@ -241,7 +241,7 @@ public static readonly Relation HandlerPlacement =
 | Rule on a relation | Means |
 | --- | --- |
 | `TargetMustMatch()` | What is named has to match the target shape. Otherwise the reference is reported |
-| `MustBeReturnedBy(other)` | The target has to point back |
+| `TargetMustPointBack(other)` | The target has to point back |
 | `SourceMustBeNestedInTarget()`, `TargetMustBeNestedInSource()` | One sits inside the other |
 | `MustNotRepeat()` | No target twice from the same source. With several paths, that also means only one of these attributes for each target |
 | `MustNotLoop()` | The links never lead back to the start |
@@ -261,7 +261,7 @@ private static readonly Relation s_applies =
 public static readonly Relation AppliedBy =
     Event.RelatedTo(s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0))
         .TargetMustMatch("SHOP1013")
-        .MustBeReturnedBy(s_applies, "SHOP1014");
+        .TargetMustPointBack(s_applies, "SHOP1014");
 ```
 
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
@@ -319,7 +319,7 @@ public static readonly LambdaShape LostError =
 | --- | --- |
 | `MustNotExist()` | Never do this |
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
-| `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
+| `MustBeDeclaredThrough(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.

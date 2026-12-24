@@ -192,7 +192,7 @@ public sealed partial class Relation : RuleSource
             static (link, _, _) => IsInside(link.Target, link.Source) ? null : Names(link),
             static link => Nest(link.Target, link.Source as INamedTypeSymbol));
 
-    private Relation Returned(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation other)
+    private Relation PointsBack(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation other)
     {
         if (other is null)
         {

@@ -267,7 +267,7 @@ public class RelationFixTests
     [Fact]
     public async Task The_other_side_of_a_relation_is_added_in_its_own_file()
     {
-        var rules = s_appliedBy.MustBeReturnedBy(s_applies);
+        var rules = s_appliedBy.TargetMustPointBack(s_applies);
 
         var changed = await Project("[AppliedBy<Order>] public class Placed : IEvent { }")
             .WithFile("Order.cs", "namespace Shop;\n\npublic record Order : IAggregate;\n")
