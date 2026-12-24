@@ -199,9 +199,3 @@ git config core.hooksPath .githooks
 **Secrets required for release:**
 
 - `NUGET_API_KEY` — NuGet.org API key for package publishing
-
----
-
-## Code Review
-
-GitHub Copilot code reviewer is configured via `.github/copilot-code-review-instructions.md` to evaluate every PR through the Scribe lens — API consistency, netstandard2.0 compatibility, documentation sync, and conventional commits. The reviewer reads the core docs before reviewing.
