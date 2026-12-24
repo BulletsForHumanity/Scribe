@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Scribe;
 
 /// <summary>
@@ -9,29 +11,48 @@ public static class Template
 {
     /// <summary>
     ///     Replace all <c>{{key}}</c> markers in <paramref name="template"/> with the corresponding values.
+    ///     Markers inside a value, and markers without a value, are left as they are.
     /// </summary>
     public static string Apply(string template, params (string Key, string Value)[] parameters)
     {
-        var result = template;
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in parameters)
         {
-            result = result.Replace("{{" + key + "}}", value);
+            values[key] = value;
         }
 
-        return result;
+        return Apply(template, values);
     }
 
     /// <summary>
     ///     Replace all <c>{{key}}</c> markers using a dictionary.
+    ///     Markers inside a value, and markers without a value, are left as they are.
     /// </summary>
     public static string Apply(string template, Dictionary<string, string> parameters)
     {
-        var result = template;
-        foreach (var kvp in parameters)
+        var result = new StringBuilder(template.Length);
+        var copied = 0;
+        var open = template.IndexOf("{{", StringComparison.Ordinal);
+        while (open >= 0)
         {
-            result = result.Replace("{{" + kvp.Key + "}}", kvp.Value);
+            var close = template.IndexOf("}}", open + 2, StringComparison.Ordinal);
+            if (close < 0)
+            {
+                break;
+            }
+
+            // A brace before the marker, as in "{{{key}}}", or an unknown marker: try one character on.
+            if (!parameters.TryGetValue(template.Substring(open + 2, close - open - 2), out var value))
+            {
+                open = template.IndexOf("{{", open + 1, StringComparison.Ordinal);
+                continue;
+            }
+
+            result.Append(template, copied, open - copied).Append(value);
+            copied = close + 2;
+            open = template.IndexOf("{{", copied, StringComparison.Ordinal);
         }
 
-        return result;
+        return result.Append(template, copied, template.Length - copied).ToString();
     }
 }
