@@ -143,6 +143,18 @@ Run these from the repository root. `global.json` there selects Microsoft.Testin
 
 ---
 
+## Codex and Copilot
+
+This Claude Code setup is the only source for the other agents. `eng/sync-agents.cs` generates their files from it: `AGENTS.md`, `.agents/skills/`, `.codex/config.toml` and `.vscode/mcp.json`. Never edit those by hand.
+
+After changing `.claude/CLAUDE.md`, `.claude/skills/` or `.mcp.json`, run this from the repository root and commit the result. CI fails when a file is out of date.
+
+```bash
+dotnet run eng/sync-agents.cs
+```
+
+---
+
 ## Commit Conventions
 
 This repository uses [Conventional Commits](https://www.conventionalcommits.org/).
