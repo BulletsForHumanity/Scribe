@@ -11,8 +11,10 @@
 | `Scribe/Attributes/` | Reading attribute data |
 | `Scribe.Fixes/` | Code fixes that come from the rules. Its own package, because it needs Roslyn's Workspaces |
 | `Scribe.Testing/` | Test kit for users, which `Scribe.Tests` uses too. Its own package |
+| `Scribe.Templates/` | The `dotnet new` templates. Packing puts in the version of Scribe, and the SDK version that the quick start in `README.md` names |
+| `Scribe/skills/` | The skill for coding agents that ships in the package. `SkillTests` compiles its examples |
 | `Scribe.Ink/` | Runs in the author's build: analyzers for people who write generators, and the generator behind `[ScribeRules]`. Ships inside the Scribe package. It must not use `Scribe.dll` at run time |
-| `Scribe.Scriptorium/` | Generators that run only while Scribe itself builds. `TypeCheckTable.cs` and `MemberCheckTable.cs` hold the simple `Must*` checks |
+| `Scribe.Scriptorium/` | Generators that run only while Scribe itself builds. `TypeCheckTable.cs` and `MemberCheckTable.cs` hold the simple `Must*` checks. `MessageOverloadsGenerator.cs` gives every public rule with a `DiagnosticSpec` an overload with an ID and a message, so don't write that by hand |
 
 ## Constraints
 

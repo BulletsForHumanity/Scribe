@@ -21,6 +21,9 @@
 //   C# 8   indices, ranges, list patterns → System.Index, System.Range
 //   Nullable flow analysis attributes     → System.Diagnostics.
 
+// A project that can see the internals of another one sees that project's copy as well. Its own wins.
+#pragma warning disable CS0436 // Type conflicts with imported type
+
 // ── System.Runtime.CompilerServices ──────────────────────────────────────────
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
