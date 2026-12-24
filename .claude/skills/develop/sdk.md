@@ -25,6 +25,7 @@ Never raise the pin to a version that isn't on NuGet yet. After a release, raise
 - `Scribe.LocalDev.*` can be imported twice, once by the SDK and once by the Scribe package. Both must keep working.
 - Paths and conditions must work on Windows and Linux. MSBuild on Linux turns backslashes in property values into slashes, so write a regex with `[.]` and `[0-9]`.
 - Never delete files that another project wrote. Several projects share `.artifacts/`.
+- Don't pass a global property to another project (`SetTargetFramework`, or `Properties` on an `MSBuild` task). It builds that project a second time, into the same files. Each `Project -> dll` line should appear once in the build log.
 - An error message says what to change, with the property name and an allowed value.
 - Each polyfill in `Stubs.cs` turns itself off on the framework version that added the real type.
 - An analyzer package contains only what the compiler lacks. Look at the DLL list whenever you add a dependency.
@@ -35,5 +36,10 @@ Every change here gets a test in `Scribe.Sdk.Tests`. Create a workspace, write s
 
 - `PackagingTests.cs` for project types, defaults and package contents
 - `LocalDevelopmentTests.cs` for LocalDev and solution-local generators
+
+Two problems don't show up unless you look for them:
+
+- **A `Library` that depends on another:** test it from a project that installs only the top package. References leave out analyzers by default, so the lower package's generators can go missing without an error.
+- **LocalDev:** check that every dependency version in the packed nuspec exists in the local package folder.
 
 CI runs them on Linux, on Windows and with Visual Studio's MSBuild. To use another MSBuild locally, set `SCRIBE_SDK_TESTS_MSBUILD` to its path. The Visual Studio editor isn't covered by any test.

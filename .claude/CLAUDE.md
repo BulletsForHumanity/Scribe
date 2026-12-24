@@ -95,7 +95,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 ### Testing
 
-- xUnit v3, Shouldly for assertions, Bogus for data generation.
+- xUnit v3, Shouldly for assertions.
 - Test projects follow the pattern `Scribe.Tests`.
 - `Scribe.Sdk.Tests` packs the SDK and builds small projects with it. Change an SDK or LocalDev build file, add a test there.
 
@@ -125,9 +125,10 @@ If any answer is yes, make the doc change in the same commit. Not later. Now.
 
 ```bash
 dotnet build Scribe.slnx
-dotnet test --solution Scribe.slnx
-dotnet test --solution Scribe.slnx --filter-class "*QuillTests"
-dotnet test --solution Scribe.slnx --filter-method "*QuillTests.MethodName"
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj --filter-class "*QuillTests"
+dotnet test --project Scribe.Tests/Scribe.Tests.csproj --filter-method "*QuillTests.MethodName"
+dotnet test --project Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj   # slow, for SDK and LocalDev changes
 ```
 
 Run these from the repository root. `global.json` there selects Microsoft.Testing.Platform, so the VSTest forms (`dotnet test Scribe.slnx`, `--filter "FullyQualifiedName~…"`) are rejected.
@@ -156,7 +157,7 @@ This repository uses [Conventional Commits](https://www.conventionalcommits.org/
 | `chore` | Maintenance tasks (cleanup, tooling, etc.) |
 | `revert` | Reverting a previous commit |
 
-**Scopes (optional):** `scribe`, `docs`, `ci`, `deps`
+**Scopes (optional):** `scribe`, `sdk`, `docs`, `ci`, `deps`
 
 **Rules:**
 

@@ -16,6 +16,7 @@
     ]],
     "scope-enum": [1, "always", [
       "scribe",
+      "sdk",
       "docs",
       "ci",
       "deps"

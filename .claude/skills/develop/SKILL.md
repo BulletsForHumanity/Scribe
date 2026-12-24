@@ -1,6 +1,6 @@
 ---
 name: develop
-description: Change code in the Scribe repository, in the library (Quill, Shapes, Ink, Scriptorium) or in Scribe.Sdk and LocalDev. Use for any feature, fix, refactoring or test here, before the first edit.
+description: Change code in the Scribe repository, in the library (Quill, Shapes, Ink, Scriptorium) or in Scribe.Sdk and LocalDev. Use for any feature, fix, refactoring or test here, before the first edit. Not for questions about the code or edits to docs alone.
 ---
 
 # Develop Scribe
@@ -53,6 +53,10 @@ The docs are part of the change. Search `docs/`, both READMEs and `.claude/CLAUD
 
 Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit. `docs/gap-analysis.md` and `docs/design-member-level-shapes.md` are old plans, not descriptions of the code.
 
+## Tools
+
+`.mcp.json` provides `roslyn-codelens`: use it for references, generated sources and public API diffs. For the order in which MSBuild sets a property, use the `dotnet-msbuild` plugin and its binlog server. Everything here also works without them.
+
 ## Verify
 
 Run from the repository root:
@@ -64,9 +68,13 @@ dotnet test --project Scribe.Tests/Scribe.Tests.csproj -c Release --no-build    
 dotnet test --project Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj -c Release                                  # SDK, before you finish
 ```
 
-`Scribe.Sdk.Tests` packs the SDK and builds real projects, so it is slow. Skip it when only the library changed.
+The older `--filter "FullyQualifiedName~…"` is rejected here. `Scribe.Sdk.Tests` packs the SDK and builds real projects, so it is slow. Skip it when only the library changed.
 
 If a repository that uses Scribe is checked out next to this one, build it against your change before a pull request that touches the public surface: `docs/project-setup.md`, "Local Development". Its tests find what these don't.
+
+- Clone both repositories side by side into an empty folder and create the `.<name>.scribe` files there, so your normal checkouts don't switch to local packages.
+- If you set `NUGET_PACKAGES`, keep `.nuget` in the path. `Scribe.Tests` depends on it, and fails with CS0433 otherwise.
+- This tests the library and LocalDev only. `global.json` still picks the published SDK there.
 
 ## Finish
 

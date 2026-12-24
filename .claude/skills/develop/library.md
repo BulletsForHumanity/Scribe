@@ -28,6 +28,12 @@ A mistake here breaks nothing visible. The generator just gets slow, so check it
 - Data from referenced projects is keyed on `ReferenceSetComparer`, and that step never reads the current project's own assembly.
 - Test it: run, make an unrelated edit, run again, and assert the step was cached. `Scribe.Tests/Shapes/PrismIncrementalityTests.cs` shows how.
 
+## Emitting partial types
+
+- Emit each type once, even when the user splits it over several files. A second file with the same hint name makes the whole generator fail, and the only sign is the warning CS8785.
+- Repeat the exact kind, such as `record struct`. Leave optional modifiers like `abstract` to the user's part.
+- A public property added to a record shows up in its `ToString()`. Implement a helper member explicitly on an interface instead.
+
 ## Quill
 
 - Mark a type to shorten it: `global::System.Text.@StringBuilder`. Quill never touches an unmarked name, and must never guess whether a name is a type.
@@ -46,4 +52,6 @@ A mistake here breaks nothing visible. The generator just gets slow, so check it
 
 ## Tests
 
-xUnit v3 and Shouldly, in `Scribe.Tests`. Test names are sentences: `Matching_skips_other_types_in_both_consumers`. Assert the whole result, such as every diagnostic with its ID and location, not that one is somewhere in the list. When a test generates code, also assert that it compiles.
+xUnit v3 and Shouldly, in `Scribe.Tests`. Test names are sentences: `Matching_skips_other_types_in_both_consumers`. Assert the whole result, such as every diagnostic with its ID and location, not that one is somewhere in the list. When a test generates code, also assert that it compiles, together with the code a user would write against it.
+
+These tests compile with the Roslyn version that Scribe pins. When output needs a newer C# version, also build a small real project with that SDK.
