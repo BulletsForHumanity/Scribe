@@ -44,11 +44,17 @@
       <_ScribeRuleCheckCompiler Condition="'$(_ScribeRuleCheckCompiler)' == '' and Exists('$(RoslynTargetsPath)/csc.exe')">"$(RoslynTargetsPath)/csc.exe"</_ScribeRuleCheckCompiler>
     </PropertyGroup>
     <ItemGroup>
-      <!-- The compiler brings its own copies of these. -->
-      <_ScribeRuleCheckAnalyzer Include="@(ReferencePath)"
-                                Condition="'%(ReferencePath.FrameworkReferenceName)' == ''
-                                           and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(System|Microsoft\.CodeAnalysis|netstandard|mscorlib|Microsoft\.Win32|Microsoft\.CSharp)(\.|$)'))
-                                           and '%(ReferencePath.NuGetPackageId)' != 'NETStandard.Library'" />
+      <!--
+          Everything the rules may load, from RuntimeCopyLocalItems because a package can compile against a
+          reference assembly, which can't run. The compiler prefers its own copy where it has one.
+      -->
+      <_ScribeRuleCheckReference Include="@(RuntimeCopyLocalItems)" />
+      <_ScribeRuleCheckReference Include="@(ReferencePath)"
+                                 Condition="'%(ReferencePath.NuGetPackageId)' == ''
+                                            and '%(ReferencePath.FrameworkReferenceName)' == ''
+                                            and '%(ReferencePath.FrameworkFile)' != 'true'" />
+      <_ScribeRuleCheckAnalyzer Include="@(_ScribeRuleCheckReference)"
+                                Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(Microsoft\.CodeAnalysis|netstandard|mscorlib)(\.|$)'))" />
       <_ScribeRuleCheckAnalyzer Include="@(IntermediateAssembly->'%(FullPath)')" />
     </ItemGroup>
   </Target>
@@ -87,6 +93,14 @@
       <_ScribeRuleCheckProblem Include="@(_ScribeRuleCheckOutput)"
                                Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', 'CS8032: |CS8784: |, because they can.t be created: '))" />
     </ItemGroup>
+    <!-- CS9057: the library needs a newer compiler than this one, which then loads nothing of it. -->
+    <ItemGroup>
+      <_ScribeRuleCheckTooNew Include="@(_ScribeRuleCheckOutput)"
+                              Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', 'CS9057: '))" />
+    </ItemGroup>
+    <Warning Code="SCRIBE908"
+             Condition="'@(_ScribeRuleCheckTooNew)' != ''"
+             Text="$(TargetFileName) references a newer Microsoft.CodeAnalysis than the compiler of this .NET SDK, so nobody can use it with this SDK, and its rules weren't checked. Reference an older version, build with a newer SDK, or set ScribeCheckRules to false." />
     <Error Code="SCRIBE908"
            Condition="'@(_ScribeRuleCheckProblem)' != ''"
            ContinueOnError="ErrorAndContinue"
@@ -94,6 +108,6 @@
     <Error Code="SCRIBE908"
            Condition="'@(_ScribeRuleCheckProblem)' != ''"
            Text="The compiler can't load all of $(TargetFileName), so every project that uses it would miss these rules or generators. Set ScribeCheckRules to false to build it anyway." />
-    <Touch Files="$(_ScribeRuleCheckDir)passed" AlwaysCreate="true" Condition="'$(_ScribeRuleCheckCompiler)' != ''" />
+    <Touch Files="$(_ScribeRuleCheckDir)passed" AlwaysCreate="true" Condition="'$(_ScribeRuleCheckCompiler)' != '' and '@(_ScribeRuleCheckTooNew)' == ''" />
   </Target>
 </Project>

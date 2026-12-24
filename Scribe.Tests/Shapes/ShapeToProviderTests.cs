@@ -61,13 +61,14 @@ public class ShapeToProviderTests
     [Theory]
     [InlineData("class O { [Thing] partial class A; }")]
     [InlineData("partial class P { class O { partial class Q { [Thing] partial class A; } } }")]
+    [InlineData("class O { [Thing] partial class A; [Thing] partial class B; }")]
     public void A_missing_partial_around_a_type_is_reported_too(string source)
     {
         var project = new Scribe.Testing.TestProject("class ThingAttribute : System.Attribute; " + source).AllowingCompilerErrors();
 
         var found = project.Generate(new ReportingGenerator()).Result.Diagnostics.ShouldHaveSingleItem();
 
-        found.GetMessage(null).ShouldContain("'O'");
+        found.GetMessage(null).ShouldStartWith("Type 'O' must be declared 'partial' as well");
     }
 
     private sealed class ReportingGenerator : IIncrementalGenerator

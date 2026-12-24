@@ -32,6 +32,16 @@ internal static class ShapeDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    /// <summary>A type needs <c>partial</c> only because of a type inside it, which the rule's own message doesn't say.</summary>
+    public static DiagnosticDescriptor AroundPartial(DiagnosticDescriptor rule) => new(
+        id: rule.Id,
+        title: rule.Title,
+        messageFormat: "Type '{0}' must be declared 'partial' as well, because code is generated for a type inside it",
+        category: rule.Category,
+        defaultSeverity: rule.DefaultSeverity,
+        isEnabledByDefault: true,
+        helpLinkUri: rule.HelpLinkUri);
+
     /// <summary>The author's rules threw while they were created. Scribe.Settings.targets looks for the message.</summary>
     public static DiagnosticDescriptor RulesNotCreated(Assembly author) => new(
         id: RuleIds.Apply(RuleIds.OfOrDefault(author), "SCRIBE908"),

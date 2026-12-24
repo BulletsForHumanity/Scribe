@@ -808,8 +808,7 @@ internal sealed class Usage
                 IsCertainIn(conditional.Condition, followed) || IsCertainInAll([conditional.WhenTrue, conditional.WhenFalse]),
             ISwitchOperation { Cases: var cases } choice =>
                 IsCertainIn(choice.Value, followed)
-                || (cases.Any(static section => section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
-                    && IsCertainInAll(cases)),
+                || (CoversEveryValue(cases) && IsCertainInAll(cases)),
             // Without a matching arm it throws.
             ISwitchExpressionOperation choice =>
                 IsCertainIn(choice.Value, followed) || IsCertainInAll(choice.Arms.Select(static arm => arm.Value)),
@@ -819,8 +818,10 @@ internal sealed class Usage
             IConditionalAccessOperation access => IsCertainIn(access.Operation, followed),
             IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } both =>
                 IsCertainIn(both.LeftOperand, followed),
+            IBranchOperation { BranchKind: BranchKind.GoTo, Target: var label } =>
+                followed.Add(label) && IsCertainIn(SectionAt(label, code), followed),
             _ => code.ChildOperations.Any(child => IsCertainIn(child, followed))
-                || (code is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction } local }
+                || (LocalFunctionOf(code) is { } local
                     && followed.Add(local)
                     && IsCertainIn(BodyOf(local, code), followed)),
         };
@@ -836,6 +837,40 @@ internal sealed class Usage
         }
     }
 
+    // Without a default, only a switch on a bool is sure to run one of its sections.
+    private static bool CoversEveryValue(IReadOnlyCollection<ISwitchCaseOperation> cases)
+    {
+        var clauses = cases.SelectMany(static section => section.Clauses).ToList();
+        return clauses.Any(static clause => clause.CaseKind == CaseKind.Default)
+            || new object[] { true, false }.All(value => clauses.Any(clause =>
+                clause is ISingleValueCaseClauseOperation { Value.ConstantValue: { HasValue: true, Value: var constant } }
+                && value.Equals(constant)));
+    }
+
+    // Called, or handed on as a delegate, which counts as if it ran, like a lambda.
+    private static IMethodSymbol? LocalFunctionOf(IOperation code) =>
+        code switch
+        {
+            IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction } called } => called,
+            IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction } passed } => passed,
+            _ => null,
+        };
+
+    // What `goto case` and `goto default` continue with.
+    private static IOperation? SectionAt(ILabelSymbol label, IOperation jump)
+    {
+        for (var around = jump.Parent; around is not null; around = around.Parent)
+        {
+            if (around is ISwitchOperation choice && choice.Cases.FirstOrDefault(section => section.Clauses.Any(clause =>
+                SymbolEqualityComparer.Default.Equals(clause.Label, label))) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     private static bool Throws(IOperation? branch) =>
         branch switch
         {
@@ -843,6 +878,7 @@ internal sealed class Usage
             IBlockOperation block => Throws(block.Operations.LastOrDefault()),
             ISwitchCaseOperation section => Throws(section.Body.LastOrDefault()),
             IExpressionStatementOperation statement => Throws(statement.Operation),
+            IConditionalOperation { WhenFalse: { } otherwise } conditional => Throws(conditional.WhenTrue) && Throws(otherwise),
             IConversionOperation { IsImplicit: true } conversion => Throws(conversion.Operand),
             _ => false,
         };

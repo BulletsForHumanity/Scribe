@@ -234,6 +234,37 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         (await workspace.RunAsync("build", "Rules")).Output.ShouldContain("error SCRIBE908");
     }
 
+    /// <summary>The compiler has many System assemblies, but not this one, and the package compiles against a reference assembly.</summary>
+    [Fact]
+    public async Task Rules_can_use_a_System_package_that_the_compiler_lacks()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        var version = await sdk.AddScribeAsync(workspace);
+        workspace.Project(
+            "Rules", "Analyzer", "",
+            $"""
+            <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
+            <PackageReference Include="BulletsForHumanity.Scribe" Version="{version}" PrivateAssets="all" />
+            <PackageReference Include="System.Linq.Async" Version="6.0.1" PrivateAssets="all" />
+            """,
+            """
+            using System.Linq;
+            using Scribe;
+
+            [ScribeRules]
+            public static class Rules
+            {
+                public static readonly TypeShape Sealed =
+                    Stencil.Types().Named(AsyncEnumerable.Empty<int>() is null ? "^A" : "^B").MustBeSealed();
+            }
+            """);
+
+        var result = await workspace.RunAsync("build", "Rules");
+
+        result.ShouldSucceed();
+        result.Output.ShouldNotContain("SCRIBE908");
+    }
+
     [Fact]
     public async Task A_rule_library_ships_its_rules_and_fixes_under_its_own_IDs()
     {

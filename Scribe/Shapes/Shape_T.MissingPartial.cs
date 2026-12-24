@@ -32,11 +32,15 @@ public sealed partial class Shape<TModel>
         }
 
         var missing = new Shape<MissingPartial>(Definition, (symbol, _, _, compilation, ct) => Find(symbol, compilation, ct));
+        // Two nested types can need partial on the same type around them.
         context.RegisterSourceOutput(
             missing.ToProviderWithLocations(context)
                 .Select(static (found, _) => found.Model)
-                .Where(static found => found.Descriptor >= 0),
-            (output, found) => output.ReportDiagnostic(found.Info.Materialize(descriptors[found.Descriptor])));
+                .Where(static found => found.Descriptor >= 0)
+                .Collect()
+                .SelectMany(static (found, _) => found.Distinct()),
+            (output, found) => output.ReportDiagnostic(found.Info.Materialize(
+                found.IsAround ? ShapeDescriptors.AroundPartial(descriptors[found.Descriptor]) : descriptors[found.Descriptor])));
 
         MissingPartial Find(ISymbol symbol, Compilation compilation, CancellationToken ct)
         {
@@ -61,7 +65,8 @@ public sealed partial class Shape<TModel>
                     var at = ShapeAnalyzer.ToDiagnostic(violation, outer, ct).Location;
                     return new MissingPartial(
                         descriptors.IndexOf(violation.Descriptor),
-                        violation.ToInfo() with { Location = LocationInfo.From(at) });
+                        violation.ToInfo() with { Location = LocationInfo.From(at) },
+                        IsAround: true);
                 }
             }
 
@@ -69,5 +74,5 @@ public sealed partial class Shape<TModel>
         }
     }
 
-    private readonly record struct MissingPartial(int Descriptor, DiagnosticInfo Info);
+    private readonly record struct MissingPartial(int Descriptor, DiagnosticInfo Info, bool IsAround = false);
 }
