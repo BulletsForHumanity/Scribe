@@ -4,6 +4,7 @@
 
       <ScribeRuleIds>SHOP9000</ScribeRuleIds>   reserves SHOP9000 to SHOP9999 for the built-in rules: SHOP9005 instead of SCRIBE005
       <ScribeHeader>false</ScribeHeader>          leaves Scribe's header and closing line out of generated files
+      <ScribeCheckRules>false</ScribeCheckRules>  doesn't try out the analyzers and generators after compiling them
 
       Scribe and Scribe.Fixes both ship this file, because build files only reach projects that reference a
       package directly.
@@ -18,4 +19,73 @@
     <AssemblyAttribute Remove="Scribe.NoScribeHeaderAttribute" />
     <AssemblyAttribute Include="Scribe.NoScribeHeaderAttribute" />
   </ItemGroup>
+
+  <!--
+      Rules are ordinary C# that runs in the compiler of whoever uses the library. When it throws there, the
+      compiler leaves out the whole analyzer or generator with a warning that nobody notices. So compile an empty
+      file with them right away, and stop the author's build instead.
+
+      The output is read as text because the empty project lacks what a generator may count on, and errors about
+      that don't matter here.
+  -->
+  <PropertyGroup Condition="'$(ScribeCheckRules)' == ''">
+    <ScribeCheckRules>$(EnforceExtendedAnalyzerRules)</ScribeCheckRules>
+  </PropertyGroup>
+
+  <Target Name="_ScribeCollectForRuleCheck">
+    <PropertyGroup>
+      <_ScribeRuleCheckDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'scribe-rules'))</_ScribeRuleCheckDir>
+      <_ScribeRuleCheckCompiler Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(RoslynTargetsPath)/bincore/csc.dll')">"$(DOTNET_HOST_PATH)" exec "$(RoslynTargetsPath)/bincore/csc.dll"</_ScribeRuleCheckCompiler>
+      <_ScribeRuleCheckCompiler Condition="'$(_ScribeRuleCheckCompiler)' == '' and Exists('$(RoslynTargetsPath)/csc.exe')">"$(RoslynTargetsPath)/csc.exe"</_ScribeRuleCheckCompiler>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- The compiler brings its own copies of these. -->
+      <_ScribeRuleCheckAnalyzer Include="@(ReferencePath)"
+                                Condition="'%(ReferencePath.FrameworkReferenceName)' == ''
+                                           and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(System|Microsoft\.CodeAnalysis|netstandard|mscorlib|Microsoft\.Win32|Microsoft\.CSharp)(\.|$)'))
+                                           and '%(ReferencePath.NuGetPackageId)' != 'NETStandard.Library'" />
+      <_ScribeRuleCheckAnalyzer Include="@(IntermediateAssembly->'%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ScribeCheckRules"
+          AfterTargets="CoreCompile"
+          DependsOnTargets="_ScribeCollectForRuleCheck"
+          Inputs="@(_ScribeRuleCheckAnalyzer)"
+          Outputs="$(_ScribeRuleCheckDir)passed"
+          Condition="'$(ScribeCheckRules)' == 'true'
+                     and '$(MSBuildProjectExtension)' == '.csproj'
+                     and '$(DesignTimeBuild)' != 'true'
+                     and '$(SkipCompilerExecution)' != 'true'">
+    <ItemGroup>
+      <_ScribeRuleCheckLine Include="/nologo;/nostdlib;/target:library;/preferreduilang:en" />
+      <_ScribeRuleCheckLine Include="/out:&quot;$(_ScribeRuleCheckDir)Empty.dll&quot;" />
+      <_ScribeRuleCheckLine Include="@(ReferencePathWithRefAssemblies->'/reference:&quot;%(FullPath)&quot;')" />
+      <_ScribeRuleCheckLine Include="@(_ScribeRuleCheckAnalyzer->'/analyzer:&quot;%(FullPath)&quot;')" />
+      <_ScribeRuleCheckLine Include="&quot;$(_ScribeRuleCheckDir)Empty.cs&quot;" />
+    </ItemGroup>
+    <MakeDir Directories="$(_ScribeRuleCheckDir)" />
+    <WriteLinesToFile File="$(_ScribeRuleCheckDir)Empty.cs" Lines="// Empty, see Scribe.Settings.targets" Overwrite="true" />
+    <WriteLinesToFile File="$(_ScribeRuleCheckDir)Empty.rsp" Lines="@(_ScribeRuleCheckLine)" Overwrite="true" />
+    <Exec Command="$(_ScribeRuleCheckCompiler) /noconfig @&quot;$(_ScribeRuleCheckDir)Empty.rsp&quot;"
+          Condition="'$(_ScribeRuleCheckCompiler)' != ''"
+          ConsoleToMSBuild="true"
+          StandardOutputImportance="low"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_ScribeRuleCheckOutput" />
+    </Exec>
+    <ItemGroup>
+      <_ScribeRuleCheckProblem Include="@(_ScribeRuleCheckOutput)"
+                               Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', 'CS8032: |CS8784: |, because they can.t be created: '))" />
+    </ItemGroup>
+    <Error Code="SCRIBE908"
+           Condition="'@(_ScribeRuleCheckProblem)' != ''"
+           ContinueOnError="ErrorAndContinue"
+           Text="$([System.Text.RegularExpressions.Regex]::Replace(&quot;%(_ScribeRuleCheckProblem.Identity)&quot;, '^.*?(warning|error) \w+: ', ''))" />
+    <Error Code="SCRIBE908"
+           Condition="'@(_ScribeRuleCheckProblem)' != ''"
+           Text="The compiler can't load all of $(TargetFileName), so every project that uses it would miss these rules or generators. Set ScribeCheckRules to false to build it anyway." />
+    <Touch Files="$(_ScribeRuleCheckDir)passed" AlwaysCreate="true" />
+  </Target>
 </Project>

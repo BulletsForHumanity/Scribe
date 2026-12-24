@@ -157,6 +157,13 @@ public class NamingTests
     public void EscapeStringLiteral(string input, string expected)
         => Naming.EscapeStringLiteral(input).ShouldBe(expected);
 
+    [Theory]
+    [InlineData("event", "@event")]
+    [InlineData("Event", "Event")]
+    [InlineData("value", "value")]
+    public void EscapeIdentifier(string name, string expected)
+        => Naming.EscapeIdentifier(name).ShouldBe(expected);
+
     // ───────────────────────────────────────────────────────────────
     //  Roundtrip: PascalCase → kebab → PascalCase
     // ───────────────────────────────────────────────────────────────

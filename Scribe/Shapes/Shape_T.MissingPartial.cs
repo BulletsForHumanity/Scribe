@@ -13,6 +13,7 @@ public sealed partial class Shape<TModel>
     ///     Two parts of which only one is <c>partial</c> are a mistake that makes the compiler throw away what
     ///     analyzers found. The user would only see CS0260, which doesn't say where the other part comes from. A
     ///     generator's own diagnostics stay. An editor also runs the analyzer, so it can show the rule twice.
+    ///     The types around a nested type need <c>partial</c> as well, so this reports them too.
     /// </remarks>
     /// <example>
     ///     <code>
@@ -44,6 +45,20 @@ public sealed partial class Shape<TModel>
                 if (violation.Check?.FixKind == FixKind.AddPartialModifier)
                 {
                     var at = ShapeAnalyzer.ToDiagnostic(violation, symbol, ct).Location;
+                    return new MissingPartial(
+                        descriptors.IndexOf(violation.Descriptor),
+                        violation.ToInfo() with { Location = LocationInfo.From(at) });
+                }
+            }
+
+            // Without partial on the types around it, the same compiler error comes back.
+            for (var outer = symbol.ContainingType; outer is not null; outer = outer.ContainingType)
+            {
+                if (outer is { DeclaringSyntaxReferences.IsEmpty: false } && !TypeShape.IsPartial(outer, ct))
+                {
+                    var check = Definition.Checks.First(static check => check.FixKind == FixKind.AddPartialModifier);
+                    var violation = ShapeViolation.Of(check, outer, new CheckFinding(EquatableArray.Create(outer.Name)));
+                    var at = ShapeAnalyzer.ToDiagnostic(violation, outer, ct).Location;
                     return new MissingPartial(
                         descriptors.IndexOf(violation.Descriptor),
                         violation.ToInfo() with { Location = LocationInfo.From(at) });

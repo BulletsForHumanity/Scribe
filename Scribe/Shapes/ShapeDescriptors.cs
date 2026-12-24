@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 
 namespace Scribe;
@@ -26,6 +27,16 @@ internal static class ShapeDescriptors
         id: RuleIds.Apply(firstId, "SCRIBE493"),
         title: "Type required by a check can't be found",
         messageFormat: "Check {0} needs the type '{1}', but no type with that metadata name exists in this compilation, so the check is skipped",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    /// <summary>The author's rules threw while they were created. Scribe.Settings.targets looks for the message.</summary>
+    public static DiagnosticDescriptor RulesNotCreated(Assembly author) => new(
+        id: RuleIds.Apply(RuleIds.OfOrDefault(author), "SCRIBE908"),
+        title: "Rules can't be created",
+        messageFormat: "None of the rules in '{0}' are checked, because they can't be created: {1}",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,

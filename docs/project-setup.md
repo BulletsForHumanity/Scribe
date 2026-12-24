@@ -72,9 +72,10 @@ Set these in the project file of your analyzer or generator:
 | --- | --- |
 | `<ScribeRuleIds>SHOP9000</ScribeRuleIds>` | Reports the built-in rules as `SHOP9005` instead of `SCRIBE005`, and reserves `SHOP9000` to `SHOP9999` for Scribe. An ID that you give a rule yourself stays as it is. More in [Rules](dsl.md#rules) |
 | `<ScribeHeader>false</ScribeHeader>` | Leaves the decorative header and the closing line out of generated files |
+| `<ScribeCheckRules>false</ScribeCheckRules>` | Doesn't load the analyzers and generators once after compiling, see [Rules](dsl.md#rules) |
 | `<ScribeProjectProperty Include="ShopHubs" />` (an item) | Lets your generator read `$(ShopHubs)` of the projects that use it. In a `Companion` it reaches the Library's package. Read it with [`Condition.ProjectProperty`](writing-generators.md#output-that-depends-on-the-project). Needs the SDK |
 
-Without the SDK the first two work the same, because the Scribe package brings them.
+Without the SDK the first three work the same, because the Scribe package brings them.
 
 ### Stubs.cs opt-out
 

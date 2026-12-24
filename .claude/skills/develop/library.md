@@ -30,7 +30,7 @@
 
 A library author writes the rules, and the author's users run them. Whatever the author gets wrong has to show up in the author's build.
 
-- **Bad input stops the author's build.** An exception while the rules are created switches off every rule of the class, and the user only sees the warning CS8032. A new argument that can be malformed, such as a pattern, an ID or a count, needs a check in `Scribe.Ink`, as `SCRIBE906` and `SCRIBE907` do.
+- **Bad input stops the author's build.** An exception while the rules are created switches off every rule of the class, and the user only sees the warning CS8032. A new argument that can be malformed, such as a pattern, an ID or a count, needs a check in `Scribe.Ink`, as `SCRIBE906` and `SCRIBE907` do. They point at the mistake. `SCRIBE908` catches what they miss, by loading the compiled rules once (`Scribe.Settings.targets`).
 - **What matches nothing is silent.** A misspelled type name can't be an error, because the type may live in a package that isn't there. The test kit reports it.
 - **The compiler drops what analyzers found when declarations are broken.** A missing `partial` next to generated code is the usual case. Such an error has to come from the generator, see `ReportMissingPartial`.
 

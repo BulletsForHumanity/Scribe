@@ -29,6 +29,10 @@ internal static class RuleIds
                 $"The first rule ID '{first}' of {author.GetName().Name} must be a name and a number that ends in 000, such as SHOP9000 or SHOP000.");
     }
 
+    /// <summary>Like <see cref="Of"/>, for a message about a mistake, which may be the setting itself.</summary>
+    public static string? OfOrDefault(Assembly author) =>
+        author.GetCustomAttribute<RuleIdsAttribute>()?.First is { } first && s_pattern.IsMatch(first) ? first : null;
+
     public static string Apply(string? first, string id) =>
         first is not null && IsDefault(id)
             ? InternPool.Intern(Format(s_pattern.Match(first), int.Parse(id.Substring(Default.Length), CultureInfo.InvariantCulture)))

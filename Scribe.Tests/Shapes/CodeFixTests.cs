@@ -192,6 +192,29 @@ public class CodeFixTests
         (await changed.AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("event", "", true)]
+    [InlineData("List", "class List<T>;", true)]
+    [InlineData("Order-List", "", false)]
+    public async Task A_companion_is_only_offered_when_it_can_be_created(string name, string other, bool isOffered)
+    {
+        var shape = Stencil.Types().WithAttribute("System.SerializableAttribute").MustBeAccompaniedBy(
+            Stencil.Types().OfKind(TypeKinds.Record), named: _ => name);
+        var project = new TestProject("[System.Serializable] class Order; " + other);
+
+        (await project.AnalyzeAsync(shape.ToAnalyzer())).ShouldHaveSingleItem()
+            .Properties["fixKind"].ShouldBe(nameof(FixKind.CreateType));
+        if (isOffered)
+        {
+            var changed = await project.FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+            (await changed.AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
+        }
+        else
+        {
+            await Should.ThrowAsync<TestFailedException>(() => project.FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer()));
+        }
+    }
+
     [Fact]
     public async Task Fix_all_reaches_every_file()
     {
@@ -299,6 +322,8 @@ public class RelationFixTests
             s_aggregate, via => via.Attribute("Shop.UsesAttribute").Argument(0).FixWithArguments("1")));
         Should.Throw<ArgumentException>(() => s_event.RelatedTo(
             s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0).FixWithArguments(" ")));
+        Should.Throw<ArgumentException>(() => s_event.RelatedTo(
+            s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0).FixWithArguments("1), Other(")));
     }
 
     [Theory]
@@ -397,6 +422,20 @@ public class RelationFixTests
         (await otherFile.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
         otherFile["Shop.cs"].ShouldContain("public partial class Pay : ICommand");
         otherFile["PayHandler.cs"].ShouldStartWith("namespace Shop;\n\npartial class Pay\n{\n");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("partial ")]
+    public async Task A_type_that_moves_stays_accessible(string modifiers)
+    {
+        var rules = s_handles.SourceMustBeNestedInTarget();
+        var project = Project("public class Pay : ICommand { }\n" + modifiers + "class PayHandler : Handler<Pay> { }\nclass Uses { PayHandler? One; }");
+
+        var changed = await project.FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+        changed["Shop.cs"].ShouldContain("internal " + modifiers + "class PayHandler");
     }
 
     [Fact]

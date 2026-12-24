@@ -28,7 +28,7 @@ public class GalleryTests
 
     [Theory]
     [InlineData("IdGenerator", "[Id] public readonly partial record struct OrderId(Guid Value) { static bool Smaller(OrderId a) => a < Parse(\"\", null); }")]
-    [InlineData("EnumGenerator", "class C { string Name = Color.Blue.ToName(); } [FastNames] enum Color { Red, Blue, Rot = Red, @event } namespace App { [FastNames] enum Color { None } class Door { [FastNames] internal enum Color { None } } }")]
+    [InlineData("EnumGenerator", "class C { string Name = Color.Blue.ToName(); } [FastNames] enum Color { @event, Red, Blue, Rot = Red } namespace App { [FastNames] enum Color { None } class Door { [FastNames] internal enum Color { None } [FastNames] enum Hidden { None } } }")]
     [InlineData("NotifyGenerator", """
         namespace App
         {

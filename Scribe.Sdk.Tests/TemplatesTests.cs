@@ -11,7 +11,7 @@ public sealed class TemplatesTests(SdkPackage sdk)
         using var workspace = sdk.CreateWorkspace();
         var templates = await InstallAsync(workspace);
         await Task.WhenAll(
-            CheckAsync("Shop.Rules", "SHOP", "42 comes before 43: True. As JSON: 42", 7, "--prefix", "SHOP"),
+            CheckAsync("Shop.Rules", "SHOP", "42 comes before 43: True. As JSON: 42", 7, "--prefix", "SHOP-"),
             CheckAsync("my-rules", "MY", "Handled", 6, "--no-generator"));
 
         async Task CheckAsync(string name, string prefix, string output, int tests, params string[] options)

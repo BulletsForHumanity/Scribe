@@ -70,7 +70,7 @@ A reference without an `@` is never changed. That suits type names that come fro
 - the file declares a type with that name
 - the name is a segment of the file's namespace
 
-Quill only sees the file it writes. A type in the consumer's project can still hide a short name when it is in the same namespace as the generated file, and a `global using` in that project can make one ambiguous. Leave a reference unmarked if its name is likely to clash.
+Quill only sees the file it writes. A type in the consumer's project can still hide a short name when it is in the same namespace as the generated file, and a `global using` in that project can make one ambiguous. Two usings can clash as well: `System.Threading.@Timer` becomes ambiguous next to any marked type of `System.Timers`, because both namespaces have a `Timer`. Leave a reference unmarked if its name is likely to clash.
 
 **Literals and keywords.** Inside a string literal, a reference only loses its `@`. Code in the holes of an interpolated string is shortened like any other code. Put parentheses around a reference that starts a hole, as in `$"{(global::System.@Guid.Empty)}"`. If it stays qualified, C# would otherwise read the `:` as the start of a format. Before a C# keyword, `@` is an ordinary escape: `global::Things.@event` is left alone.
 

@@ -58,6 +58,18 @@ public class ShapeToProviderTests
         found.Location.GetLineSpan().StartLinePosition.Character.ShouldBe("class ThingAttribute : System.Attribute; [Thing] ".Length);
     }
 
+    [Theory]
+    [InlineData("class O { [Thing] partial class A; }")]
+    [InlineData("partial class P { class O { partial class Q { [Thing] partial class A; } } }")]
+    public void A_missing_partial_around_a_type_is_reported_too(string source)
+    {
+        var project = new Scribe.Testing.TestProject("class ThingAttribute : System.Attribute; " + source).AllowingCompilerErrors();
+
+        var found = project.Generate(new ReportingGenerator()).Result.Diagnostics.ShouldHaveSingleItem();
+
+        found.GetMessage(null).ShouldContain("'O'");
+    }
+
     private sealed class ReportingGenerator : IIncrementalGenerator
     {
         public void Initialize(IncrementalGeneratorInitializationContext context) =>

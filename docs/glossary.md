@@ -104,7 +104,7 @@ A structured output scaffold used when the shape of the generated file is fixed 
 
 ### Naming
 
-Helpers for generated identifiers and text: converts between `PascalCase` and `kebab-case`, splits a name into words, and escapes string literals.
+Helpers for generated identifiers and text: converts between `PascalCase` and `kebab-case`, splits a name into words, and escapes string literals and names that are keywords.
 
 ### XmlDoc
 

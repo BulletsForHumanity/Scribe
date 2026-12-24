@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scribe;
@@ -90,6 +91,8 @@ public sealed class ReferencePath
     /// <param name="arguments">The arguments as C#, without the parentheses.</param>
     public ReferencePath FixWithArguments(string arguments) =>
         string.IsNullOrWhiteSpace(arguments) ? throw new ArgumentException("The arguments can't be empty.", nameof(arguments))
+        : SyntaxFactory.ParseAttributeArgumentList("(" + arguments + ")") is not { ContainsDiagnostics: false }
+            ? throw new ArgumentException($"'{arguments}' isn't a list of attribute arguments in C#.", nameof(arguments))
         : Write is not { } write || write("") is not { Kind: AdditionKind.Attribute } sample || sample.Text.EndsWith(")", StringComparison.Ordinal)
             ? throw new InvalidOperationException("Only a path through the type argument of an attribute can take arguments.")
             : new ReferencePath(Find, target => write(target).WithArguments(arguments, arguments));

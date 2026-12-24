@@ -66,21 +66,24 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     }
 
     /// <summary>
-    ///     Look only at what the member does whenever it gets there: at least one of these uses is outside of
-    ///     every branch. See <see cref="Sometimes"/>.
+    ///     Look only at what the member does whichever way its branches go. It counts when the use is outside of
+    ///     every branch, and also when both sides of an <c>if</c> or every arm of a <c>switch</c> have one.
+    ///     See <see cref="Sometimes"/>.
     /// </summary>
-    public TSelf Always() => With(static usage => !usage.IsOnlyInBranches);
+    public TSelf Always() => With(static usage => !usage.CanBeSkipped);
 
     /// <summary>
-    ///     Look only at what the member does in branches alone: <c>if</c>, <c>switch</c>, <c>?:</c>, <c>??</c>,
-    ///     <c>?.</c>, <c>&amp;&amp;</c>, <c>||</c> or <c>catch</c>. Uses of the same member or type in the same
-    ///     body count together, so each is either <see cref="Always"/> or <see cref="Sometimes"/>.
+    ///     Look only at what the member can also get around, because a branch leaves it out: <c>if</c>,
+    ///     <c>switch</c>, <c>?:</c>, <c>??</c>, <c>?.</c>, <c>&amp;&amp;</c>, <c>||</c> or <c>catch</c>. Uses of
+    ///     the same member or type in the same body count together, so each is either <see cref="Always"/> or
+    ///     <see cref="Sometimes"/>.
     /// </summary>
     /// <remarks>
-    ///     This looks at the code around a use and doesn't follow the flow. Loops don't count as branches, and
-    ///     neither does an early <c>return</c> before it.
+    ///     A branch that ends in <c>throw</c> doesn't count, and a local function counts where it is called.
+    ///     Otherwise this doesn't follow the flow: loops and lambdas count as if they ran, and an early
+    ///     <c>return</c> doesn't matter.
     /// </remarks>
-    public TSelf Sometimes() => With(static usage => usage.IsOnlyInBranches);
+    public TSelf Sometimes() => With(static usage => usage.CanBeSkipped);
 
     /// <summary>Look only at code that passes <paramref name="predicate"/>.</summary>
     public TSelf Matching(Func<TOperation, bool> predicate) =>
@@ -152,7 +155,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     private TSelf NotDeclared(DiagnosticSpec? spec, DiagnosticSeverity severity, Relation[] path)
     {
         var links = LinksOf(path);
-        return Add(spec, severity, new DiagnosticSpec("SCRIBE406", "Use declared the wrong way", "'{0}' is " + Verb + " in '{1}' in a way that '{3}' doesn't declare"),
+        return Add(spec, severity, new DiagnosticSpec("SCRIBE406", "Use declared the wrong way", "'{0}' is " + Verb + " in '{1}', but '{3}' declares it differently"),
             usage => Follow(usage, links) is { IsDeclared: true } found ? found.Finding : null);
     }
 
@@ -623,6 +626,7 @@ internal sealed class Usage
         Member switch
         {
             IMethodSymbol { IsExtensionMethod: true } method => (method.ReducedFrom ?? method).Parameters[0].Type,
+            { IsStatic: false, ContainingType.TypeKind: ExtensionBlock } => Instance?.Type,
             // A static member of an extension block has no parameter to look at, only the type in front of it.
             { IsStatic: true, ContainingType.TypeKind: ExtensionBlock } => Unwrapped(Operation.Syntax) is MemberAccessExpressionSyntax access
                 ? Operation.SemanticModel?.GetSymbolInfo(access.Expression).Symbol as ITypeSymbol
@@ -758,8 +762,8 @@ internal sealed class Usage
             var other => other.GetLocation(),
         };
 
-    /// <summary>Whether the member uses this, here and elsewhere in the same body, only in branches.</summary>
-    public bool IsOnlyInBranches
+    /// <summary>Whether the member has a way through its branches without any use like this one.</summary>
+    public bool CanBeSkipped
     {
         get
         {
@@ -774,8 +778,7 @@ internal sealed class Usage
                 root = parent;
             }
 
-            return root.DescendantsAndSelf().All(other =>
-                other.Kind != Operation.Kind || !IsSameUse(new Usage(_context, other)) || IsInBranch(other));
+            return !IsCertainIn(root, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
         }
     }
 
@@ -785,6 +788,79 @@ internal sealed class Usage
                 && (IsRead == other.IsRead || IsWrite == other.IsWrite)
             : Function is null && Target is not null && SymbolEqualityComparer.Default.Equals(Target, other.Target);
 
+    // Whether running all of the code also runs a use like this one.
+    private bool IsCertainIn(IOperation? code, HashSet<ISymbol> followed)
+    {
+        Cancellation.ThrowIfCancellationRequested();
+        if (code is null)
+        {
+            return false;
+        }
+
+        if (code.Kind == Operation.Kind && IsSameUse(new Usage(_context, code)))
+        {
+            return true;
+        }
+
+        return code switch
+        {
+            IConditionalOperation conditional =>
+                IsCertainIn(conditional.Condition, followed) || IsCertainInAll([conditional.WhenTrue, conditional.WhenFalse]),
+            ISwitchOperation { Cases: var cases } choice =>
+                IsCertainIn(choice.Value, followed)
+                || (cases.Any(static section => section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
+                    && IsCertainInAll(cases)),
+            // Without a matching arm it throws.
+            ISwitchExpressionOperation choice =>
+                IsCertainIn(choice.Value, followed) || IsCertainInAll(choice.Arms.Select(static arm => arm.Value)),
+            ICatchClauseOperation or ILocalFunctionOperation => false,
+            ICoalesceOperation coalesce => IsCertainIn(coalesce.Value, followed),
+            ICoalesceAssignmentOperation assignment => IsCertainIn(assignment.Target, followed),
+            IConditionalAccessOperation access => IsCertainIn(access.Operation, followed),
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } both =>
+                IsCertainIn(both.LeftOperand, followed),
+            _ => code.ChildOperations.Any(child => IsCertainIn(child, followed))
+                || (code is IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction } local }
+                    && followed.Add(local)
+                    && IsCertainIn(BodyOf(local, code), followed)),
+        };
+
+        // A branch that throws leaves the member, so what it doesn't do says nothing about the others.
+        bool IsCertainInAll(IEnumerable<IOperation?> branches)
+        {
+            var all = branches.ToList();
+            var finishing = all.Where(static branch => !Throws(branch)).ToList();
+            // Each branch starts with what was followed so far. One of them must not hide a call from the next.
+            return (finishing.Count == 0 ? all : finishing).All(branch =>
+                IsCertainIn(branch, new HashSet<ISymbol>(followed, SymbolEqualityComparer.Default)));
+        }
+    }
+
+    private static bool Throws(IOperation? branch) =>
+        branch switch
+        {
+            IThrowOperation => true,
+            IBlockOperation block => Throws(block.Operations.LastOrDefault()),
+            ISwitchCaseOperation section => Throws(section.Body.LastOrDefault()),
+            IExpressionStatementOperation statement => Throws(statement.Operation),
+            IConversionOperation { IsImplicit: true } conversion => Throws(conversion.Operand),
+            _ => false,
+        };
+
+    private static IOperation? BodyOf(IMethodSymbol localFunction, IOperation caller)
+    {
+        for (var around = caller.Parent; around is not null; around = around.Parent)
+        {
+            if (around.ChildOperations.OfType<ILocalFunctionOperation>().FirstOrDefault(local =>
+                SymbolEqualityComparer.Default.Equals(local.Symbol, localFunction.OriginalDefinition)) is { } found)
+            {
+                return found.Body;
+            }
+        }
+
+        return null;
+    }
+
     private static bool IsInBranch(IOperation operation)
     {
         for (var inner = operation; inner.Parent is { } around; inner = around)
@@ -793,7 +869,7 @@ internal sealed class Usage
             {
                 IConditionalOperation conditional => inner != conditional.Condition,
                 ISwitchCaseOperation section => section.Body.Contains(inner),
-                ISwitchExpressionArmOperation or ICatchClauseOperation => true,
+                ISwitchExpressionArmOperation or ICatchClauseOperation or ILocalFunctionOperation => true,
                 ICoalesceOperation coalesce => inner == coalesce.WhenNull,
                 ICoalesceAssignmentOperation assignment => inner == assignment.Value,
                 IConditionalAccessOperation access => inner == access.WhenNotNull,

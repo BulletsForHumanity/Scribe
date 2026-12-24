@@ -43,7 +43,9 @@ public sealed class RulesGenerator : IIncrementalGenerator
             {
                 output.AddSource(rules.HintName + "Analyzer.g.cs", Write(
                     rules, "Analyzer", "global::Scribe.ShapeAnalyzer",
-                    "[global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer(\"C#\")]"));
+                    "[global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer(\"C#\")]",
+                    // The analyzer can then report that the rules can't be created.
+                    creation: "static () => "));
             }
 
             WriteFixes(output, rules);
@@ -145,7 +147,7 @@ public sealed class RulesGenerator : IIncrementalGenerator
         }
     }
 
-    private static string Write(RulesClass rules, string suffix, string baseType, string attributes)
+    private static string Write(RulesClass rules, string suffix, string baseType, string attributes, string creation = "")
     {
         var ns = rules.Namespace.Length == 0 ? "" : $"namespace {rules.Namespace};\n\n";
         return $"""
@@ -153,7 +155,7 @@ public sealed class RulesGenerator : IIncrementalGenerator
             #nullable enable
 
             {ns}{attributes}
-            public sealed class {rules.Name}{suffix}() : {baseType}(new global::Scribe.ShapeSet(
+            public sealed class {rules.Name}{suffix}() : {baseType}({creation}new global::Scribe.ShapeSet(
                 {rules.Sources}));
 
             """.Replace("\r\n", "\n");

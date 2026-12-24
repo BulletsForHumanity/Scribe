@@ -48,8 +48,10 @@ public sealed record EnumModel(string Type, string Namespace, string Name, strin
 public sealed class EnumGenerator : IIncrementalGenerator
 {
     private static readonly Shape<EnumModel> s_enums =
-        Stencil.Types().OfKind(TypeKinds.Enum).WithAttribute("Shop.FastNamesAttribute").Select<EnumModel>(static found =>
-            new EnumModel(
+        Stencil.Types().OfKind(TypeKinds.Enum).WithAttribute("Shop.FastNamesAttribute")
+            // The generated class can't see a private enum.
+            .Matching(static type => type.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal)
+            .Select<EnumModel>(static found => new EnumModel(
                 found.Fqn,
                 found.Symbol.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
                 found.Symbol.ContainingType?.Name + found.Name,
@@ -57,7 +59,7 @@ public sealed class EnumGenerator : IIncrementalGenerator
                 // Two members can have the same value, and a member can be called @event.
                 EquatableArray.From(found.Symbol.GetMembers().OfType<IFieldSymbol>()
                     .GroupBy(static member => member.ConstantValue)
-                    .Select(static same => same.First().ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))));
+                    .Select(static same => Naming.EscapeIdentifier(same.First().Name)))));
 
     public void Initialize(IncrementalGeneratorInitializationContext context) =>
         context.RegisterSourceOutput(s_enums.ToProvider(context), static (output, model) =>

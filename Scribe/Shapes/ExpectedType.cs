@@ -71,7 +71,7 @@ internal static class TypeDraft
             ? null
             : string.Concat(parts.Where(static part => part.Kind == AdditionKind.Attribute)
                 .Select(static part => "[" + part.Text + "]\n"))
-            + keyword + " " + name
+            + keyword + " " + Naming.EscapeIdentifier(name)
             + (bases.Count == 0 ? "" : " : " + string.Join(", ", bases))
             + "\n{\n}";
     }

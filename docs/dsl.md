@@ -98,7 +98,9 @@ Each rule has an ID, such as `SCRIBE005`. `<ScribeRuleIds>` in the project file 
 | `SHOP0000` | `SHOP0005` | `SHOP0000` to `SHOP0999` |
 | `SHOP000` | `SHOP005` | `SHOP000` to `SHOP999`, so every ID with three digits |
 
-Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects. `SCRIBE907` does the same for a pattern that isn't a regular expression, an empty name and an impossible count. It sees only constants.
+Every other ID is yours. `SCRIBE905` warns when you give a rule an ID from the reserved range, even if no built-in rule has that number yet. A later version of Scribe may use it. `SCRIBE906` stops the build when an ID or the setting has a form that the compiler refuses, because your rules would only fail later, in your users' projects. `SCRIBE907` does the same for a pattern that isn't a regular expression, an empty name and an impossible count. It sees only constants. `SCRIBE908` catches the rest, whatever the reason: after compiling your project, the build loads its analyzers and generators once, the way a user's compiler would, and stops when one can't be created. A usual cause is a rule that uses a field declared further down in the class, because C# sets static fields from top to bottom. The check takes about half a second after each change. `<ScribeCheckRules>false</ScribeCheckRules>` turns it off.
+
+An analyzer that `[ScribeRules]` generates also tells the user why its rules are missing. When you write the class yourself, pass a function for the same effect: `ShapeAnalyzer(static () => WidgetRules.All)`.
 
 Two rules may share an ID when they belong together, such as the right name and the right place of a handler. Users can then only turn them off together.
 
@@ -338,7 +340,7 @@ public static readonly LambdaShape LostError =
 | `MustNotBeDeclaredThrough(relations)` | The opposite: this declaration is the wrong one |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
-`Sometimes()` looks at what a method does only in branches, such as inside an `if`, `switch`, `??` or `catch`. `Always()` looks at the rest. Together with a relation, they check that a declaration tells the truth. This one finds an event that is declared as certain and only created in a branch:
+`Sometimes()` looks at what a method can also get around, because it happens in one branch of an `if`, `switch`, `??` or `catch` and not in the others. `Always()` looks at the rest, which includes what both sides of an `if` or every arm of a `switch` do. Together with a relation, they check that a declaration tells the truth. This one finds an event that is declared as certain and only created in some cases:
 
 ```csharp
 public static readonly Relation Raises =
@@ -355,7 +357,7 @@ public static readonly Relation MayRaise = Command.RelatedTo(
     Event, via => via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \""));
 ```
 
-They look at the code around each use and don't follow the flow: a loop isn't a branch, and neither is an early `return` before it.
+A branch that ends in `throw` doesn't count, and a local function counts where it is called. Otherwise they don't follow the flow: a loop or a lambda counts as if it ran, and an early `return` before a use doesn't matter.
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
 
@@ -423,7 +425,7 @@ There is one exception. When your code adds a second part to a type and the user
 s_events.ReportMissingPartial(context);
 ```
 
-The user then gets your message in the build. An editor runs analyzers as well, so there it can appear twice. `Implement` has its own error for this.
+The user then gets your message in the build, also for a type around a nested one that isn't `partial`. An editor runs analyzers as well, so there it can appear twice. `Implement` has its own error for this.
 
 To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
 
