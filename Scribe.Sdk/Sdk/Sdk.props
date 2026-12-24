@@ -34,6 +34,7 @@
           Phases/Companion.targets          — Companion type + GetAnalyzerFiles
           Phases/Analyzer.targets           — Analyzer (standalone) type
           Phases/Meta.targets               — Meta type + auto-pack + override
+          Phases/ProjectReferences.targets  — hand dependencies to projects in the solution
           Phases/MetaConsumer.targets       — resolve ScribeMeta items
           build/Scribe.LocalDev.targets     — producer-side LocalDev infra
   -->

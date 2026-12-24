@@ -71,18 +71,19 @@ public class PipelineModelAnalyzerTests
             var a = context.CompilationProvider.Select((c, _) => new List<string>()).WithComparer(null!);
             """))).ShouldBeEmpty();
 
-    [Fact]
-    public async Task Reports_shapes_for_equality_only()
+    [Theory]
+    [InlineData("Stencil.Types().Select<Model>(type => null!)")]
+    [InlineData("Stencil.Methods().Select<Model>(method => null!)")]
+    [InlineData("((Relation)null!).ToProvider<Model>(default, (source, target) => null!)")]
+    public async Task Reports_the_models_of_shapes_and_relations(string call)
     {
-        var diagnostics = await RunAsync("""
+        var diagnostics = await RunAsync($$"""
             using System; using System.Collections.Generic; using Microsoft.CodeAnalysis; using Scribe.Shapes;
             record Model(ISymbol Symbol, List<string> Names);
-            class Use { object M() => Stencil.ExposeClass().Etch<Model>((in ShapeEtchContext c) => null!); }
+            class Use { object M() => {{call}}; }
             """);
 
-        diagnostics.Select(d => (d.Id, d.GetMessage(CultureInfo.InvariantCulture))).ShouldBe([(
-            "SCRIBE401",
-            "Member 'Names' of type 'Model' contains 'List<string>', which compares by reference, so an unchanged result looks new after every edit. Use EquatableArray.")]);
+        diagnostics.Select(d => d.Id).ShouldBe(["SCRIBE400", "SCRIBE401"], ignoreOrder: true);
     }
 
     private static string HandWritten(string declaration, string model) => Generator(declaration,

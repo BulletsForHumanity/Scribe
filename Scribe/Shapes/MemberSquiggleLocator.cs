@@ -5,14 +5,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scribe.Shapes;
 
-/// <summary>
-///     Resolves a <see cref="MemberSquiggleAt"/> anchor against a member's
-///     first declaring syntax reference. Parallel to <see cref="SquiggleLocator"/>
-///     for member-level checks.
-/// </summary>
+/// <summary><see cref="SquiggleLocator"/> for members and parameters.</summary>
 internal static class MemberSquiggleLocator
 {
-    public static Location Resolve(ISymbol symbol, MemberSquiggleAt anchor, CancellationToken ct)
+    public static Location Resolve(ISymbol symbol, SquiggleAt anchor, CancellationToken ct)
     {
         var primary = DeterministicLocations.PrimaryReference(symbol);
         if (primary is null)
@@ -23,12 +19,11 @@ internal static class MemberSquiggleLocator
         var node = primary.GetSyntax(ct);
         return anchor switch
         {
-            MemberSquiggleAt.Identifier => IdentifierLocation(node) ?? node.GetLocation(),
-            MemberSquiggleAt.FullDeclaration => node.GetLocation(),
-            MemberSquiggleAt.TypeAnnotation => TypeAnnotationLocation(node) ?? node.GetLocation(),
-            MemberSquiggleAt.FirstAttribute => FirstAttributeLocation(node) ?? IdentifierLocation(node) ?? node.GetLocation(),
-            MemberSquiggleAt.ModifierList => ModifierListLocation(node) ?? IdentifierLocation(node) ?? node.GetLocation(),
-            _ => node.GetLocation(),
+            SquiggleAt.EntireDeclaration => node.GetLocation(),
+            SquiggleAt.TypeAnnotation => TypeAnnotationLocation(node) ?? node.GetLocation(),
+            SquiggleAt.AttributeList => FirstAttributeLocation(node) ?? IdentifierLocation(node) ?? node.GetLocation(),
+            SquiggleAt.ModifierList => ModifierListLocation(node) ?? IdentifierLocation(node) ?? node.GetLocation(),
+            _ => IdentifierLocation(node) ?? node.GetLocation(),
         };
     }
 
@@ -48,6 +43,8 @@ internal static class MemberSquiggleLocator
         DelegateDeclarationSyntax del => del.Identifier.GetLocation(),
         EnumMemberDeclarationSyntax em => em.Identifier.GetLocation(),
         VariableDeclaratorSyntax v => v.Identifier.GetLocation(),
+        ParameterSyntax p => p.Identifier.GetLocation(),
+        TypeParameterSyntax tp => tp.Identifier.GetLocation(),
         _ => null,
     };
 
@@ -62,24 +59,33 @@ internal static class MemberSquiggleLocator
         OperatorDeclarationSyntax op => op.ReturnType.GetLocation(),
         ConversionOperatorDeclarationSyntax co => co.Type.GetLocation(),
         DelegateDeclarationSyntax del => del.ReturnType.GetLocation(),
+        VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax v } => v.Type.GetLocation(),
+        ParameterSyntax { Type: { } type } => type.GetLocation(),
         _ => null,
     };
 
-    private static Location? FirstAttributeLocation(SyntaxNode node) => node switch
+    private static Location? FirstAttributeLocation(SyntaxNode node) => Declaration(node) switch
     {
         MemberDeclarationSyntax m => m.AttributeLists.FirstOrDefault()?.GetLocation(),
+        BaseParameterSyntax p => p.AttributeLists.FirstOrDefault()?.GetLocation(),
+        TypeParameterSyntax tp => tp.AttributeLists.FirstOrDefault()?.GetLocation(),
         _ => null,
     };
+
+    // A field's symbol points at its name, below the declaration with the modifiers and attributes.
+    private static SyntaxNode Declaration(SyntaxNode node) =>
+        node is VariableDeclaratorSyntax { Parent.Parent: MemberDeclarationSyntax declaration } ? declaration : node;
 
     private static Location? ModifierListLocation(SyntaxNode node)
     {
-        var modifiers = node switch
+        var modifiers = Declaration(node) switch
         {
             BaseMethodDeclarationSyntax bm => bm.Modifiers,
             BasePropertyDeclarationSyntax bp => bp.Modifiers,
             BaseFieldDeclarationSyntax bf => bf.Modifiers,
             BaseTypeDeclarationSyntax bt => bt.Modifiers,
             DelegateDeclarationSyntax dd => dd.Modifiers,
+            BaseParameterSyntax p => p.Modifiers,
             _ => default,
         };
 

@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
-using Scribe.Ink.Shapes;
+using Scribe.Fixes;
 using Scribe.Shapes;
 using Shouldly;
 using Xunit;
@@ -18,7 +18,7 @@ using Xunit;
 namespace Scribe.Tests.Shapes;
 
 /// <summary>
-///     Validates that <see cref="ShapeInkExtensions.ToInk"/> dispatches
+///     Validates that <see cref="CodeFixes.ToCodeFixes"/> dispatches
 ///     each <see cref="FixKind"/> to the correct code action and produces the
 ///     expected source transformation.
 /// </summary>
@@ -31,9 +31,9 @@ public class ShapeFixProviderTests
     [Fact]
     public async Task AddPartialModifier_adds_partial_keyword()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await ApplyFirstFix(shape, "public class Widget { }");
         result.ShouldContain("partial class Widget");
@@ -42,9 +42,9 @@ public class ShapeFixProviderTests
     [Fact]
     public async Task AddSealedModifier_adds_sealed_keyword_before_partial()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await ApplyFirstFix(shape, "public partial class Widget { }");
         result.ShouldContain("sealed partial class Widget");
@@ -53,9 +53,9 @@ public class ShapeFixProviderTests
     [Fact]
     public async Task AddInterfaceToBaseList_appends_interface_when_base_list_absent()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await ApplyFirstFix(shape, "public sealed class Widget { public void Dispose() { } }");
         result.ShouldContain(": System.IDisposable");
@@ -64,9 +64,9 @@ public class ShapeFixProviderTests
     [Fact]
     public async Task AddInterfaceToBaseList_appends_to_existing_base_list()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = "public class Widget : System.IComparable { public int CompareTo(object o) => 0; public void Dispose() { } }";
         var result = await ApplyFirstFix(shape, source);
@@ -78,10 +78,10 @@ public class ShapeFixProviderTests
     public async Task AddAttribute_prepends_attribute_without_Attribute_suffix()
     {
         // Primary selector is ThingAttribute; Marker is the secondary must-have that fires.
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }
@@ -94,15 +94,15 @@ public sealed class MarkerAttribute : System.Attribute { }
     }
 
     [Fact]
-    public async Task ToInk_reports_all_check_ids_as_fixable()
+    public async Task ToCodeFixes_reports_all_check_ids_as_fixable()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
             .MustBeSealed()
             .MustImplement("System.IDisposable")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
-        var provider = shape.ToInk();
+        var provider = shape.ToCodeFixes();
         provider.FixableDiagnosticIds.ShouldBe(_allThreeIds);
     }
 
@@ -113,9 +113,9 @@ public sealed class MarkerAttribute : System.Attribute { }
     public async Task AddModifier_keeps_doc_comment_above_the_declaration(string declaration, string expected)
     {
         const string Doc = "/// <summary>A widget.</summary>\n";
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
     }
@@ -130,7 +130,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     {
         const string Doc = "/// <summary>A widget.</summary>\n";
         var modifier = declaration.Substring(0, declaration.IndexOf(' ', StringComparison.Ordinal));
-        var shape = Stencil.ExposeClass();
+        var shape = Stencil.Types().OfKind(TypeKinds.Class);
         shape = modifier switch
         {
             "sealed" => shape.MustNotBeSealed(),
@@ -139,7 +139,7 @@ public sealed class MarkerAttribute : System.Attribute { }
             _ => shape.MustNotBePartial(),
         };
 
-        var etched = shape.Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+        var etched = shape.Select<Collected>(ctx => new Collected(ctx.Fqn));
         (await ApplyFirstFix(etched, Doc + declaration)).ShouldBe(Doc + expected);
     }
 
@@ -150,9 +150,9 @@ public sealed class MarkerAttribute : System.Attribute { }
     public async Task SetVisibility_keeps_doc_comment_above_the_declaration(string declaration, string expected)
     {
         const string Doc = "/// <summary>A widget.</summary>\n";
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         (await ApplyFirstFix(shape, Doc + declaration)).ShouldBe(Doc + expected);
     }
@@ -161,13 +161,13 @@ public sealed class MarkerAttribute : System.Attribute { }
     public async Task AddAttribute_keeps_doc_comment_above_the_attribute()
     {
         const string Doc = "/// <summary>A widget.</summary>\n";
-        var shape = Stencil.ExposeRecord()
+        var shape = Stencil.Types().OfKind(TypeKinds.Record)
             .Implementing("System.IDisposable")
             .Check(
                 static (_, _, _) => false, "TEST001", "t", "m",
                 fix: FixKind.AddAttribute,
                 properties: static _ => ImmutableDictionary<string, string?>.Empty.Add("attribute", "System.ObsoleteAttribute"))
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await ApplyFirstFix(shape, Doc + "record Widget : System.IDisposable { public void Dispose() { } }");
         result.ShouldStartWith(Doc + "[System.Obsolete]");
@@ -177,9 +177,9 @@ public sealed class MarkerAttribute : System.Attribute { }
     public async Task RemoveAttribute_keeps_doc_comment()
     {
         const string Doc = "/// <summary>A widget.</summary>\n";
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotHaveAttribute("System.ObsoleteAttribute")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         (await ApplyFirstFix(shape, Doc + "[System.Obsolete]\nclass Widget { }"))
             .ShouldBe(Doc + "class Widget { }");
@@ -205,7 +205,7 @@ public sealed class MarkerAttribute : System.Attribute { }
 
         var first = diagnostics.OrderBy(d => d.Location.SourceSpan.Start).First();
 
-        var fixProvider = shape.ToInk();
+        var fixProvider = shape.ToCodeFixes();
         var actions = new List<CodeAction>();
         var context = new CodeFixContext(
             document,

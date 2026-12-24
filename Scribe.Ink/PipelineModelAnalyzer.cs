@@ -9,13 +9,12 @@ namespace Scribe.Ink;
 
 /// <summary>
 ///     Finds models that defeat the incremental generator cache, so the generator does all its work
-///     again on every edit. Looks at what <c>Etch</c>, a query's <c>select</c> and the steps of a
+///     again on every edit. Looks at what a shape's <c>Select</c>, a relation's <c>ToProvider</c> and the steps of a
 ///     hand-written pipeline (<c>CreateSyntaxProvider</c>, <c>ForAttributeWithMetadataName</c>,
 ///     <c>Select</c>, <c>SelectMany</c>) produce, including nested models and type arguments.
 ///     <para>
 ///         SCRIBE400: the model holds a Roslyn object such as an <c>ISymbol</c> or a <c>Location</c>.
-///         Those differ in every compilation, and keep the old compilation in memory. Shapes are left to
-///         <see cref="Shapes.CacheCorrectnessAnalyzer"/>, which reports the same as SCRIBE200.
+///         Those differ in every compilation, and keep the old compilation in memory.
 ///     </para>
 ///     <para>
 ///         SCRIBE401: the model holds something that compares by reference, such as a <c>List</c>,
@@ -66,8 +65,6 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
     private static ImmutableHashSet<INamedTypeSymbol> PipelineOwners(Compilation compilation) =>
         new[]
             {
-                "Scribe.Shapes.TypeShape",
-                "Scribe.Shapes.OneOfTypeShape",
                 "Microsoft.CodeAnalysis.SyntaxValueProvider",
                 "Microsoft.CodeAnalysis.IncrementalValueProviderExtensions",
             }
@@ -108,31 +105,25 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Etch seals a shape, and Select is its query-syntax spelling. In all of these the last type
-        // argument is what the step produces.
+        // In all of these the last type argument is what the step produces.
         var method = invocation.TargetMethod;
-        if (method.Name is not ("Etch" or "Select" or "SelectMany"
+        if (method.Name is not ("Select" or "SelectMany" or "ToProvider"
                 or "CreateSyntaxProvider" or "ForAttributeWithMetadataName")
             || method.TypeArguments.IsEmpty
-            || !owners.Contains(method.OriginalDefinition.ContainingType)
+            || !(owners.Contains(method.OriginalDefinition.ContainingType) || IsInShapes(method))
             || HasOwnComparer(invocation))
         {
             return;
         }
 
-        // CacheCorrectnessAnalyzer already reports Roslyn objects in the model of a shape.
-        var reportsRoslynObjects = method.OriginalDefinition.ContainingNamespace.Name == "CodeAnalysis";
         var model = method.TypeArguments[method.TypeArguments.Length - 1];
         if (FindForbidden(model, forbidden) is { } offender)
         {
-            if (reportsRoslynObjects)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    RoslynObjectDescriptor,
-                    invocation.Syntax.GetLocation(),
-                    $"Model '{model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'",
-                    offender.ToDisplayString()));
-            }
+            context.ReportDiagnostic(Diagnostic.Create(
+                RoslynObjectDescriptor,
+                invocation.Syntax.GetLocation(),
+                $"Model '{model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'",
+                offender.ToDisplayString()));
 
             return;
         }
@@ -147,7 +138,7 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
         }
 
         var visited = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        CheckMembers(context, model, invocation.Syntax.GetLocation(), forbidden, reportsRoslynObjects, visited);
+        CheckMembers(context, model, invocation.Syntax.GetLocation(), forbidden, visited);
     }
 
     /// <summary>Whether the step is followed by <c>WithComparer</c>, which replaces the model's own equality.</summary>
@@ -180,7 +171,6 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
         ITypeSymbol model,
         Location fallback,
         ImmutableArray<INamedTypeSymbol> forbidden,
-        bool reportsRoslynObjects,
         HashSet<ITypeSymbol> visited)
     {
         // Only types from this compilation: their members can be fixed here, and framework
@@ -205,14 +195,11 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
 
                 if (FindForbidden(memberType, forbidden) is { } offender)
                 {
-                    if (reportsRoslynObjects)
-                    {
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            RoslynObjectDescriptor,
-                            member.Locations.FirstOrDefault(static l => l.IsInSource) ?? fallback,
-                            $"Member '{member.Name}' of type '{type.Name}'",
-                            offender.ToDisplayString()));
-                    }
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        RoslynObjectDescriptor,
+                        member.Locations.FirstOrDefault(static l => l.IsInSource) ?? fallback,
+                        $"Member '{member.Name}' of type '{type.Name}'",
+                        offender.ToDisplayString()));
 
                     continue;
                 }
@@ -228,7 +215,7 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
 
                 foreach (var part in Parts(memberType))
                 {
-                    CheckMembers(context, part, fallback, forbidden, reportsRoslynObjects, visited);
+                    CheckMembers(context, part, fallback, forbidden, visited);
                 }
             }
         }
@@ -294,6 +281,9 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
             : named.AllInterfaces.Any(static i => i.SpecialType == SpecialType.System_Collections_IEnumerable)
                 && !InheritsEquals(named);
     }
+
+    private static bool IsInShapes(IMethodSymbol method) =>
+        IsIn(method.OriginalDefinition.ContainingType, "Scribe.Shapes");
 
     private static bool IsIn(ISymbol symbol, string ns) =>
         symbol.ContainingNamespace?.ToDisplayString() == ns;

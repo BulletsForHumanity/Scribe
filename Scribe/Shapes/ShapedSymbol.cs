@@ -1,4 +1,5 @@
 using System;
+using Microsoft.CodeAnalysis;
 using Scribe.Cache;
 
 namespace Scribe.Shapes;
@@ -18,4 +19,11 @@ public readonly record struct ShapedSymbol<TModel>(
     TModel Model,
     LocationInfo? Location,
     EquatableArray<DiagnosticInfo> Violations)
-    where TModel : IEquatable<TModel>;
+    where TModel : IEquatable<TModel>
+{
+    /// <summary>
+    ///     Whether a <c>Must*</c> rule failed. Generate code for everything else: a <c>Should*</c> rule is
+    ///     only a warning, and must not take the generated code away.
+    /// </summary>
+    public bool HasErrors => Violations.Any(static violation => violation.Severity == DiagnosticSeverity.Error);
+}

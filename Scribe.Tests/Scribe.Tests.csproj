@@ -1,12 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- A recent compiler, because users have one. CI also runs with the oldest supported version. -->
+    <TestRoslynVersion Condition="'$(TestRoslynVersion)' == ''">5.3.0</TestRoslynVersion>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Scribe\Scribe.csproj" />
+    <ProjectReference Include="..\Scribe.Fixes\Scribe.Fixes.csproj" />
     <ProjectReference Include="..\Scribe.Ink\Scribe.Ink.csproj" />
+    <ProjectReference Include="..\Scribe.Testing\Scribe.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(TestRoslynVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(TestRoslynVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="$(TestRoslynVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" VersionOverride="$(TestRoslynVersion)" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.Testing.Extensions.CtrfReport" />
     <PackageReference Include="Shouldly" />

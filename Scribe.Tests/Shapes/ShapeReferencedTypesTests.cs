@@ -54,7 +54,7 @@ public class ShapeReferencedTypesTests
         var contracts = Reference("Contracts", Contracts, asMetadata: true);
         var library = Reference(
             "Library", "public abstract class Base : IThing { } public class Widget : IThing { }", asMetadata: true, contracts);
-        var shape = Etch(Stencil.ExposeAnyType().Implementing("IThing").Concrete().MustBePartial());
+        var shape = ToShape(Stencil.Types().Implementing("IThing").Concrete().MustBePartial());
 
         Run(shape, "", contracts, library).Referenced.ShouldBe(["Widget"]);
     }
@@ -64,7 +64,7 @@ public class ShapeReferencedTypesTests
     {
         var contracts = Reference("Contracts", Contracts, asMetadata: true);
         var library = Reference("Library", "[Thing(\"big\")] public class Widget { }", asMetadata: true, contracts);
-        var shape = Stencil.ExposeClass().WithAttribute("ThingAttribute").Etch<Model>((in ShapeEtchContext ctx) =>
+        var shape = Stencil.Types().OfKind(TypeKinds.Class).WithAttribute("ThingAttribute").IncludingReferences().Select<Model>(ctx =>
             new Model($"{ctx.Fqn} {ctx.Attribute.Ctor<string>(0)} {ctx.SemanticModel is null}"));
 
         Run(shape, "[Thing(\"small\")] public class Local { }", contracts, library).All
@@ -77,8 +77,8 @@ public class ShapeReferencedTypesTests
 
     [Fact]
     public void A_shape_without_a_marker_is_rejected() =>
-        Should.Throw<InvalidOperationException>(() => Run(Etch(Stencil.ExposeClass()), ""))
-            .Message.ShouldContain("Implementing or WithAttribute");
+        Should.Throw<InvalidOperationException>(() => Run(ToShape(Stencil.Types().OfKind(TypeKinds.Class)), ""))
+            .Message.ShouldContain("Implementing, DerivedFrom or WithAttribute");
 
     [Fact]
     public void References_are_read_again_only_when_one_of_them_changes()
@@ -87,7 +87,7 @@ public class ShapeReferencedTypesTests
         var contracts = Reference("Contracts", Contracts, asMetadata: false);
         var library = Reference("Library", Library, asMetadata: false, contracts);
         var reads = 0;
-        var shape = Stencil.ExposeClass().Implementing("IThing").Etch<Model>((in ShapeEtchContext ctx) =>
+        var shape = Stencil.Types().OfKind(TypeKinds.Class).Implementing("IThing").IncludingReferences().Select<Model>(ctx =>
         {
             if (ctx.SemanticModel is null)
             {
@@ -117,10 +117,10 @@ public class ShapeReferencedTypesTests
 
     private readonly record struct Model(string Name);
 
-    private static Shape<Model> Things() => Etch(Stencil.ExposeClass().Implementing("IThing"));
+    private static Shape<Model> Things() => ToShape(Stencil.Types().OfKind(TypeKinds.Class).Implementing("IThing"));
 
-    private static Shape<Model> Etch(TypeShape shape) =>
-        shape.Etch<Model>((in ShapeEtchContext ctx) => new Model(ctx.Fqn));
+    private static Shape<Model> ToShape(TypeShape shape) =>
+        shape.IncludingReferences().Select<Model>(ctx => new Model(ctx.Fqn));
 
     private static CollectingGenerator Run(Shape<Model> shape, string source, params MetadataReference[] references)
     {
@@ -161,9 +161,10 @@ public class ShapeReferencedTypesTests
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             context.RegisterSourceOutput(
-                shape.ToReferencedModelProvider(context), (_, models) => Referenced = Names(models));
+                shape.ToReferencedProvider(context), (_, models) => Referenced = Names(models));
             context.RegisterSourceOutput(
-                shape.ToAllModelsProvider(context), (_, models) => All = Names(models));
+                shape.ToProvider(context).Collect(),
+                (_, models) => All = Names(EquatableArray.From(models)));
         }
 
         private static List<string> Names(EquatableArray<Model> models) =>

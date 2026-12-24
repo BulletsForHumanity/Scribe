@@ -19,15 +19,11 @@ public readonly record struct DiagnosticInfo(
     string Id,
     DiagnosticSeverity Severity,
     EquatableArray<string> MessageArgs,
-    LocationInfo? Location,
-    string? FocusPath = null)
+    LocationInfo? Location)
 {
     /// <summary>
     ///     Combine this cache-safe record with the user-supplied descriptor and produce a
-    ///     real <see cref="Diagnostic"/> for reporting. When <see cref="FocusPath"/> is
-    ///     non-null, the rendered message is prefixed with <c>"[path] "</c> — the B.8
-    ///     focus-path breadcrumb that tells the reader which lens hops produced the
-    ///     violation.
+    ///     real <see cref="Diagnostic"/> for reporting.
     /// </summary>
     /// <param name="descriptor">
     ///     The descriptor to use. Its <see cref="DiagnosticDescriptor.Id"/> should match
@@ -41,31 +37,9 @@ public readonly record struct DiagnosticInfo(
     {
         var location = at ?? Microsoft.CodeAnalysis.Location.None;
 
-        if (FocusPath is null)
-        {
-            return MessageArgs.IsEmpty
-                ? Diagnostic.Create(descriptor, location)
-                : Diagnostic.Create(descriptor, location, ToObjectArray(MessageArgs));
-        }
-
-        var rendered = MessageArgs.IsEmpty
-            ? descriptor.MessageFormat.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            : string.Format(
-                System.Globalization.CultureInfo.InvariantCulture,
-                descriptor.MessageFormat.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ToObjectArray(MessageArgs));
-
-        var wrapped = new DiagnosticDescriptor(
-            id: descriptor.Id,
-            title: descriptor.Title,
-            messageFormat: "[" + FocusPath + "] " + rendered,
-            category: descriptor.Category,
-            defaultSeverity: descriptor.DefaultSeverity,
-            isEnabledByDefault: descriptor.IsEnabledByDefault,
-            description: descriptor.Description,
-            helpLinkUri: descriptor.HelpLinkUri);
-
-        return Diagnostic.Create(wrapped, location);
+        return MessageArgs.IsEmpty
+            ? Diagnostic.Create(descriptor, location)
+            : Diagnostic.Create(descriptor, location, ToObjectArray(MessageArgs));
     }
 
     private static object?[] ToObjectArray(EquatableArray<string> args)

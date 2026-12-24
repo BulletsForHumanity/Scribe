@@ -49,4 +49,27 @@
             Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>
   </Target>
+
+  <!-- ── Project properties the generator reads ──────────────────────────────
+      <ScribeProjectProperty Include="ShopHubs" /> lets the compiler see $(ShopHubs) of every project that
+      installs this package. The compiler hides MSBuild properties from generators unless an item names
+      them. Packs build/<PackageId>.props, so don't use it together with a props file of your own. -->
+  <Target Name="_ScribeSdkAddProjectProperties"
+          BeforeTargets="_GetPackageFiles"
+          Condition="'@(ScribeProjectProperty)' != ''">
+    <PropertyGroup>
+      <_ScribeSdkPropertiesFile>$(IntermediateOutputPath)scribe.properties.props</_ScribeSdkPropertiesFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ScribeSdkPropertyLine Include="&lt;Project&gt;" />
+      <_ScribeSdkPropertyLine Include="  &lt;ItemGroup&gt;" />
+      <_ScribeSdkPropertyLine Include="@(ScribeProjectProperty->'    &lt;CompilerVisibleProperty Include=&quot;%(Identity)&quot; /&gt;')" />
+      <_ScribeSdkPropertyLine Include="  &lt;/ItemGroup&gt;" />
+      <_ScribeSdkPropertyLine Include="&lt;/Project&gt;" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_ScribeSdkPropertiesFile)" Lines="@(_ScribeSdkPropertyLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(_ScribeSdkPropertiesFile)" Pack="true" PackagePath="build/$(PackageId).props" Visible="false" />
+    </ItemGroup>
+  </Target>
 </Project>

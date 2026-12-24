@@ -2,6 +2,8 @@
 
 This guide covers how to write a Roslyn incremental source generator using Scribe's Quill builder and the recommended **Transform -> Register -> Render** architecture.
 
+To find the types with a shape instead of a transform of your own, see [The Shape DSL](dsl.md#generating-code). The Render phase and everything after it are the same.
+
 For project setup and .csproj configuration, see [Project Setup & Infrastructure](project-setup.md).
 For the complete Quill API, see [Quill Feature Reference](quill-reference.md).
 
@@ -106,13 +108,13 @@ public sealed class WidgetGenerator : IIncrementalGenerator
 
 The editor runs generators again as code changes, so a slow one is felt while typing. Three things decide how fast yours is.
 
-**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes: finding those means looking at every type in the project after every edit.
+**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes, so a transform of your own looks at every type in the project after every edit. A shape with `Implementing` or `DerivedFrom` compares names in the source first and looks up only the likely types.
 
 **Return models that compare by value.** Roslyn compares the new model with the last one and stops when they are equal. Two mistakes make every comparison fail, and nothing visibly breaks, so Scribe reports them:
 
 | ID | Reports | Instead |
 | --- | --- | --- |
-| `SCRIBE200`, `SCRIBE400` | A model that holds a Roslyn object, such as an `ISymbol` or a `Location`, in a shape or in a hand-written pipeline | Copy out the strings you need; use `LocationInfo` for a position |
+| `SCRIBE400` | A model that holds a Roslyn object, such as an `ISymbol` or a `Location`, in a shape or in a hand-written pipeline | Copy out the strings you need; use `LocationInfo` for a position |
 | `SCRIBE401` | A model that contains a `List`, an array, an `ImmutableArray` or a class without `Equals` | `EquatableArray`, or make the class a record |
 
 A step followed by `WithComparer` is not checked, and neither is a record with its own `Equals`.
@@ -290,9 +292,69 @@ When building strings outside Quill (e.g. for `AppendRaw`), use `Quill.NewLine` 
 
 ---
 
+## Filling a Marked Method
+
+Registration code often goes into a method that the user declares, so that they decide its name and when it runs:
+
+```csharp
+public static partial class Setup
+{
+    [AddWidgets] public static partial void AddWidgets(this List<Type> types);
+}
+```
+
+`FillMarkedMethods` finds these methods and writes everything but the statements:
+
+```csharp
+using Scribe.Output;
+
+[Generator(LanguageNames.CSharp)]
+public sealed class WidgetRegistrationGenerator : IIncrementalGenerator
+{
+    private static readonly Shape<WidgetModel> s_widgets =
+        Stencil.Types().Implementing("Shop.IWidget").Concrete().IncludingReferences()
+            .Select<WidgetModel>(static found => new WidgetModel(found.Name, found.Fqn));
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.FillMarkedMethods(
+            "Shop.AddWidgetsAttribute",
+            s_widgets.ToCollectedProvider(context),
+            static (quill, method, widgets) =>
+                quill.LinesFor(widgets, widget => $"{method.Parameters[0].Name}.Add(typeof({widget.Fqn}));"));
+}
+```
+
+`method` describes the signature. `method.Takes("Some.Type")` asks about the first parameter, for an attribute that works on more than one type. The body is also written when there is nothing to register, because the user's project doesn't compile without it.
+
+---
+
+## Output That Depends on the Project
+
+A `Condition` decides whether a file is written:
+
+```csharp
+var signalR = Condition.AssemblyReferenced("Microsoft.AspNetCore.SignalR.Core");
+
+context.RegisterSourceOutput(
+    widgets.OnlyWhen(context, signalR & !Condition.ProjectProperty("ShopWithoutHubs")),
+    static (output, widget) => output.AddSource($"{widget.Name}Hub.g.cs", RenderHub(widget)));
+```
+
+| Condition | Holds when |
+| --- | --- |
+| `AssemblyReferenced(name)` | The project references the assembly, directly or through a package |
+| `TypeExists(name)` | The project or a reference has the type |
+| `ProjectProperty(name)` | The project file sets the property to anything but `false`. [`ScribeProjectProperty`](project-setup.md#settings) makes it readable |
+| `AssemblyHas(attribute)` | The project has the assembly attribute |
+| `Any(shape)` | The project has a match of the shape |
+
+Combine them with `&`, `|` and `!`. To tell the user why something is missing, use `context.ReportUnless(signalR, "SHOP010", "Hubs need SignalR", "Reference Microsoft.AspNetCore.SignalR.Core to get hubs")`.
+
+---
+
 ## Testing Generators
 
-The renderer pattern makes testing straightforward:
+A renderer needs no compiler to test:
 
 ```csharp
 [Fact]
@@ -302,17 +364,15 @@ public void Widget_EmitsCreateFactory()
         EmitCreateFactory: true, EmitParsable: false);
     var source = new WidgetRenderer(target).Render();
 
-    source.ShouldContain("public static Amount Create(decimal value)");
+    source.ShouldContain("public static Amount Create(global::System.Decimal value)");
 }
 ```
 
-For full integration tests, use `CSharpGeneratorDriver` from `Microsoft.CodeAnalysis.Testing`:
+For the whole generator, use [`Scribe.Testing`](../Scribe.Testing/README.md). It checks that the output compiles, and that an unrelated edit doesn't run the generator again:
 
 ```csharp
-var driver = CSharpGeneratorDriver.Create(new WidgetGenerator());
-driver = (CSharpGeneratorDriver)driver.RunGeneratorsAndUpdateCompilation(
-    compilation, out var output, out var diagnostics);
+var project = new TestProject(source).WithReference(typeof(IWidget<>));
 
-diagnostics.ShouldBeEmpty();
-output.SyntaxTrees.Count().ShouldBe(expectedCount);
+project.Generate(new WidgetGenerator()).AssertCompiles();
+project.AssertCached(new WidgetGenerator());
 ```

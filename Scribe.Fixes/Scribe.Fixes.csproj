@@ -1,0 +1,33 @@
+<Project Sdk="BulletsForHumanity.Scribe.Sdk">
+  <!--
+      Scribe.Fixes: turns the rules of a shape into code fixes.
+      A package of its own, because code fixes need Roslyn's Workspaces, which the command-line
+      compiler doesn't have. Reference it from the project with your code fixes, and only there.
+  -->
+  <PropertyGroup>
+    <ScribeSdkProjectType>Library</ScribeSdkProjectType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>BulletsForHumanity.Scribe.Fixes</PackageId>
+    <Description>Code fixes for the rules of Scribe shapes: change modifiers, add what is missing, rename, and create types that don't exist yet.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scribe.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\LICENSE" Pack="true" PackagePath="" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="build\BulletsForHumanity.Scribe.Fixes.targets" Pack="true" PackagePath="build\" />
+    <None Include="..\Scribe\build\Scribe.Settings.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Scribe\Scribe.csproj" />
+  </ItemGroup>
+</Project>

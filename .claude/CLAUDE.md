@@ -41,10 +41,11 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | Document | What it covers |
 | --- | --- |
 | [README](../README.md) | Overview, quick start, component table, doc index |
-| [Glossary](../docs/glossary.md) | Canonical definitions of Shape DSL vocabulary (Shape, Focus, Lens, Projection, Violation, Relation) and text-emission primitives |
-| [The Shape DSL](../docs/dsl.md) | Overview of Scribe's query language — building blocks, composition rules, fluent vs query-comprehension form, three-consumer materialisation |
-| [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide |
+| [Glossary](../docs/glossary.md) | What the terms of the Shape DSL and the text-emission primitives mean |
+| [The Shape DSL](../docs/dsl.md) | Describing code once for analyzers, code fixes and generators: markers, rules, counting, relations, calls |
+| [Writing Generators](../docs/writing-generators.md) | Transform -> Register -> Render pattern, Quill usage guide, marked methods, conditional output, performance |
 | [Project Setup](../docs/project-setup.md) | .csproj configuration, packaging, Stubs, LocalDev multi-repo workflow with automatic local NuGet resolution |
+| [Scribe.Fixes](../Scribe.Fixes/README.md), [Scribe.Testing](../Scribe.Testing/README.md) | The code-fix package and the test kit |
 | [Quill Reference](../docs/quill-reference.md) | Complete Quill API reference |
 | [Architecture: Quill](../docs/architecture-quill.md) | Internal architecture of the Quill builder |
 | [Architecture: Infrastructure](../docs/architecture-infrastructure.md) | Build system internals — LocalDev props/targets, override file generation, version suffixing |
@@ -59,6 +60,10 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 | Term | What it is |
 | --- | --- |
+| **Stencil** | Where a shape starts: `Stencil.Types()`, `Stencil.Methods()` and the others. |
+| **Shape** | Which code you mean and what must be true of it. Drives an analyzer, code fixes and a generator. |
+| **Marker / Rule** | A marker says which symbols a shape means and skips the rest silently. A rule (`Must`, `Should`, `Could`) reports. |
+| **Relation** | How matches of one shape point at matches of another. |
 | **Quill** | The fluent source builder — handles indentation, blank-line separation, using directives, namespaces, and XML documentation. |
 | **Template** | Structured output template for generated code. |
 | **Naming** | Naming convention helpers for generated identifiers. |
@@ -66,7 +71,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 | **WellKnownFqns** | Constants for well-known BCL fully-qualified type names. |
 | **SyntaxPredicates** | Roslyn syntax node predicate helpers for incremental generators. |
 | **NamespaceWalker** | Utility for walking and resolving namespace hierarchies in syntax trees. |
-| **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. |
+| **ScribeHeader** | Assembly-level attribute (`[assembly: ScribeHeader("...")]`) that brands generated files with a decorative page header. Quill auto-discovers it via `GetCallingAssembly()`. `<ScribeHeader>false</ScribeHeader>` turns the header off. |
 | **Stubs** | netstandard2.0 polyfill types (`init`, `record`, `required`, nullable annotations), each guarded by the framework version that added the real type. |
 | **LocalDev** | Build infrastructure (MSBuild props/targets) for multi-repo local NuGet package development. Auto-packs, generates version overrides, registers local package sources. |
 | **Type marker** | The `@` in `global::Ns.@Type`. Quill shortens a marked reference and adds its using. Unmarked references are never changed. |

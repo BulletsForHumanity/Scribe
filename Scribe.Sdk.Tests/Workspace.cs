@@ -50,8 +50,25 @@ public sealed class Workspace : IDisposable
         Write($"{name}/Code.cs", code);
     }
 
+    /// <summary>Take packages with these exact names from a local folder, and from nowhere else.</summary>
+    public void AddFeed(string name, string directory, params string[] packages)
+    {
+        var path = Path.Combine(Repository, "nuget.config");
+        var mapping = string.Concat(packages.Select(static package => $"<package pattern=\"{package}\" />"));
+        File.WriteAllText(path, File.ReadAllText(path)
+            .Replace("</packageSources>", $"<add key=\"{name}\" value=\"{directory}\" /></packageSources>", StringComparison.Ordinal)
+            .Replace("</packageSourceMapping>", $"<packageSource key=\"{name}\">{mapping}</packageSource></packageSourceMapping>", StringComparison.Ordinal));
+    }
+
     public Task<ToolResult> RunAsync(params string[] arguments) =>
         Tool.RunAsync(Repository, _nugetPackages, arguments);
+
+    /// <summary>Runs <c>dotnet</c> in a folder of the repository, whose <c>global.json</c> can choose another SDK.</summary>
+    public Task<ToolResult> RunInAsync(string folder, params string[] arguments) =>
+        Tool.RunDotnetAsync(Path.Combine(Repository, folder), _nugetPackages, arguments);
+
+    public async Task<bool> HasDotnetAsync(string version) =>
+        (await Tool.RunDotnetAsync(Repository, _nugetPackages, "--list-sdks")).Output.Contains(version + " ", StringComparison.Ordinal);
 
     public async Task<string[]> PackAsync(string project, params string[] arguments)
     {

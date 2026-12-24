@@ -28,6 +28,7 @@ BulletsForHumanity.Scribe.Sdk.nupkg
       Companion.targets       <- Lists the DLLs a Library embeds
       Analyzer.targets        <- Packs a standalone analyzer
       Meta.targets            <- Packs a solution-local generator
+      ProjectReferences.targets <- Hands an analyzer's dependencies to projects in the same solution
       MetaConsumer.targets    <- Resolves ScribeMeta items
   build/
     Scribe.LocalDev.props   <- Shared LocalDev infrastructure (early phase)

@@ -3,18 +3,21 @@ namespace Scribe.Sdk.Tests;
 public sealed class PackagingTests(SdkPackage sdk)
 {
     private const string Roslyn = """
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
         """;
 
     private const string PrivateDependency = """
         <PackageReference Include="System.IO.Hashing" Version="9.0.0" PrivateAssets="all" />
         """;
 
-    [Fact]
-    public async Task Analyzer_bundles_only_what_the_compiler_lacks()
+    [Theory]
+    [InlineData("4.8.0")]
+    [InlineData("4.14.0")]
+    [InlineData("5.3.0")]
+    public async Task Analyzer_bundles_only_what_the_compiler_lacks(string roslyn)
     {
         using var workspace = sdk.CreateWorkspace();
-        workspace.Project("Ana", "Analyzer", items: Roslyn + PrivateDependency);
+        workspace.Project("Ana", "Analyzer", items: Roslyn.Replace("4.8.0", roslyn, StringComparison.Ordinal) + PrivateDependency);
 
         var files = await workspace.PackAsync("Ana");
 

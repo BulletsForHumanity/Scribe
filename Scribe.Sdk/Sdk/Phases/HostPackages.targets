@@ -9,8 +9,9 @@
       ScribeSdkHostPackage holds packages that reach a project only through Roslyn in practice.
 
       _ScribeSdkHostPackageVersion holds the general-purpose ones, such as System.Memory, with
-      the exact versions Roslyn 5 ships. Those are left out only at that version. When something
-      raises one above it, the compiler in Visual Studio can't provide it, so it's bundled.
+      the exact versions that Roslyn 4.8 to 5.3 bring. Those are left out only at such a version. When
+      something raises one above them, the compiler in Visual Studio can't provide it, so it's bundled.
+      A newer Roslyn may need more entries: PackagingTests fails when it does.
 
       A package the project references directly is bundled. The exceptions are
       System.Collections.Immutable and System.Reflection.Metadata: they are part of
@@ -37,12 +38,22 @@
     <!-- The metadata the collecting targets match on. -->
     <_ScribeSdkHostPackage Include="@(ScribeSdkHostPackage)" NuGetPackageId="%(Identity)" />
 
+    <_ScribeSdkHostPackageVersion Include="Microsoft.Bcl.AsyncInterfaces" NuGetPackageVersion="7.0.0" />
+    <_ScribeSdkHostPackageVersion Include="Microsoft.Bcl.AsyncInterfaces" NuGetPackageVersion="8.0.0" />
     <_ScribeSdkHostPackageVersion Include="Microsoft.Bcl.AsyncInterfaces" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Buffers" NuGetPackageVersion="4.5.1" />
     <_ScribeSdkHostPackageVersion Include="System.Buffers" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.IO.Pipelines" NuGetPackageVersion="7.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.IO.Pipelines" NuGetPackageVersion="8.0.0" />
     <_ScribeSdkHostPackageVersion Include="System.IO.Pipelines" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Memory" NuGetPackageVersion="4.5.5" />
     <_ScribeSdkHostPackageVersion Include="System.Memory" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Numerics.Vectors" NuGetPackageVersion="4.4.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Numerics.Vectors" NuGetPackageVersion="4.5.0" />
     <_ScribeSdkHostPackageVersion Include="System.Numerics.Vectors" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Runtime.CompilerServices.Unsafe" NuGetPackageVersion="6.0.0" />
     <_ScribeSdkHostPackageVersion Include="System.Runtime.CompilerServices.Unsafe" NuGetPackageVersion="6.1.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Threading.Tasks.Extensions" NuGetPackageVersion="4.5.4" />
     <_ScribeSdkHostPackageVersion Include="System.Threading.Tasks.Extensions" NuGetPackageVersion="4.6.0" />
     <_ScribeSdkHostPackageVersion Update="@(_ScribeSdkHostPackageVersion)" NuGetPackageId="%(Identity)" />
   </ItemGroup>

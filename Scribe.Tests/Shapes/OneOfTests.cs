@@ -25,11 +25,11 @@ public class OneOfTests
     [Fact]
     public void Stencil_OneOf_passes_when_first_alternative_is_silent()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly().MustBePartial();
-        var abstractRecord = Stencil.ExposeRecord().MustBeAbstract().MustBePartial();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly().MustBePartial();
+        var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = "public readonly partial record struct Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -40,11 +40,11 @@ public class OneOfTests
     [Fact]
     public void Stencil_OneOf_passes_when_second_alternative_is_silent()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly().MustBePartial();
-        var abstractRecord = Stencil.ExposeRecord().MustBeAbstract().MustBePartial();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly().MustBePartial();
+        var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = "public abstract partial record Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -55,11 +55,11 @@ public class OneOfTests
     [Fact]
     public void Stencil_OneOf_fires_fused_diagnostic_when_no_alternative_passes()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly().MustBePartial();
-        var abstractRecord = Stencil.ExposeRecord().MustBeAbstract().MustBePartial();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly().MustBePartial();
+        var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractRecord)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         // A mutable, non-partial record — neither alternative can satisfy.
         var source = "public record Widget;";
@@ -76,11 +76,11 @@ public class OneOfTests
     [Fact]
     public void TypeShape_OneOf_instance_method_composes_with_sibling()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly().MustBePartial();
-        var abstractRecord = Stencil.ExposeRecord().MustBeAbstract().MustBePartial();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly().MustBePartial();
+        var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract().MustBePartial();
 
         var shape = readonlyStruct.OneOf(abstractRecord)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = "public readonly partial record struct Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -91,12 +91,12 @@ public class OneOfTests
     [Fact]
     public void OneOf_three_branch_fusion_lists_all_branch_ids()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly();
-        var abstractClass = Stencil.ExposeClass().MustBeAbstract().MustBePartial();
-        var sealedClass = Stencil.ExposeClass().MustBeSealed();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly();
+        var abstractClass = Stencil.Types().OfKind(TypeKinds.Class).MustBeAbstract().MustBePartial();
+        var sealedClass = Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractClass, sealedClass)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         // A plain non-sealed, non-abstract class — neither of the three branches passes.
         var source = "public class Widget { }";
@@ -113,8 +113,8 @@ public class OneOfTests
     [Fact]
     public void OneOf_custom_fusion_spec_overrides_id_and_severity()
     {
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly();
-        var abstractRecord = Stencil.ExposeRecord().MustBeAbstract();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly();
+        var abstractRecord = Stencil.Types().OfKind(TypeKinds.Record).MustBeAbstract();
 
         var shape = Stencil.OneOf(
                 fusionSpec: new DiagnosticSpec(
@@ -122,7 +122,7 @@ public class OneOfTests
                     Severity: DiagnosticSeverity.Warning,
                     Message: "Expected [{0}] alternatives; none matched: {1}"),
                 alternatives: new[] { readonlyStruct, abstractRecord })
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = "public record Widget;";
         var diagnostics = RunAnalyzer(shape, source);
@@ -138,11 +138,11 @@ public class OneOfTests
         // Branch 1 is for record-structs; branch 2 for classes. A class should
         // be evaluated by branch 2 only — if branch 1 were silently treated as
         // "irrelevant => passes", the fusion wouldn't fire.
-        var readonlyStruct = Stencil.ExposeRecordStruct().MustBeReadOnly();
-        var abstractClass = Stencil.ExposeClass().MustBeAbstract();
+        var readonlyStruct = Stencil.Types().OfKind(TypeKinds.RecordStruct).MustBeReadOnly();
+        var abstractClass = Stencil.Types().OfKind(TypeKinds.Class).MustBeAbstract();
 
         var shape = Stencil.OneOf(readonlyStruct, abstractClass)
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         // Plain class — branch 2 fails MustBeAbstract; branch 1 is kind-mismatched.
         var source = "public class Widget { }";
@@ -156,19 +156,7 @@ public class OneOfTests
     public void OneOf_requires_at_least_two_alternatives()
     {
         Should.Throw<ArgumentException>(() =>
-            Stencil.OneOf(Stencil.ExposeClass()));
-    }
-
-    [Fact]
-    public void OneOf_rejects_alternatives_with_differing_primary_attribute()
-    {
-        var left = Stencil.ExposeClass().WithAttribute("System.ObsoleteAttribute");
-        var right = Stencil.ExposeClass();
-
-        // Shapes with asymmetric primary-attribute drivers aren't fusable —
-        // ForAttributeWithMetadataName can only target one name per analyzer pass.
-        // v1 enforces this at authoring time rather than silently losing branches.
-        Should.Throw<ArgumentException>(() => Stencil.OneOf(left, right));
+            Stencil.OneOf(Stencil.Types().OfKind(TypeKinds.Class)));
     }
 
     private static ImmutableArray<Diagnostic> RunAnalyzer<TModel>(Shape<TModel> shape, string source)

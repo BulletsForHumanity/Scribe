@@ -24,14 +24,14 @@ public class ShapeToProviderTests
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
-            var shape = Stencil.ExposeClass()
+            var shape = Stencil.Types().OfKind(TypeKinds.Class)
                 .WithAttribute("ThingAttribute")
                 .MustBePartial()
-                .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(
+                .Select<CollectedModel>(ctx => new CollectedModel(
                     Fqn: ctx.Fqn,
                     ViolationCount: 0));
 
-            var provider = shape.ToProvider(context);
+            var provider = shape.ToProviderWithLocations(context);
 
             context.RegisterSourceOutput(provider, (spc, value) =>
             {
@@ -53,13 +53,13 @@ public class ShapeToProviderTests
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
-            var shape = Stencil.ExposeClass()
+            var shape = Stencil.Types().OfKind(TypeKinds.Class)
                 .MustBePartial()
-                .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(
+                .Select<CollectedModel>(ctx => new CollectedModel(
                     Fqn: ctx.Fqn,
                     ViolationCount: 0));
 
-            context.RegisterSourceOutput(shape.ToProvider(context), (spc, value) =>
+            context.RegisterSourceOutput(shape.ToProviderWithLocations(context), (spc, value) =>
             {
                 lock (Captured)
                 {
@@ -146,13 +146,13 @@ public class ShapeToProviderTests
 
         var generator = new InlineGenerator(ctx =>
         {
-            var shape = Stencil.ExposeClass()
+            var shape = Stencil.Types().OfKind(TypeKinds.Class)
                 .WithAttribute("FooAttribute")
-                .Etch<ValueModel>((in ShapeEtchContext pc) => new ValueModel(
+                .Select<ValueModel>(pc => new ValueModel(
                     pc.Fqn,
                     pc.Attribute.Ctor<string>(0) ?? "<none>"));
 
-            ctx.RegisterSourceOutput(shape.ToProvider(ctx), (spc, v) =>
+            ctx.RegisterSourceOutput(shape.ToProviderWithLocations(ctx), (spc, v) =>
             {
                 captured.Add($"{v.Model.Fqn}:{v.Model.Value}");
             });
@@ -183,7 +183,7 @@ public class ShapeToProviderTests
     {
         public void Initialize(IncrementalGeneratorInitializationContext context) =>
             context.RegisterSourceOutput(
-                shape.ToProvider(context),
+                shape.ToProviderWithLocations(context),
                 static (spc, value) => spc.AddSource(value.Fqn + ".g.cs", "// " + value.Fqn));
     }
 
@@ -199,9 +199,9 @@ public class ShapeToProviderTests
     [Fact]
     public void ToProvider_TypeSplitAcrossPartialDeclarations_YieldsOneRow()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new PerTypeGenerator(shape));
 
         var first = Tree("a.cs", "public partial class Alpha {}");
@@ -224,9 +224,9 @@ public class ShapeToProviderTests
     [InlineData("[Thing] public partial class Alpha {}", "[Thing] public partial class Alpha {}")]
     public void ToProvider_AttributeDrivenSplitType_YieldsOneRow(string partA, string partB)
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
-            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
 
         var compilation = MakeCompilation("""
             [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
@@ -239,10 +239,10 @@ public class ShapeToProviderTests
     }
 
     [Fact]
-    public void ToModelProvider_TypeMovesWithinFile_KeepsOutputCached()
+    public void ToProvider_TypeMovesWithinFile_KeepsOutputCached()
     {
-        var shape = Stencil.ExposeClass()
-            .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
+            .Select<CollectedModel>(ctx => new CollectedModel(ctx.Fqn, 0));
 
         static int Runs(Func<IncrementalGeneratorInitializationContext, Action<Action>> register)
         {
@@ -258,7 +258,7 @@ public class ShapeToProviderTests
             return runs;
         }
 
-        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToModelProvider(ctx), (_, _) => ran())).ShouldBe(1);
-        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToProvider(ctx), (_, _) => ran())).ShouldBe(2);
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToProvider(ctx), (_, _) => ran())).ShouldBe(1);
+        Runs(ctx => ran => ctx.RegisterSourceOutput(shape.ToProviderWithLocations(ctx), (_, _) => ran())).ShouldBe(2);
     }
 }

@@ -8,31 +8,15 @@ using Scribe.Cache;
 namespace Scribe.Shapes;
 
 /// <summary>
-///     Terminal authoring node representing a disjunction of two or more
-///     <see cref="TypeShape"/> alternatives. The resulting <see cref="Shape{TModel}"/>
-///     passes a given symbol iff <em>at least one</em> alternative's check tree
-///     (kind filter, leaf checks, lens branches) produces zero violations against
-///     it. When every alternative fails, a single fused diagnostic is emitted at
-///     the symbol's primary location listing each branch's unsatisfied checks.
+///     Two or more alternative shapes, made by <see cref="Stencil.OneOf(TypeShape[])"/>. It looks at every
+///     type that has the markers of at least one alternative. The type passes when it satisfies all
+///     rules of one of them, and otherwise gets a single diagnostic that lists what each one is missing.
 /// </summary>
 /// <remarks>
-///     <para>
-///         Obtained from <see cref="Stencil.OneOf(TypeShape[])"/> or
-///         <see cref="TypeShape.OneOf(TypeShape[])"/>. Only <see cref="Etch{TModel}"/>
-///         is exposed: an already-built disjunction cannot accumulate further
-///         lenses or checks, since those would be ambiguous across branches. To
-///         add more constraints, add them to the alternative(s) before calling
-///         <c>OneOf</c>.
-///     </para>
-///     <para>
-///         <b>v1 constraints.</b> All alternatives must share the same primary
-///         attribute-driving metadata name (or none). Member-check alternatives
-///         are rejected for v1 — those live on the alternative's
-///         <see cref="TypeShape"/> instances but are not re-entered by the fused
-///         branch runner. Both restrictions can be lifted in follow-up work.
-///     </para>
+///     It takes no further rules, because it would be unclear which alternative they belong to. Add
+///     them to the alternatives.
 /// </remarks>
-public sealed class OneOfTypeShape
+public sealed class OneOfTypeShape : RuleSource
 {
     private readonly TypeShape[] _alternatives;
     private readonly DiagnosticSpec? _fusionSpec;
@@ -55,33 +39,6 @@ public sealed class OneOfTypeShape
             {
                 throw new ArgumentException("OneOf alternatives must be non-null.", nameof(alternatives));
             }
-
-            if (alt.MemberChecks.Length > 0)
-            {
-                throw new ArgumentException(
-                    "OneOf alternatives cannot declare member checks (v1 restriction). "
-                    + "Move the check onto a Members(...) lens branch instead.",
-                    nameof(alternatives));
-            }
-        }
-
-        var primaryAttr = alternatives[0].PrimaryAttributeMetadataName;
-        var primaryIface = alternatives[0].PrimaryInterfaceMetadataName;
-        foreach (var alt in alternatives)
-        {
-            if (!string.Equals(alt.PrimaryAttributeMetadataName, primaryAttr, StringComparison.Ordinal))
-            {
-                throw new ArgumentException(
-                    "All OneOf alternatives must share the same primary attribute driver (or have none).",
-                    nameof(alternatives));
-            }
-
-            if (!string.Equals(alt.PrimaryInterfaceMetadataName, primaryIface, StringComparison.Ordinal))
-            {
-                throw new ArgumentException(
-                    "All OneOf alternatives must share the same primary interface driver (or have none).",
-                    nameof(alternatives));
-            }
         }
 
         _alternatives = alternatives;
@@ -92,30 +49,22 @@ public sealed class OneOfTypeShape
 
     internal DiagnosticSpec? FusionSpec => _fusionSpec;
 
+    private ShapeDefinition Definition => new TypeDefinition(
+        _alternatives.Select(static alternative => alternative.Rules).ToImmutableArray(),
+        ShapeDescriptors.Create(
+            RulePrefix.Apply(_alternatives[0].Rules.Prefix, _fusionSpec?.Id ?? "SCRIBE100"),
+            _fusionSpec?.Title ?? "Disjunction (OneOf) — no alternative satisfied",
+            _fusionSpec?.Message ?? "None of the {0} alternatives passed: {1}",
+            _fusionSpec?.Severity ?? DiagnosticSeverity.Error),
+        includesReferences: _alternatives.Any(static alternative => alternative.IncludesReferences));
+
     /// <summary>
-    ///     Etch the disjunction into a sealed <see cref="Shape{TModel}"/>. The
-    ///     <paramref name="etch"/> callback runs on any symbol matched by at least
-    ///     one alternative's kind filter and driving attribute/interface.
+    ///     Build a model from every type that at least one alternative looks at, for a generator.
     /// </summary>
-    public Shape<TModel> Etch<TModel>(EtchDelegate<TModel> etch)
-        where TModel : IEquatable<TModel>
-    {
-        if (etch is null)
-        {
-            throw new ArgumentNullException(nameof(etch));
-        }
+    /// <typeparam name="TModel">Has to compare by value.</typeparam>
+    public Shape<TModel> Select<TModel>(ModelSelector<INamedTypeSymbol, TModel> selector)
+        where TModel : IEquatable<TModel> =>
+        Shape<TModel>.From(Definition, selector);
 
-        var fusion = new LensQuantifierSpec(
-            Id: InternPool.Intern(_fusionSpec?.Id ?? "SCRIBE100"),
-            Title: _fusionSpec?.Title ?? "Disjunction (OneOf) — no alternative satisfied",
-            MessageFormat: _fusionSpec?.Message ?? "None of the {0} alternatives passed: {1}",
-            Severity: _fusionSpec?.Severity ?? DiagnosticSeverity.Error);
-
-        return new Shape<TModel>(
-            alternatives: _alternatives.Select(static a => a.Rules).ToImmutableArray(),
-            fusionSpec: fusion,
-            attributeFilter: _alternatives[0].PrimaryAttributeMetadataName,
-            interfaceFilter: _alternatives[0].PrimaryInterfaceMetadataName,
-            etch: etch);
-    }
+    internal override IEnumerable<ShapeDefinition> Definitions => [Definition];
 }

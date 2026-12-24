@@ -8,11 +8,11 @@ A mini DSL and toolkit for building Roslyn incremental source generators, code f
 
 > **Early development.** Scribe is under active development and not yet at 1.0. APIs may change or break between releases. Until 1.0, breaking changes bump the **minor** version and non-breaking changes bump the **patch** version.
 
-Scribe has two main parts. **Quill** is a fluent source builder that replaces raw `StringBuilder` code. **Shapes** describe what a type must look like, and one Shape can drive an analyzer, a generator and code fixes. Around them is a set of utilities for naming, XML doc extraction, syntax predicates, namespace walking, and well-known type constants. It also ships build infrastructure for local multi-repo development workflows.
+Scribe has two main parts. **Shapes** describe what code must look like. From one description you get an analyzer, code fixes and the input of a generator. **Quill** writes the generated source and takes care of indentation, usings, namespaces and XML docs. The Scribe SDK sets up the project and the package.
 
 ## Getting Started
 
-### With the Scribe SDK (Recommended)
+This makes a small rule library: every `IWidget` has to be sealed.
 
 **1.** Add a `global.json` to your solution root:
 
@@ -24,7 +24,7 @@ Scribe has two main parts. **Quill** is a fluent source builder that replaces ra
 }
 ```
 
-**2.** Create your analyzer/generator `.csproj`:
+**2.** Create `Rules/Rules.csproj`:
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
@@ -32,13 +32,42 @@ Scribe has two main parts. **Quill** is a fluent source builder that replaces ra
     <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
 
-The SDK handles everything: `netstandard2.0` targeting, `LangVersion`, analyzer packaging, `Stubs.cs` polyfills, and dependency bundling. See [Project Setup](docs/project-setup.md) for details.
+**3.** Write a rule in `Rules/WidgetRules.cs`:
+
+```csharp
+using Scribe.Shapes;
+
+namespace Shop;
+
+[ScribeRules]
+public static class WidgetRules
+{
+    public static readonly TypeShape Widget =
+        Stencil.Types().Implementing("Shop.IWidget").MustBeSealed("SHOP001");
+}
+```
+
+Scribe writes the analyzer class for you.
+
+**4.** Use it in another project:
+
+```xml
+<ProjectReference Include="../Rules/Rules.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+```
+
+A class that implements `IWidget` and isn't sealed is now a build error, `SHOP001`.
+
+To offer code fixes too, add [`BulletsForHumanity.Scribe.Fixes`](Scribe.Fixes/README.md). To publish the rules, run `dotnet pack`: the package contains everything it needs.
+
+**Supported versions:** projects that use your library need the .NET SDK 8.0.100 or Visual Studio 2022 17.8, or newer. The `4.8.0` above is what makes that possible, because an analyzer only loads in a compiler that is at least as new as the Roslyn version it was built with.
+
+See [Project Setup](docs/project-setup.md) for the other project types and all settings.
 
 ### Manual Setup (Without SDK)
 
@@ -61,8 +90,8 @@ A minimal generator project without the SDK:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -77,7 +106,7 @@ Consumer projects reference the generator via NuGet (or a local package via [Loc
 
 The generator runs inside Visual Studio and `dotnet build` automatically — any source it produces appears under the project's **Analyzers** node in Solution Explorer.
 
-## Quick Example
+## Writing Code with Quill
 
 ```csharp
 using Scribe;
@@ -141,28 +170,35 @@ public partial record struct Amount : IParsable<Amount>
 
 The `@` marks the type name in a full reference. `Inscribe()` shortens `global::System.@IParsable` to `IParsable` and adds `using System;`. See [Type References](docs/quill-reference.md#type-references).
 
-### Shapes
+## Shapes in a Generator
 
-A Shape says which types you care about, what must be true of them, and what to read from them:
+A shape says which code you mean, what must be true of it, and what to read from it:
 
 ```csharp
-public sealed record ThingModel(string Fqn);
+public sealed record WidgetModel(string Name, string Fqn);
 
-public static readonly Shape<ThingModel> ThingShape =
-    Stencil.ExposeAnyType()
-        .Implementing("MyApp.IThing")
-        .MustBePartial()
-        .MustBeSealed()
-        .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Fqn));
+private static readonly Shape<WidgetModel> s_widgets =
+    WidgetRules.Widget.Select<WidgetModel>(static found => new WidgetModel(found.Name, found.Fqn));
 ```
 
-- `ThingShape.ToAnalyzer()` reports each type that breaks a rule.
-- `ThingShape.ToProvider(context)` feeds the matching types to a generator.
-- `ThingShape.ToInk()` offers code fixes, such as adding `partial`. It lives in Scribe.Ink.
+`s_widgets.ToProvider(context)` then gives a generator one model for each widget.
 
-See [The Shape DSL](docs/dsl.md) for the full language and a complete example.
+Shapes also cover members, attributes, calls, and how types point at each other:
 
-### ScribeHeader
+```csharp
+public static readonly TypeShape Command =
+    Stencil.Types().Implementing("Shop.ICommand").CalledA("command");
+
+public static readonly TypeShape Handler =
+    Stencil.Types().DerivedFrom("Shop.Handler`1").MustBeSealed().CalledA("handler");
+
+public static readonly TypeShape HandledCommand =
+    Command.MustHaveExactly(1, Handler.RelatedTo(Command, via => via.BaseType("Shop.Handler`1").TypeArgument(0)));
+```
+
+See [The Shape DSL](docs/dsl.md) for the whole language.
+
+## Header of Generated Files
 
 Annotate your generator assembly to brand all generated files with a decorative page header:
 
@@ -172,6 +208,8 @@ Annotate your generator assembly to brand all generated files with a decorative 
 ```
 
 Quill discovers the attribute automatically via `Assembly.GetCallingAssembly()` — no per-file configuration needed. Multi-line headers (with `\n`) are supported for including descriptions and URLs.
+
+To leave out the header and the closing line, set `<ScribeHeader>false</ScribeHeader>` in the generator project.
 
 ## Local Development (LocalDev)
 
@@ -200,7 +238,10 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | Component | Purpose |
 | ----------- | --------- |
 | [**Scribe SDK**](docs/project-setup.md#scribe-sdk-recommended) | MSBuild SDK — zero-config project setup for analyzer/generator projects |
-| [**Shapes**](docs/dsl.md) | Declarative type rules that drive analyzers, generators and code fixes |
+| [**Shapes**](docs/dsl.md) | Rules for types, members and calls that drive analyzers, generators and code fixes |
+| [**Scribe.Fixes**](Scribe.Fixes/README.md) | Code fixes for those rules, in its own package |
+| [**Scribe.Testing**](Scribe.Testing/README.md) | Test helpers for analyzers, generators and code fixes, in its own package |
+| [**Marked methods and conditions**](docs/writing-generators.md#filling-a-marked-method) | Fill in a partial method, or write a file only when a package or setting is there |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` marker substitution for structural shells |

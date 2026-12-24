@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Scribe.Shapes;
+
+/// <summary>
+///     Reports what is wrong with every match of the rules it is given. Derive from it to ship an analyzer.
+/// </summary>
+/// <example>
+///     <code>
+///         [DiagnosticAnalyzer(LanguageNames.CSharp)]
+///         public sealed class WidgetAnalyzer() : ShapeAnalyzer(WidgetRules.All);
+///     </code>
+/// </example>
+#pragma warning disable RS1001 // The derived class has the attribute. Roslyn can't create this one, for lack of rules.
+public class ShapeAnalyzer : DiagnosticAnalyzer
+#pragma warning restore RS1001
+{
+    private readonly ShapeDefinition[] _shapes;
+
+    private readonly UsageRules[] _usages;
+
+    /// <summary>Create an analyzer.</summary>
+    /// <param name="rules">Shapes, relations, rules about calls, or sets of them.</param>
+    public ShapeAnalyzer(params RuleSource[] rules)
+    {
+        if (rules is null || rules.Length == 0 || rules.Contains(null!))
+        {
+            throw new ArgumentException("At least one rule source is needed, and none may be null.", nameof(rules));
+        }
+
+        var shapes = ShapeDefinition.WithoutRepeatedChecks(rules.SelectMany(static source => source.Definitions));
+        var usages = rules.SelectMany(static source => source.Usages).ToArray();
+        _shapes = shapes;
+        _usages = usages;
+        SupportedDiagnostics = shapes.SelectMany(static shape => shape.Descriptors)
+            .Concat(usages.SelectMany(static usage => usage.Checks).Select(static check => check.Descriptor))
+            .Distinct()
+            .ToImmutableArray();
+    }
+
+    /// <inheritdoc/>
+    public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
+
+    /// <inheritdoc/>
+    public sealed override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+        foreach (var usage in _usages)
+        {
+            context.RegisterOperationAction(usage.Analyze, usage.Kind);
+        }
+
+        foreach (var shape in _shapes)
+        {
+            context.RegisterSymbolAction(ctx => Analyze(shape, ctx), shape.RegisteredKinds);
+            if (shape.RequiredTypes().Any())
+            {
+                context.RegisterCompilationStartAction(ctx => ReportUnresolvedTypes(shape, ctx));
+            }
+        }
+    }
+
+    private static void ReportUnresolvedTypes(ShapeDefinition shape, CompilationStartAnalysisContext context)
+    {
+        var unresolved = shape.RequiredTypes()
+            .Where(required => MetadataName.Resolve(context.Compilation, required.TypeName).IsEmpty)
+            .ToList();
+        if (unresolved.Count == 0)
+        {
+            return;
+        }
+
+        var matched = 0;
+        context.RegisterSymbolAction(
+            ctx =>
+            {
+                if (Volatile.Read(ref matched) == 0
+                    && shape.SymbolsIn(ctx.Symbol).Any(symbol => shape.AppliesTo(symbol, ctx.Compilation)))
+                {
+                    Volatile.Write(ref matched, 1);
+                }
+            },
+            shape.RegisteredKinds);
+        context.RegisterCompilationEndAction(ctx =>
+        {
+            if (Volatile.Read(ref matched) == 0)
+            {
+                return;
+            }
+
+            foreach (var (checkId, typeName) in unresolved)
+            {
+                ctx.ReportDiagnostic(Diagnostic.Create(
+                    ShapeDescriptors.UnresolvedType(shape.Prefix), Location.None, checkId, typeName));
+            }
+        });
+    }
+
+    private static void Analyze(ShapeDefinition shape, SymbolAnalysisContext ctx)
+    {
+        foreach (var symbol in shape.SymbolsIn(ctx.Symbol))
+        {
+            if (!shape.AppliesTo(symbol, ctx.Compilation))
+            {
+                continue;
+            }
+
+            foreach (var violation in shape.Evaluate(symbol, ctx.Compilation, ctx.CancellationToken))
+            {
+                ctx.ReportDiagnostic(ToDiagnostic(violation, symbol, ctx.CancellationToken));
+            }
+        }
+    }
+
+    /// <summary>A violation with everything that places and fixes it.</summary>
+    internal static Diagnostic ToDiagnostic(
+        ShapeViolation violation, ISymbol symbol, CancellationToken ct)
+    {
+        var location = DeterministicLocations.PrimaryLocation(symbol);
+        var properties = ImmutableDictionary<string, string?>.Empty;
+        if (violation is { Check: { } check, Offender: { } offender })
+        {
+            location = violation.Finding.Location ?? SquiggleLocator.Resolve(offender, check.SquiggleAt, ct);
+            properties = FixProperties(violation.Finding.Properties, check.FixKind, check.CustomFixTag)
+                .SetItem("squiggleAt", check.SquiggleAt.ToString());
+            if (offender is not INamedTypeSymbol)
+            {
+                properties = properties.SetItem("memberName", offender.Name);
+            }
+        }
+
+        return Diagnostic.Create(
+            violation.Descriptor,
+            location,
+            properties,
+            violation.MessageArgs.Cast<object?>().ToArray());
+    }
+
+    private static ImmutableDictionary<string, string?> FixProperties(
+        ImmutableDictionary<string, string?>? properties, FixKind fix, string? customFixTag)
+    {
+        // A finding knows its own fix, unless the rule asked for another one.
+        var result = properties ?? ImmutableDictionary<string, string?>.Empty;
+        if (fix != FixKind.None || !result.ContainsKey("fixKind"))
+        {
+            result = result.SetItem("fixKind", fix.ToString());
+        }
+
+        return fix == FixKind.Custom && !string.IsNullOrEmpty(customFixTag)
+            ? result.SetItem("customFixTag", customFixTag)
+            : result;
+    }
+}

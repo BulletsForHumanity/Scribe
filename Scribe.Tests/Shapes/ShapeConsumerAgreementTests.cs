@@ -27,11 +27,11 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void Checks_that_share_an_id_keep_their_own_message()
     {
-        var shape = Etch(Stencil.ExposeClass()
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
             .MustImplement("System.ICloneable")
-            .Members(SymbolKind.Method, min: 1)
-            .Members(SymbolKind.Property, min: 1));
+            .MustHaveAtLeast(1, Stencil.Methods())
+            .MustHaveAtLeast(1, Stencil.Properties()));
 
         var messages = Analyze(shape, "public class Widget { }")
             .Select(d => d.GetMessage(CultureInfo.InvariantCulture))
@@ -39,14 +39,14 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
 
         messages.ShouldContain(m => m.Contains("System.IDisposable"));
         messages.ShouldContain(m => m.Contains("System.ICloneable"));
-        messages.ShouldContain(m => m.Contains("members of Method"));
-        messages.ShouldContain(m => m.Contains("members of Property"));
+        messages.ShouldContain(m => m.Contains("one method"));
+        messages.ShouldContain(m => m.Contains("one property"));
     }
 
     [Fact]
     public void Checks_that_share_an_id_keep_their_own_severity()
     {
-        var shape = Etch(Stencil.ExposeClass()
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
             .ShouldImplement("System.ICloneable"));
 
@@ -62,7 +62,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [InlineData("Holder+NestedAttribute", "Holder.Nested")]
     public void WithAttribute_matches_the_same_types_in_both_consumers(string metadataName, string usage)
     {
-        var shape = Etch(Stencil.ExposeClass().WithAttribute(metadataName).MustBeSealed());
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class).WithAttribute(metadataName).MustBeSealed());
         var source = Attributes + $"[{usage}] public class Marked {{ }} public class Unmarked {{ }}";
 
         Analyze(shape, source).Select(Message).ShouldBe(["Type 'Marked' must be declared 'sealed'"]);
@@ -72,7 +72,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void MustHaveAttribute_reports_types_without_the_attribute_in_both_consumers()
     {
-        var shape = Etch(Stencil.ExposeStruct().MustHaveAttribute("KindAttribute`1"));
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Struct).MustHaveAttribute("KindAttribute`1"));
         var source = Attributes + "[Kind<int>] public struct Marked { } public struct Unmarked { }";
 
         Analyze(shape, source).Select(d => d.Id).ShouldBe(["SCRIBE003"]);
@@ -82,7 +82,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void A_required_type_that_does_not_exist_is_reported_once()
     {
-        var shape = Etch(Stencil.ExposeClass().MustImplement("No.Such.Type"));
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class).MustImplement("No.Such.Type"));
 
         var diagnostic = Analyze(shape, "public class A { } public class B { }").ShouldHaveSingleItem();
 
@@ -94,7 +94,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void A_forbidden_type_that_does_not_exist_reports_nothing()
     {
-        var shape = Etch(Stencil.ExposeClass()
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotImplement("No.Such.Interface")
             .MustNotExtend("No.Such.Base"));
 
@@ -104,7 +104,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void Variants_of_a_shape_do_not_affect_each_other()
     {
-        var baseShape = Stencil.ExposeClass().MustBePartial();
+        var baseShape = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial();
         var isSealed = Etch(baseShape.MustBeSealed());
         var isStatic = Etch(baseShape.MustBeStatic());
 
@@ -116,7 +116,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     [Fact]
     public void Generic_type_parameter_overloads_use_the_open_type()
     {
-        var shape = Etch(Stencil.ExposeClass().MustImplement<IEnumerable<int>>());
+        var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class).MustImplement<IEnumerable<int>>());
 
         Analyze(shape, "public class A { }").Select(d => d.Id).ShouldBe(["SCRIBE007"]);
         Analyze(shape, "public abstract class A : System.Collections.Generic.IEnumerable<int> { }").ShouldBeEmpty();
@@ -125,7 +125,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     private readonly record struct Model(string Name);
 
     private static Shape<Model> Etch(TypeShape shape) =>
-        shape.Etch<Model>((in ShapeEtchContext ctx) => new Model(ctx.Symbol.Name));
+        shape.Select<Model>(ctx => new Model(ctx.Symbol.Name));
 
     private static string Message(Diagnostic diagnostic) =>
         diagnostic.GetMessage(CultureInfo.InvariantCulture);
@@ -159,7 +159,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     private sealed class CollectingGenerator(Shape<Model> shape, List<string> results) : IIncrementalGenerator
     {
         public void Initialize(IncrementalGeneratorInitializationContext context) =>
-            context.RegisterSourceOutput(shape.ToProvider(context), (_, shaped) =>
+            context.RegisterSourceOutput(shape.ToProviderWithLocations(context), (_, shaped) =>
                 results.Add(shaped.Model.Name + ": " + string.Join(",", shaped.Violations.Select(v => v.Id))));
     }
 }

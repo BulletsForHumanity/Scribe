@@ -9,3 +9,6 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    ignore:
+      # The Roslyn version is the oldest compiler that users can have, so it's raised on purpose only.
+      - dependency-name: "Microsoft.CodeAnalysis.*"

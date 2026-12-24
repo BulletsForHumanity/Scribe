@@ -15,15 +15,15 @@ internal static class ShapeDescriptors
     // analyzers, so the tracking belongs there.
 #pragma warning disable RS2008
     /// <summary>Names a <c>OneOf</c> alternative whose kind filter didn't match.</summary>
-    public static readonly DiagnosticDescriptor KindMismatch = Create(
-        "SCRIBE101",
+    public static DiagnosticDescriptor KindMismatch(string? prefix) => Create(
+        RulePrefix.Apply(prefix, "SCRIBE101"),
         "OneOf branch kind mismatch",
         "Branch expected type-kind filter '{0}', which the symbol does not match",
         DiagnosticSeverity.Info);
 
     /// <summary>A required interface or base class doesn't exist in the compilation.</summary>
-    public static readonly DiagnosticDescriptor UnresolvedType = new(
-        id: "SCRIBE036",
+    public static DiagnosticDescriptor UnresolvedType(string? prefix) => new(
+        id: RulePrefix.Apply(prefix, "SCRIBE036"),
         title: "Type required by a check can't be found",
         messageFormat: "Check {0} needs the type '{1}', but no type with that metadata name exists in this compilation, so the check is skipped",
         category: Category,

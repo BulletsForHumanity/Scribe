@@ -5,17 +5,20 @@
 | Path | Holds |
 | --- | --- |
 | `Scribe/Quill*.cs` | The source writer. `Quill.Usings.cs` shortens type names marked with `@` |
-| `Scribe/Shapes/` | The Shape DSL: `Stencil.cs` starts a shape, `TypeShape.cs` holds its checks, `Shape_T*.cs` turn it into an analyzer or a provider |
+| `Scribe/Shapes/` | The Shape DSL. `Stencil.cs` starts a shape, `TypeShape*.cs` and `MemberShapes.cs` hold markers and rules, `Relation.cs` links shapes, `ShapeAnalyzer.cs` runs them |
+| `Scribe/Output/` | Filling marked methods, and output that depends on a condition |
 | `Scribe/Cache/` | Values that are safe to keep in an incremental pipeline: `EquatableArray`, `LocationInfo`, `ReferenceSetComparer` |
 | `Scribe/Attributes/` | Reading attribute data |
-| `Scribe.Ink/` | Code fixes, and analyzers for people who write generators. Ships inside the Scribe package |
-| `Scribe.Scriptorium/` | A generator that runs only while Scribe itself builds. `TypeCheckTable.cs` holds the simple `Must*` checks |
+| `Scribe.Fixes/` | Code fixes that come from the rules. Its own package, because it needs Roslyn's Workspaces |
+| `Scribe.Testing/` | Test kit for users, which `Scribe.Tests` uses too. Its own package |
+| `Scribe.Ink/` | Runs in the author's build: analyzers for people who write generators, and the generator behind `[ScribeRules]`. Ships inside the Scribe package. It must not use `Scribe.dll` at run time |
+| `Scribe.Scriptorium/` | Generators that run only while Scribe itself builds. `TypeCheckTable.cs` and `MemberCheckTable.cs` hold the simple `Must*` checks |
 
 ## Constraints
 
 - Everything targets `netstandard2.0`, because the compiler loads it. Newer language features work through the SDK's polyfills. Newer APIs don't.
-- `Scribe` must not reference `Microsoft.CodeAnalysis.Workspaces`: it isn't there in a command-line build. Code that needs it goes in `Scribe.Ink`.
-- Don't raise the Roslyn version without asking. It sets the oldest .NET SDK that users can build with.
+- `Scribe` must not reference `Microsoft.CodeAnalysis.Workspaces`: it isn't there in a command-line build. Code that needs it goes in `Scribe.Fixes`.
+- Scribe is built against Roslyn 4.8, so that it loads in the .NET SDK 8.0.100. Don't raise it without asking. The tests normally run on a newer Roslyn; `dotnet run --project Scribe.Tests/Scribe.Tests.csproj -c Release -p:TestRoslynVersion=4.8.0` runs them on the oldest.
 - No reflection at runtime, in Scribe or in the code it generates.
 
 ## Incremental pipelines
@@ -23,10 +26,10 @@
 A mistake here breaks nothing visible. The generator just gets slow, so check it on purpose.
 
 - Never keep an `ISymbol`, `SyntaxNode`, `Compilation` or `Location` in a model. Use strings, `LocationInfo` and `EquatableArray`.
-- Models compare by value. `ImmutableArray` and `List` don't. For users, `CacheCorrectnessAnalyzer` and `PipelineModelAnalyzer` in `Scribe.Ink` report both mistakes.
+- Models compare by value. `ImmutableArray` and `List` don't. For users, `PipelineModelAnalyzer` in `Scribe.Ink` reports both mistakes.
 - Output is deterministic: sort with `StringComparer.Ordinal`.
 - Data from referenced projects is keyed on `ReferenceSetComparer`, and that step never reads the current project's own assembly.
-- Test it: run, make an unrelated edit, run again, and assert the step was cached. `Scribe.Tests/Shapes/PrismIncrementalityTests.cs` shows how.
+- Test it with `TestProject.AssertCached` and `AssertCachedWhenMoved`.
 
 ## Performance
 
@@ -60,16 +63,18 @@ Measure a change to selection, relations or caching, before and after:
 
 ## Shapes
 
-- **A simple `Must*` check on a type is a row in `TypeCheckTable.cs`.** `Should*`, `Could*` and the overloads are generated from it. Write one by hand only when a row can't express it.
+- **A simple `Must*` check is a row in `TypeCheckTable.cs` or `MemberCheckTable.cs`.** `Should*`, `Could*` and the overloads are generated from it. Write one by hand only when a row can't express it.
 - Pick a free diagnostic ID by searching the code for `SCRIBE0`. Never reuse or renumber an ID, because users suppress them by number.
 - Names decide behaviour: a filter skips silently, while `Must*`, `Should*` and `Could*` report an error, a warning and a suggestion. A method that does one but reads like the other is a bug.
+- Shapes never change. Every method returns a new one.
+- Rules that need the whole project, such as relations, share one index per compilation. Add to it instead of walking the types again.
 - The analyzer and the provider must agree about the same type. Test both.
 - Report where the developer has to make the change. The location must sit in a source tree, or `#pragma warning disable` won't work on it.
 - Test the types where checks usually go wrong: partial types in two files, nested and generic types, records and structs, abstract types and interfaces, and types from a referenced project.
-- A code fix keeps comments and formatting, supports Fix All, and has a stable equivalence key. Test the complete text of the fixed file.
+- A code fix keeps comments and formatting, supports Fix All, and has a stable equivalence key. Test the complete text of the fixed file, and that the rule is satisfied afterwards.
 
 ## Tests
 
-xUnit v3 and Shouldly, in `Scribe.Tests`. Test names are sentences: `Matching_skips_other_types_in_both_consumers`. Assert the whole result, such as every diagnostic with its ID and location, not that one is somewhere in the list. When a test generates code, also assert that it compiles, together with the code a user would write against it.
+xUnit v3, Shouldly and `Scribe.Testing`, in `Scribe.Tests`. Test names are sentences: `Matching_skips_other_types_in_both_consumers`. Assert the whole result, such as every diagnostic with its ID and location, not that one is somewhere in the list. When a test generates code, also assert that it compiles, together with the code a user would write against it.
 
 These tests compile with the Roslyn version that Scribe pins. When output needs a newer C# version, also build a small real project with that SDK.

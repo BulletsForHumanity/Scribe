@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scribe.Shapes;
 
@@ -93,6 +94,8 @@ internal static class DeterministicLocations
     public static bool IsPrimaryAttributedDeclaration(
         ISymbol symbol, SyntaxNode node, INamedTypeSymbol attributeClass)
     {
+        // A field or event is declared by its name, below the declaration with the attributes.
+        var declaration = node is VariableDeclaratorSyntax { Parent.Parent: { } parent } ? parent : node;
         SyntaxReference? best = null;
         foreach (var attribute in symbol.GetAttributes())
         {
@@ -109,7 +112,7 @@ internal static class DeterministicLocations
             }
         }
 
-        return best is null || (best.SyntaxTree == node.SyntaxTree && node.Span.Contains(best.Span));
+        return best is null || (best.SyntaxTree == node.SyntaxTree && declaration.Span.Contains(best.Span));
     }
 
     private static bool Refers(SyntaxReference reference, SyntaxNode node) =>

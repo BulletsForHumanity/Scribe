@@ -40,8 +40,6 @@
 
   <!-- ── Meta defaults (all types) ───────────────────────────────────────── -->
   <PropertyGroup>
-    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
-
     <!-- Meta always packs by default. Consumers (including in-solution siblings)
          resolve the -dev.* package via LocalDev override, which is the path that
          supports VS analyzer hot-refresh on code changes. -->
@@ -110,19 +108,6 @@
       <_ScribeSdkMetaDep Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
       <None Include="@(_ScribeSdkMetaDep)"
             Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    </ItemGroup>
-  </Target>
-
-  <!-- ── In-solution ProjectReference consumer path ──────────────────────── -->
-  <Target Name="GetDependencyTargetPaths">
-    <ItemGroup>
-      <_ScribeSdkDependencyPath Include="@(ReferenceCopyLocalPaths)"
-                                Condition="'%(Extension)' == '.dll'
-                                           and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))" />
-      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
-      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
-      <TargetPathWithTargetPlatformMoniker Include="@(_ScribeSdkDependencyPath)"
-                                           IncludeRuntimeDependency="false" />
     </ItemGroup>
   </Target>
 

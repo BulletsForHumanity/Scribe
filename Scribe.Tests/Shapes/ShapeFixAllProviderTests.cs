@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
-using Scribe.Ink.Shapes;
+using Scribe.Fixes;
 using Scribe.Shapes;
 using Shouldly;
 using Xunit;
@@ -30,10 +30,10 @@ public class ShapeFixAllProviderTests
     [Fact]
     public async Task FixAll_chains_partial_and_sealed_fixes_on_same_type()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
             .MustBeSealed()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await RunFixAll(shape, "public class Widget { }", FixAllScope.Document);
 
@@ -45,10 +45,10 @@ public class ShapeFixAllProviderTests
     [Fact]
     public async Task FixAll_chains_visibility_plus_remove_modifier_fixes()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePublic()
             .MustNotBeSealed()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await RunFixAll(shape, "internal sealed class Widget { }", FixAllScope.Document);
 
@@ -61,9 +61,9 @@ public class ShapeFixAllProviderTests
     [Fact]
     public async Task FixAll_applies_fixes_per_type_independently()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var source = @"
 public class Widget { }
@@ -78,7 +78,7 @@ public class Gadget { }
     [Fact]
     public async Task FixAll_runs_custom_fixes_alongside_built_in_ones()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
             .Check(
                 (type, _, _) => type.Name.StartsWith('X'),
@@ -88,11 +88,10 @@ public class Gadget { }
                 fix: FixKind.Custom,
                 customFixTag: "prefix",
                 properties: _ => ImmutableDictionary<string, string?>.Empty.Add("prefix", "X"))
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn))
-            .WithCustomFix("prefix", new PrefixFix());
+            .Select<Collected>(ctx => new Collected(ctx.Fqn));
 
         var result = await RunFixAll(
-            shape, "public class Outer { public class Inner { } }", FixAllScope.Document);
+            shape, "public class Outer { public class Inner { } }", FixAllScope.Document, ("prefix", new PrefixFix()));
 
         result.ShouldContain("partial class XOuter");
         result.ShouldContain("partial class XInner");
@@ -114,7 +113,7 @@ public class Gadget { }
     }
 
     private static async Task<string> RunFixAll<TModel>(
-        Shape<TModel> shape, string source, FixAllScope scope)
+        Shape<TModel> shape, string source, FixAllScope scope, params (string, IShapeCustomFix)[] customFixes)
         where TModel : IEquatable<TModel>
     {
         using var workspace = new AdhocWorkspace();
@@ -134,7 +133,7 @@ public class Gadget { }
 
         diagnostics.Length.ShouldBeGreaterThan(0);
 
-        var fixProvider = shape.ToInk();
+        var fixProvider = shape.ToCodeFixes(customFixes);
         var fixAll = fixProvider.GetFixAllProvider();
         fixAll.ShouldNotBeNull();
 

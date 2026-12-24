@@ -1,313 +1,340 @@
 # The Shape DSL
 
-**A query language for the C# declaration graph.**
+A shape describes some of the code in a project: which types or members you mean, and what has to be true of them. You write it once. Scribe turns it into an analyzer, code fixes and the input of a generator.
 
-**Audience:** anyone authoring an analyzer, source generator, or code fixer with Scribe. If you want term definitions, read the [Glossary](glossary.md). If you want design rationale and planned primitives, read [design-member-level-shapes.md](design-member-level-shapes.md). If you want the text-emission side (Quill, templates, naming), read [writing-generators.md](writing-generators.md). This document is about the *language* — how the pieces compose into a working query.
+Terms are in the [Glossary](glossary.md). For writing the generated code, see [Writing Generators](writing-generators.md).
 
----
-
-## What the DSL Is
-
-Scribe's centre of gravity. A declarative language for describing:
-
-- What shape a piece of source code should have.
-- Which parts of it matter.
-- What must be true at each part.
-- What model to extract at the leaf.
-
-The query is authored **once**. Three pipelines consume it:
-
-- **Analyzer** — reports predicate failures as diagnostics.
-- **Generator** — emits one output file per surviving row.
-- **Ink (fixer)** — rewrites the source for each reported diagnostic.
-
-Same query, three projections. That is the whole promise.
+The C# examples on this page belong to one library, for commands, events and their handlers. `DslDocumentationTests` compiles and runs them together.
 
 ---
 
-## The Central Insight
-
-**The DSL is relational algebra over declarations.** Every piece maps onto a SQL/LINQ concept you already know:
-
-| DSL concept | Relational equivalent |
-| --- | --- |
-| Shape | Relation (a filtered, projected stream of rows) |
-| Focus | The row type at a given stage |
-| Lens | Join (one-to-many navigation to a related relation) |
-| Predicate | `WHERE` clause |
-| Projection | `SELECT` — the terminal model |
-| Violation | A constraint failure attached to a row |
-| Disjunction (`OneOf`) | `UNION` of predicate trees |
-| Quantifier (`All` / `Any` / `None`) | Aggregate predicates over a joined set |
-
-Every framework-authoring problem that looks like *"given a type with attribute X whose type argument T must satisfy Y"* is one navigation + one predicate in this grammar. What used to be hundreds of lines of imperative Roslyn becomes a few lines of composed Shapes.
-
----
-
-## The Four Building Blocks
-
-Every Shape query is built from four kinds of pieces. They compose in the same grammar at every level of nesting.
-
-### 1. Shape — the query
-
-A filter-and-projection rooted at a specific focus. The entry point is `Stencil.ExposeAnyType()`, `Stencil.ExposeRecord()`, or a similar constructor. Each chained call adds to the same Shape and returns it.
+## A first shape
 
 ```csharp
-TypeShape things = Stencil.ExposeAnyType().Implementing(KnownFqns.IThing);
-```
-
-### 2. Focus — the position
-
-Where the Shape is anchored in the symbol graph. Every Shape has exactly one focus type. Predicates and lenses are **focus-specific** — `MustBePartial` applies to a `TypeFocus`, `MustNotBeEmpty` applies to a `ConstructorArgFocus<string>`.
-
-Seven focus types, covering every position in the C# symbol graph you can squiggle at:
-
-`TypeFocus`, `AttributeFocus`, `TypeArgFocus`, `ConstructorArgFocus<T>`, `NamedArgFocus<T>`, `BaseTypeChainFocus`, `MemberFocus`.
-
-See the [Glossary](glossary.md#focus) for what each one wraps.
-
-### 3. Lens — the navigation
-
-A one-to-many projection from one focus to another. `Lens<TSource, TTarget>` is a `Func<TSource, IEnumerable<TTarget>>` plus a location-propagation function that carries the destination's source span back to any violation reported there.
-
-A lens is a `SelectMany`. You can chain any number of them. A deeply-nested query like *"for every type implementing X, for every `[Foo<T>]` attribute, `T` must implement Y"* is three lens hops.
-
-### 4. Predicate & Projection — the leaves
-
-Predicates are tests (`MustBePartial`, `MustImplement(fqn)`, `MustNotBeEmpty`, `Satisfy`…). A failing predicate becomes a **violation** with a diagnostic ID, message, and squiggle location.
-
-Projection is the terminal `.Etch<TModel>(builder)` that produces the equatable `TModel` attached to the surviving row. The stream of `ShapedSymbol<TModel>` is what the consumer reads.
-
----
-
-## Writing a Shape
-
-Predicates chain on the type. A lens takes a callback that describes the position it leads to:
-
-```csharp
-Shape<ThingModel> thingShape =
-    Stencil.ExposeAnyType()
-        .Implementing(KnownFqns.IThing)
-        .MustBePartial()
-        .MustBeSealed()
-        .Attributes(KnownFqns.Widget, min: 1, configure: widget => widget
-            .GenericTypeArg(0, arg => arg
-                .MustImplement(KnownFqns.IWidget)))
-        .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
-```
-
-A Shape over a single type also works as a query expression. `where` adds a check and `select` is the projection:
-
-```csharp
-Shape<ThingModel> thingShape =
-    from thing in Stencil.ExposeRecord().MustBePartial()
-    where thing.Fqn.StartsWith("Things.")
-    select new ThingModel(thing.Symbol.Name, thing.Fqn);
-```
-
-A query with more than one `from` isn't supported. Use lens callbacks to move between positions.
-
----
-
-### Filters and checks
-
-A filter decides which types the Shape looks at. A check reports the ones that fail it.
-
-| Filter: skips other types silently | Check: reports other types |
-| --- | --- |
-| `Implementing(name)` | `MustImplement(name)` |
-| `WithAttribute(name)` | `MustHaveAttribute(name)` |
-| `Matching(predicate)` | `Check(predicate, …)` |
-| `Concrete()`: skips interfaces, abstract classes and static classes | |
-
-`Where(predicate)` is a check, even though it reads like a filter in a query: it reports the types that fail.
-
-Names are CLR metadata names, such as `MyApp.WidgetAttribute`, ``MyApp.KindAttribute`1`` for a generic type and `MyApp.Outer+Inner` for a nested one. If the type named in `MustImplement` or `MustExtend` doesn't exist in the compilation, the check can't run, and the analyzer reports `SCRIBE036`.
-
-### Checks that return what they found
-
-`Check` answers yes or no, so a message that names the offender has to search for it again. `CheckEach` returns the offenders instead. The search runs once, and each result is reported with its own message, location and code-fix data:
-
-```csharp
-Stencil.ExposeAnyType()
-    .Implementing(KnownFqns.IThing)
-    .Concrete()
-    .CheckEach(
-        find: static (type, _, _) => type.GetAttributes()
-            .Where(static attribute => attribute.AttributeClass is { ContainingNamespace.Name: "Legacy" }),
-        id: "WIDGET104",
-        title: "Legacy attribute",
-        message: "'{0}' uses the legacy attribute '{1}'",
-        messageArgs: static (type, attribute) => EquatableArray.Create(type.Name, attribute.AttributeClass!.Name),
-        location: static attribute => attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation())
-```
-
-`ForEachMember` has the same form for members: pass a `find` that returns what is wrong with one member.
-
----
-
-## Composition Rules
-
-A small set of rules governs how the pieces fit together.
-
-### Rule 1 — Navigation changes focus.
-
-A lens applied to a `Shape<A>` produces a `Shape<B>`. All subsequent predicates and lenses are interpreted at the new focus. The `AsTypeShape()` lens is the re-entry point that lifts a `TypeArgFocus` back to a `TypeFocus`, enabling type-level predicates on a navigated type argument.
-
-### Rule 2 — Presence constraints live on the lens.
-
-Lenses that can return zero or more targets take optional `min` / `max` parameters:
-
-```csharp
-.Attributes(KnownFqns.Widget, min: 1, max: 3)
-```
-
-Without a `min`, a zero-hit lens silently passes (sub-Shape applies to zero rows — trivially true). With `min: 1`, an empty result becomes a violation. This is the *only* way to constrain presence — never bake it into predicates.
-
-### Rule 3 — Disjunction wraps alternative Shapes.
-
-`Stencil.OneOf(A, B, …)` passes if any alternative passes. When all fail, it reports one fused diagnostic that lists every unsatisfied expectation. Use this when a declaration may legitimately take one of several forms.
-
-```csharp
-Shape<ThingModel> shape = Stencil.OneOf(
-        Stencil.ExposeRecordStruct().MustBeReadOnly(),
-        Stencil.ExposeRecord().MustBeAbstract())
-    .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
-```
-
-### Rule 4 — Quantifiers express intent over lens output.
-
-A lens takes a `quantifier` argument. `Quantifier.All` is the default. `Quantifier.Any` and `Quantifier.None` mean "at least one" and "none of". Reach for them when *which* sub-focus matches matters, or when you're testing for the absence of something.
-
-### Rule 5 — Comparing two positions needs a custom check.
-
-A lens callback sees only its own position. To compare two of them, such as *"the `[Handles<E>]` type argument on the handler must be the same event we came from"*, use `Check(...)` on the type and read both from its symbol. To match types across two Shapes by key, use a [Prism](glossary.md#prism).
-
-### Rule 6 — The terminal is always a projection.
-
-Every Shape ends with `.Etch<TModel>(…)`. Without a projection, the Shape has no leaf — no equatable output for the incremental pipeline to cache. `TModel` must be equatable (prefer records). Incremental caching depends on this.
-
----
-
-## Materialisation — Three Consumers
-
-A single Shape is handed to whichever consumer you need. Each consumer reads different parts of the same tree.
-
-### `ToAnalyzer()`
-
-Produces a `DiagnosticAnalyzer`. Reads every `ShapedSymbol.Violations` and reports each as a diagnostic at the focus's squiggle location. The projection is unused.
-
-### `ToProvider(context)`
-
-Produces an `IncrementalValuesProvider<ShapedSymbol<TModel>>` for use inside an `IIncrementalGenerator`. Each row carries the model, its location and its violations. Filter on `Violations` to skip types that break a rule.
-
-A row includes its source position, so moving a type within its file re-runs whatever reads the row. End with `.Select((row, _) => row.Model)` after filtering, or use `ToModelProvider(context)` when you don't need the violations.
-
-### Types from referenced projects
-
-`ToProvider` and `ToModelProvider` see only the project being compiled. A Shape with an `Implementing` or `WithAttribute` filter can also read the projects and packages it references:
-
-| Method | Models of |
-| --- | --- |
-| `ToReferencedModelProvider(context)` | matching types in references |
-| `ToAllModelsProvider(context)` | those, then the project's own types, without duplicates |
-
-Both return one `IncrementalValueProvider<EquatableArray<TModel>>`. References are read again only when one of them changes. Types the project can't access are left out, and checks don't run on referenced types. In the etch callback, `ctx.SemanticModel` is `null` for them, and `ctx.Compilation.Assembly` must not be read. Call each method once and share the result, because every call reads the references again.
-
-For other steps that read only references, pass `ReferenceSetComparer.Instance` to `CompilationProvider.WithComparer`.
-
-### Ink
-
-Produces a `CodeFixProvider`. For each diagnostic the analyzer reports, Ink applies a fix — either a built-in `FixKind`, such as `AddPartialModifier` or `AddAttribute`, or a `FixKind.Custom` paired with a registered rewrite delegate.
-
-### The three are independent.
-
-You can ship any subset. An analyzer without fixers, a generator without an analyzer, or all three from one Shape. The query is authored once either way.
-
----
-
-## A Complete Example
-
-An analyzer and a generator from one Shape, for a generic `IThing` / `[Widget<T>("name")]` domain. This code is compiled and run by `DslDocumentationTests`.
-
-```csharp
-public sealed record ThingModel(string Name, string Fqn);
-
-public static class ThingShape
+[ScribeRules]
+public static class WidgetRules
 {
-    public static readonly Shape<ThingModel> Shape =
-        Stencil.ExposeAnyType()
-            .Implementing(KnownFqns.IThing)
-            .MustBePartial()
-            .MustBeSealed()
-            .Attributes(
-                KnownFqns.Widget,
-                min: 1,
-                presenceSpec: new DiagnosticSpec(Id: "WIDGET101"),
-                configure: widget => widget
-                    .GenericTypeArg(0, arg => arg
-                        .MustImplement(KnownFqns.IWidget, new DiagnosticSpec(Id: "WIDGET102")))
-                    .ConstructorArg<string>(0, name => name
-                        .MustNotBeEmpty(new DiagnosticSpec(Id: "WIDGET103"))))
-            .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
+    public static readonly TypeShape Widget =
+        Stencil.Types()                   // what to look at
+            .Implementing("Shop.IWidget") // which of them
+            .MustBeSealed()               // what must be true
+            .ShouldBePublic();            // what should be true
 }
+```
 
+`[ScribeRules]` makes Scribe write the analyzer, `WidgetRulesAnalyzer`. If the project also references [`Scribe.Fixes`](../Scribe.Fixes/README.md), it writes `WidgetRulesFixes` too, which offers to add `sealed` in the editor.
+
+A shape has three parts:
+
+| Part | Methods | A symbol that doesn't fit |
+| --- | --- | --- |
+| **Source**: what to look at | `Stencil.Types()`, `Stencil.Methods()`, … | |
+| **Marker**: which of them you mean | `Implementing`, `WithAttribute`, `Named`, … | is skipped, silently |
+| **Rule**: what they have to look like | `Must…`, `Should…`, `Could…` | is reported |
+
+Every call returns a new shape and leaves the old one as it was. A shape can be shared, and a call whose result you drop does nothing.
+
+---
+
+## Source
+
+| Start | Matches |
+| --- | --- |
+| `Stencil.Types()` | Classes, records, structs, interfaces, enums and delegates |
+| `Stencil.Methods()`, `Constructors()`, `Operators()`, `Conversions()` | Those methods |
+| `Stencil.Properties()`, `Indexers()`, `Fields()`, `EnumMembers()`, `Events()` | Those members |
+| `Stencil.Members()` | Any member |
+| `Stencil.Parameters()`, `TypeParameters()` | Parameters, of anything that has them |
+| `Stencil.Calls()`, `Creations()` | Method calls and `new`, see [Calls and new](#calls-and-new) |
+| `Stencil.Attribute(name)` | One attribute, see [Attributes](#attributes) |
+
+A shape looks at the project that is being compiled. `IncludingReferences()` adds the projects and packages it references. Only generators use that: an analyzer never reports on code that is already compiled.
+
+---
+
+## Markers
+
+| On | Markers |
+| --- | --- |
+| Everything | `WithAttribute`, `Named`, `InNamespace`, `Matching`, `Having` |
+| Types | `Implementing`, `DerivedFrom`, `OfKind`, `Concrete`, `NestedIn`, `MatchingAnyOf` |
+| Members | `DeclaredIn`, `Static`, `Instance`, `WithVisibility` |
+| Methods, and what has a type | `Returning`, `OfType` |
+
+`Named` and `InNamespace` take a regular expression. `Matching` takes any condition you write yourself.
+
+Types are named by their metadata name: `Shop.Widget`, ``Shop.Handler`1`` for a generic type, and `Shop.Outer+Inner` for a nested one.
+
+Put the kind of type in a rule, not in a marker. `OfKind(TypeKinds.Record)` skips a class that implements `IEvent`, so nobody hears about the mistake. `MustBeRecord()` reports it:
+
+```csharp
+public static readonly TypeShape Event =
+    Stencil.Types().Implementing("Shop.IEvent").MustBeRecord().MustBeSealed().CalledA("event");
+```
+
+`CalledA` sets what messages call a match, and nothing else: an event with another name still counts. Without it they describe the markers. A rule about the name is `MustBeNamed`.
+
+---
+
+## Rules
+
+The first word says how serious it is:
+
+| Starts with | Reports |
+| --- | --- |
+| `Must` | An error |
+| `Should` | A warning |
+| `Could` | A suggestion |
+
+There are rules for modifiers, visibility, kinds, names, namespaces, base types, interfaces, attributes, return types, parameters and accessors. The editor lists them after `Must`.
+
+Each rule has an ID, such as `SCRIBE005`. Set `<ScribeRulePrefix>SHOP</ScribeRulePrefix>` in the project file to report `SHOP005` instead. To change one rule, pass the ID, or a `DiagnosticSpec` for its message and severity too:
+
+```csharp
+public static readonly TypeShape Command =
+    Stencil.Types()
+        .Implementing("Shop.ICommand")
+        .MustBeSealed("SHOP100")
+        .MustBeNamed("Command$", new DiagnosticSpec(Id: "SHOP101", Message: "Name '{0}' has to end with Command"))
+        .CalledA("command");
+```
+
+### Your own rules
+
+`Check` takes a condition. `CheckEach` returns everything that is wrong, and reports each at its own place:
+
+```csharp
+public static readonly TypeShape ImmutableEvent =
+    Stencil.Types().Implementing("Shop.IEvent").CheckEach(
+        find: static (type, _, _) => type.GetMembers().OfType<IPropertySymbol>()
+            .Where(static property => property.SetMethod is { IsInitOnly: false }),
+        id: "SHOP102",
+        title: "Events don't change",
+        message: "'{0}.{1}' must not have a setter",
+        messageArgs: static (type, property) => EquatableArray.Create(type.Name, property.Name),
+        location: static property => property.Locations[0]);
+```
+
+### Rules for some matches
+
+`When` adds rules that hold only for the matches with a marker:
+
+```csharp
+public static readonly TypeShape Query =
+    Stencil.Types().Implementing("Shop.IQuery").When(
+        it => it.OfKind(TypeKinds.Class | TypeKinds.Record),
+        then => then.MustBeSealed("SHOP103"),
+        otherwise => otherwise.MustBeReadOnly("SHOP104"));
+```
+
+`Stencil.OneOf(a, b)` accepts a type that follows the rules of any of the shapes, and reports once when it follows none.
+
+---
+
+## What a type contains
+
+Shapes of members say what a type must have. The same words work for methods, properties, constructors, nested types, parameters, and anything else a symbol contains:
+
+| Rule | Means |
+| --- | --- |
+| `MustHaveExactly(1, a)` | One, not more or less |
+| `MustHaveAtLeast(1, a)` | One or more |
+| `MustHaveAtMost(1, a)` | None or one |
+| `MustHaveBetween(1, 3, a)` | One to three |
+| `MustHaveAll(a, b)` | At least one of each |
+| `MustNotHave(a)` | None |
+
+With several shapes, the counting rules count matches of any of them. So `MustHaveExactly(1, a, b)` means one of the two, never both:
+
+```csharp
+private static readonly MethodShape s_handle = Stencil.Methods().Named("^Handle$").CalledA("Handle method");
+
+private static readonly MethodShape s_handleAsync =
+    Stencil.Methods().Named("^HandleAsync$").Returning("System.Threading.Tasks.Task").CalledA("HandleAsync method")
+        .FixByAdding(static _ => "public global::System.Threading.Tasks.Task HandleAsync() => throw new global::System.NotImplementedException();");
+
+public static readonly TypeShape Handler =
+    Stencil.Types()
+        .DerivedFrom("Shop.Handler`1")
+        .Concrete()
+        .MustHaveExactly(1, "SHOP105", s_handleAsync, s_handle)
+        .CalledA("handler");
+```
+
+`FixByAdding` lets a code fix write the missing member. An ID goes before the shapes.
+
+A member shape can also have rules of its own. `DeclaredIn` skips other places, and `MustBeDeclaredIn` reports them:
+
+```csharp
+public static readonly MethodShape Applies =
+    Stencil.Methods()
+        .WithAttribute("Shop.AppliesAttribute`1")
+        .MustBeDeclaredIn(Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate"), "SHOP106")
+        .MustReturn("void", "SHOP107");
+```
+
+`Having(a)` is the marker form: only types that contain a match of `a`.
+
+---
+
+## Attributes
+
+Describe an attribute once and use it on any shape:
+
+```csharp
+private static readonly AttributeShape s_table = Stencil.Attribute("Shop.TableAttribute`1")
+    .TypeArgumentMustBe(0, Stencil.Types().Implementing("Shop.IKey"), "SHOP108")
+    .ArgumentMustNotBeEmpty(0, "SHOP109");
+
+public static readonly TypeShape Table =
+    Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP110");
+```
+
+`WithAttribute(s_table)` uses it as a marker and checks the arguments too. The rules about arguments point at the argument.
+
+---
+
+## Relations
+
+A relation says how one shape points at another: through an attribute, a base type, an interface, a parameter, a return type or the type around it.
+
+```csharp
+public static readonly Relation Handles =
+    Handler.RelatedTo(Command, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
+```
+
+Relations count like members, from either end. Rules about the link itself go on the relation:
+
+```csharp
+public static readonly TypeShape HandledCommand =
+    Command.MustHaveExactly(1, "SHOP111", Handles);
+
+public static readonly Relation HandlerPlacement =
+    Handles.SourceMustBeNestedInTarget("SHOP112");
+```
+
+| Rule on a relation | Means |
+| --- | --- |
+| `TargetMustMatch()` | What is named has to match the target shape. Otherwise the reference is reported |
+| `MustBeReturnedBy(other)` | The target has to point back |
+| `SourceMustBeNestedInTarget()`, `TargetMustBeNestedInSource()` | One sits inside the other |
+| `MustNotRepeat()` | No target twice from the same source |
+| `MustNotLoop()` | The links never lead back to the start |
+| `MustBeNamed(target => …)` | The name follows from the target |
+
+`Through` is for a link that starts at a member. Here an event names the aggregate that applies it, and a method of that aggregate has to name the event:
+
+```csharp
+private static readonly TypeShape s_aggregate = Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate");
+
+private static readonly Relation s_applies =
+    s_aggregate
+        .Through(Stencil.Methods().WithAttribute("Shop.AppliesAttribute`1"))
+        .RelatedTo(Event, via => via.Attribute("Shop.AppliesAttribute`1").TypeArgument(0));
+
+public static readonly Relation AppliedBy =
+    Event.RelatedTo(s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0))
+        .TargetMustMatch("SHOP113")
+        .MustBeReturnedBy(s_applies, "SHOP114");
+```
+
+Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
+
+In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
+
+---
+
+## Calls and new
+
+`Stencil.Calls()` and `Stencil.Creations()` match code inside method bodies:
+
+```csharp
+public static readonly CallShape Save =
+    Stencil.Calls().On("Shop.Store").Named("^Save$").MustBeInside(Handler, "SHOP115");
+```
+
+| Rule | Means |
+| --- | --- |
+| `MustNotExist()` | Never do this |
+| `MustBeInside(shape)` | Only do this inside a match of the shape |
+| `MustBeDeclaredBy(relations)` | What is used has to be declared by the type around it, through these relations |
+
+The markers `Inside` and `NotInside` limit where to look. These rules see one call at a time. They don't follow values through a method.
+
+---
+
+## Shipping the rules
+
+`[ScribeRules]` covers every static field and property that isn't private. A shape brings the rules of the shape it was built from. When both are there, as with `Command` and `HandledCommand`, Scribe reports the shared rules once.
+
+To write one of the generated classes yourself, declare a class with its name, and Scribe leaves it out:
+
+```csharp
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class ThingAnalyzer : DiagnosticAnalyzer
+public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
+    ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
+    ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy, ShopRules.Save);
+```
+
+The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
+
+---
+
+## Generating code
+
+`Select` ends a shape with a model: what the generator needs to know about one match. The model must compare by value, so use a record with strings and `EquatableArray`, and never keep a Roslyn symbol in it.
+
+```csharp
+public sealed record EventModel(string Name, string Fqn);
+
+[Generator(LanguageNames.CSharp)]
+public sealed class EventGenerator : IIncrementalGenerator
 {
-    private readonly DiagnosticAnalyzer _shape = ThingShape.Shape.ToAnalyzer();
+    private static readonly Shape<EventModel> s_events =
+        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.Fqn));
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => _shape.SupportedDiagnostics;
-
-    public override void Initialize(AnalysisContext context) => _shape.Initialize(context);
-}
-
-[Generator]
-public sealed class ThingGenerator : IIncrementalGenerator
-{
-    public void Initialize(IncrementalGeneratorInitializationContext context)
-    {
-        var things = ThingShape.Shape.ToProvider(context)
-            .Where(static thing => thing.Violations.Count == 0)
-            .Select(static (thing, _) => thing.Model);
-
-        context.RegisterSourceOutput(things, static (spc, thing) =>
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(s_events.ToProvider(context), static (output, model) =>
         {
-            var q = new Quill();
-            q.Line($"internal static class {thing.Name}Dispatcher;");
-            spc.AddSource(thing.Fqn + ".g.cs", q.Inscribe());
+            var quill = new Quill();
+            quill.Line($"internal static class {model.Name}Info;");
+            output.AddSource(model.Fqn + ".g.cs", quill.Inscribe());
         });
-    }
 }
 ```
 
-The analyzer reports `WIDGET101` when there is no `[Widget<T>]`, `WIDGET102` on the type argument when it doesn't implement `IWidget`, and `WIDGET103` on an empty name. The generator emits code only for types that pass.
+| Method | Returns |
+| --- | --- |
+| `ToProvider(context)` | The models, one by one. Use this when each match gets its own file |
+| `ToCollectedProvider(context)` | All models in one list. Also has the matches in references, with `IncludingReferences()` |
+| `ToReferencedProvider(context)` | Only the matches in references |
+| `ToProviderWithLocations(context)` | Models with their location and what is wrong with them |
+
+The first three leave rules alone: a type that breaks one still gets its code. That is usually right, because missing code causes errors that hide the real one. To skip broken types, take `ToProviderWithLocations` and filter on `HasErrors`, which ignores warnings. It runs again whenever a line moves, so go back to the model right after it:
+
+```csharp
+[Generator(LanguageNames.CSharp)]
+public sealed class StrictEventGenerator : IIncrementalGenerator
+{
+    private static readonly Shape<EventModel> s_events =
+        ShopRules.Event.Select<EventModel>(static found => new EventModel(found.Name, found.Fqn));
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(
+            s_events.ToProviderWithLocations(context)
+                .Where(static found => !found.HasErrors)
+                .Select(static (found, _) => found.Model),
+            static (output, model) => output.AddSource(model.Fqn + ".strict.g.cs", $"// {model.Name}"));
+}
+```
+
+`WithAttribute` is the fastest marker, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
+
+For code that goes into a method the user marked, and for output that depends on a package or a project setting, see [Writing Generators](writing-generators.md#filling-a-marked-method).
 
 ---
 
-## Why It Works
+## What it doesn't do
 
-Three properties make the DSL composable at any depth.
-
-1. **Every focus is equatable.** Roslyn symbols are not stable across compilations; foci wrap them with identity derived from fully-qualified names plus syntax spans. The incremental pipeline can cache on focus equality.
-2. **Every lens carries a location-propagation function.** Violations reported at a deeply-nested focus squiggle at the right source span without the query author having to pass locations manually.
-3. **A Shape can be shared.** Every call returns a new Shape and leaves the old one alone, so variants can start from a common base, and one Shape in a `static readonly` field can serve an analyzer and a generator. A call whose result you drop has no effect.
-
-The engine underneath is Roslyn's `IncrementalValuesProvider` plus equatable-value plumbing. The engine is already stable; the DSL is the surface that lets you author against it declaratively.
-
----
-
-## Non-Goals
-
-- **Operation-level and expression-level rules.** Shape is a language for *declaration* shape, not for validating the body of a method. Those belong in operation-walking analyzers.
-- **Subsuming Prism under Lens.** Lens (structural) and Prism (keyed) are complementary, not redundant. A Lens walks a single symbol's structure along edges Roslyn already provides. A Prism joins two independent Shape streams by computed key — used for cross-assembly orphan diagnostics and cross-type composition (union bases ↔ variants, commands ↔ events) where no structural edge exists. Both coexist as first-class navigation primitives. See [Glossary: Prism](glossary.md#prism).
-- **Hiding Roslyn.** Shape is a thin declarative layer over Roslyn, not a replacement. A `.Etch<TModel>(t => …)` builder has full access to the underlying `INamedTypeSymbol` when it needs to read something the DSL hasn't exposed yet.
-
----
-
-## Related Documents
-
-- [Glossary](glossary.md) — Term-by-term definitions of every concept used above.
-- [design-member-level-shapes.md](design-member-level-shapes.md) — Design rationale, planned primitives, worked HierarchicalKey and Event Contract examples.
-- [writing-generators.md](writing-generators.md) — The Transform → Register → Render pattern and Quill usage once you have the projected models.
-- [quill-reference.md](quill-reference.md) — Quill API reference for the text-emission half of a generator.
+- **Follow data through a method.** Rules about calls look at one call at a time. Anything more needs an operation analyzer of your own.
+- **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.
