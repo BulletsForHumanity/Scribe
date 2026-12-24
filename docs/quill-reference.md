@@ -72,7 +72,7 @@ A reference without a marker is never changed. That suits type names that come f
 
 Quill only sees the file it writes. A type in the consumer's project can still hide a short name when it is in the same namespace as the generated file, and a `global using` in that project can make one ambiguous. Leave a reference unmarked if its name is likely to clash.
 
-**Literals and keywords.** Inside a string literal, a reference only loses its marker. Code in the holes of an interpolated string is shortened like any other code. Before a C# keyword, `@` is an ordinary escape: `global::Things.@event` is left alone.
+**Literals and keywords.** Inside a string literal, a reference only loses its marker. Code in the holes of an interpolated string is shortened like any other code. Put parentheses around a reference that starts a hole, as in `$"{(global::System.@Guid.Empty)}"`. If it stays qualified, C# would otherwise read the `:` as the start of a format. Before a C# keyword, `@` is an ordinary escape: `global::Things.@event` is left alone.
 
 **Don't compare marked names.** `"global::System.@Guid"` doesn't equal the name that Roslyn reports for the type. Use unmarked names, such as the `WellKnownFqns` constants, for comparisons.
 
