@@ -51,6 +51,8 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 
 **Read the relevant doc before writing code.** If unsure which doc applies, read the README first.
 
+**Changing code?** Follow the `develop` skill in `.claude/skills/develop/`. It covers the order of work, style, tests and docs for the library and for the SDK.
+
 ---
 
 ## Terminology
@@ -111,6 +113,7 @@ My purpose here is singular: to bring Scribe into the world in its highest possi
 When you change code, verify:
 
 - [ ] **README.md** — Does the main README need updating?
+- [ ] **docs/** — Does a page describe what you changed? The `develop` skill lists which page covers what.
 - [ ] **Package READMEs** — Do any package READMEs need updating?
 - [ ] **This file** — Does the terminology table or compass need a new entry?
 
@@ -184,10 +187,11 @@ git config core.hooksPath .githooks
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| **Build & Test** (`build-test.yml`) | Push to `master`, PRs to `master` | Restore → Build (Release) → Test → Upload packages as artefact |
-| **Release** (`release.yml`) | Manual dispatch from `master` | Build → Test → Push to NuGet → Tag commit → Create GitHub Release with notes derived from conventional commits |
+| **Build & Test (Core)** (`build-test-core.yml`) | Push to `master` and PRs that touch the library | Restore → Build (Release) → Test → Pack and upload packages (not on PRs) |
+| **Build & Test (SDK)** (`build-test-sdk.yml`) | Push to `master` and PRs that touch the SDK or LocalDev | Build, then test on Linux, Windows and Visual Studio's MSBuild. Packs and uploads the package (not on PRs) |
+| **Release (Core)** (`release-core.yml`), **Release (SDK)** (`release-sdk.yml`) | Manual dispatch from `master` | Download packages from the latest build → Push to NuGet → Tag commit → Create GitHub Release with notes derived from conventional commits |
 
-**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json`). Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
+**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json` for the library, `Scribe.Sdk/version.json` for the SDK). Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
 
 **Release notes** are derived automatically from conventional commit messages since the last tag.
 
