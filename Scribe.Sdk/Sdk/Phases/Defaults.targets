@@ -37,10 +37,12 @@
     <PackageType Condition="'$(PackageType)' == ''">Analyzer</PackageType>
   </PropertyGroup>
 
-  <!-- A Meta never leaves its solution, so "dotnet pack" and CI skip it. Only a local Debug build
-       packs it, for ScribeMetaAsPackage. -->
+  <!-- A Meta never leaves its solution, so nothing packs it. The exception is a local Debug build
+       with ScribeMetaAsPackage, whose consumers read the package. -->
   <PropertyGroup Condition="'$(_IsScribeMeta)' == 'true'
-                            and ('$(Configuration)' != 'Debug' or '$(ContinuousIntegrationBuild)' == 'true')">
+                            and ('$(ScribeMetaAsPackage)' != 'true'
+                                 or '$(Configuration)' != 'Debug'
+                                 or '$(ContinuousIntegrationBuild)' == 'true')">
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
   </PropertyGroup>
 </Project>

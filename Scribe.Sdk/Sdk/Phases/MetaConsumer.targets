@@ -8,7 +8,8 @@
       always comes from the source in the solution and is built before its consumer.
 
       Set <ScribeMetaAsPackage>true</ScribeMetaAsPackage> to reference the Meta's
-      auto-packed -dev.* nupkg instead. Visual Studio reloads an analyzer more
+      auto-packed -dev.* nupkg instead. Set it in Directory.Build.props, because the
+      Meta only packs itself when it sees the setting too. Visual Studio reloads an analyzer more
       reliably when its package version changes. The version floats to the highest
       one any package source offers, so a published version higher than the local
       one wins, and the Meta must have been packed once before restore. CI builds

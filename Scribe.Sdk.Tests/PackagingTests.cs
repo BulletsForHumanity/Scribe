@@ -68,17 +68,20 @@ public sealed class PackagingTests(SdkPackage sdk)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_debug_build_packs_a_solution_local_generator_only_outside_of_ci(bool isCi)
+    [InlineData("", false, 0)]
+    [InlineData("<ScribeMetaAsPackage>true</ScribeMetaAsPackage>", false, 1)]
+    [InlineData("<ScribeMetaAsPackage>true</ScribeMetaAsPackage>", true, 0)]
+    public async Task A_debug_build_packs_a_solution_local_generator_only_on_request_and_outside_of_ci(
+        string property, bool isCi, int packages)
     {
         using var workspace = sdk.CreateWorkspace();
+        workspace.Write("Directory.Build.props", $"<Project><PropertyGroup>{property}</PropertyGroup></Project>");
         workspace.Project("Gen", "Meta", items: Roslyn);
 
         (await workspace.RunAsync(
             "build", "Gen", $"-p:ScribeRoot={workspace.Root}", $"-p:ContinuousIntegrationBuild={(isCi ? "true" : "false")}")).ShouldSucceed();
 
-        workspace.LocalPackages().Length.ShouldBe(isCi ? 0 : 1);
+        workspace.LocalPackages().Length.ShouldBe(packages);
     }
 
     [Fact]

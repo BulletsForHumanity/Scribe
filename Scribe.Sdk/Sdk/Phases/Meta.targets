@@ -8,10 +8,11 @@
       the consumer's assembly. Never shipped as a standalone NuGet package.
 
       Not packable by default (Defaults.targets), so "dotnet pack" on the solution
-      leaves it out. A local Debug build is the exception: it packs a timestamped
+      leaves it out. With ScribeMetaAsPackage, a local Debug build packs a timestamped
       -dev.* package and writes a PackageVersion override to
-      $(ScribeArtifactsDir)<PackageId>.Directory.Packages.targets, for consumers that set
-      ScribeMetaAsPackage. <IsPackable> in the project file overrides both.
+      $(ScribeArtifactsDir)<PackageId>.Directory.Packages.targets. The setting belongs in
+      Directory.Build.props, where the Meta and its consumers both see it.
+      <IsPackable> in the project file overrides both.
 
       The consumer's Directory.Build.targets must import override files via
       wildcard:
@@ -46,9 +47,8 @@
   </PropertyGroup>
 
   <!-- ── Debug auto-pack (sentinel-independent) ──────────────────────────── -->
-  <!-- Meta's entire reason to exist is build-time-only consumption inside the
-       workspace. In Debug we always auto-pack and route to the shared packages
-       dir so consumers resolve the freshest build via VersionOverride. No
+  <!-- With ScribeMetaAsPackage (or IsPackable), every Debug build packs to the shared
+       packages dir so consumers resolve the freshest build via VersionOverride. No
        sentinel is required — Meta is always "in local mode" when Debug and
        $(ScribeRoot) is set. IsLocalScribe is forced so LocalDev.targets'
        consumer-side wildcard import picks up this override file too.

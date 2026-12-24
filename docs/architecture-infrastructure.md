@@ -271,7 +271,7 @@ Every local pack appends a unique `-dev.{stamp}` suffix where `{stamp}` is `yyyy
 Implementation lives in `Scribe.LocalDev.targets` as the `_ScribeLocalDevStampVersion` target. It runs before `Pack`, `GenerateNuspec`, and the override-file emitters in this same file plus `Scribe.Sdk`'s `_ScribeSdkMetaOverride`. The target fires when `_ScribeAutoStampVersion=true`, set automatically by:
 
 - **`Scribe.LocalDev.props`** when the `.{ScribesName}.scribe` sentinel marks the project as `IsLocalProducer=true` (Library / Companion / standalone Analyzer producer-mode pack).
-- **`Scribe.Sdk/Sdk/Phases/Meta.targets`** unconditionally for Debug auto-pack (Meta is local-only by design — every Meta build is a local pack).
+- **`Scribe.Sdk/Sdk/Phases/Meta.targets`** for the Debug auto-pack of a Meta, which `ScribeMetaAsPackage` or `IsPackable` turns on.
 
 The stamp is idempotent: re-evaluation that already saw a `-dev.` suffix won't double-stamp. It composes cleanly with NBGV — `0.5.9-g{hash}` becomes `0.5.9-dev.{stamp}`. Without NBGV the bare `1.0.0` becomes `1.0.0-dev.{stamp}`. **Scribe is NBGV-friendly, not NBGV-dependent** — pulling Scribe.Sdk into a project that doesn't use NBGV is fully supported; you'll just see versions anchored at `1.0.0-dev.*` instead of the version from NBGV.
 
