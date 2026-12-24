@@ -19,7 +19,8 @@
 - Everything targets `netstandard2.0`, because the compiler loads it. Newer language features work through the SDK's polyfills. Newer APIs don't.
 - `Scribe` must not reference `Microsoft.CodeAnalysis.Workspaces`: it isn't there in a command-line build. Code that needs it goes in `Scribe.Fixes`.
 - Scribe is built against Roslyn 4.8, so that it loads in the .NET SDK 8.0.100. Don't raise it without asking. The tests normally run on a newer Roslyn; `dotnet run --project Scribe.Tests/Scribe.Tests.csproj -c Release -p:TestRoslynVersion=4.8.0` runs them on the oldest.
-- After a release, the first breaking change raises the minor version in `version.json`. The DLL names follow it (`Scribe.0.6.dll`), and that keeps libraries built with incompatible versions apart in one app.
+- After a release, the first breaking change raises the minor version in `version.json`.
+- The DLL names of `Scribe` and `Scribe.Fixes` carry the full version (`Scribe.0.6.4.dll`), which keeps libraries built with different versions apart in one app. Never write such a name down. `docs/architecture-infrastructure.md` explains how it is set.
 - Rule numbers are grouped by topic, and the table is in `docs/dsl.md`, "Rules". Numbers 1 to 899 are for rules that reach the users of a library, 900 to 999 for authors. Never use four digits: a library reserves exactly 1000 IDs for Scribe. Never give a released number to another rule.
 - No reflection at runtime, in Scribe or in the code it generates.
 
@@ -66,7 +67,7 @@ Measure a change to selection, relations or caching, before and after:
 ## Shapes
 
 - **A simple `Must*` check is a row in `TypeCheckTable.cs` or `MemberCheckTable.cs`.** `Should*`, `Could*` and the overloads are generated from it. Write one by hand only when a row can't express it.
-- Pick a free diagnostic ID by searching the code for `SCRIBE0`. Never reuse or renumber an ID, because users suppress them by number.
+- Pick a free diagnostic ID in the group of its topic by searching the code for `"SCRIBE`. Never reuse or renumber an ID, because users suppress them by number.
 - Names decide behaviour: a filter skips silently, while `Must*`, `Should*` and `Could*` report an error, a warning and a suggestion. A method that does one but reads like the other is a bug.
 - Shapes never change. Every method returns a new one.
 - Rules that need the whole project, such as relations, share one index per compilation. Add to it instead of walking the types again.

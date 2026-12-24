@@ -224,15 +224,16 @@ If your analyzer has private dependencies (like Scribe), include them alongside 
   <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 </PropertyGroup>
 
-<Target Name="_AddAnalyzerDependencies" BeforeTargets="_GetPackageFiles">
+<Target Name="_AddAnalyzerDependencies" BeforeTargets="_GetPackageFiles" DependsOnTargets="ResolveAssemblyReferences">
   <ItemGroup>
-    <None Include="$(OutputPath)Scribe.*.dll"
+    <None Include="@(ReferencePath)"
+          Condition="$([System.String]::Copy('%(ReferencePath.NuGetPackageId)').StartsWith('BulletsForHumanity.Scribe'))"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 </Target>
 ```
 
-Scribe's DLLs have the version in their name, such as `Scribe.0.6.dll`. Two packages built with different versions of Scribe therefore work in the same app. The .NET SDK keeps only one analyzer DLL of each name, so the same can happen with your other dependencies.
+Scribe's DLLs have the full version in their name, such as `Scribe.0.6.4.dll`, so take them from the references and don't write the name down. The .NET SDK keeps only one analyzer DLL of each name. With the version in it, packages built with different versions of Scribe work in the same app. Your other dependencies don't have that protection.
 
 ---
 

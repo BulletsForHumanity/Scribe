@@ -8,13 +8,13 @@
     -->
     <IncludeSourceGeneratorAttributes>false</IncludeSourceGeneratorAttributes>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Scribe.$(ScribeBreakingVersion)</AssemblyName>
+    <VersionInAssemblyName>true</VersionInAssemblyName>
     <PackageId>BulletsForHumanity.Scribe</PackageId>
-    <Description>Fluent source-generation utilities for Roslyn incremental generators. Provides Quill (fluent source builder), naming helpers, XML doc extraction, and well-known BCL type constants.</Description>
+    <Description>Toolkit for Roslyn analyzers and incremental generators. Shapes describe what code must look like and drive the analyzer, the code fixes and the generator. Quill writes the generated source.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Scribe.Fixes.$(ScribeBreakingVersion)" />
+    <VersionedInternalsVisibleTo Include="Scribe.Fixes" />
     <InternalsVisibleTo Include="Scribe.Tests" />
   </ItemGroup>
 

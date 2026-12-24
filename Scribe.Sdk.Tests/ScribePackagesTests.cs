@@ -182,7 +182,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
 
         files.Where(static file => file.EndsWith(".dll", StringComparison.Ordinal)).ShouldBe(
         [
-            "analyzers/dotnet/cs/Rules.dll", "analyzers/dotnet/cs/Scribe.0.6.dll", "analyzers/dotnet/cs/Scribe.Fixes.0.6.dll",
+            "analyzers/dotnet/cs/Rules.dll", $"analyzers/dotnet/cs/Scribe.{version}.dll", $"analyzers/dotnet/cs/Scribe.Fixes.{version}.dll",
         ]);
         app.Output.ShouldContain("warning HUBS1: Hubs are on", customMessage: app.Output);
         app.Output.ShouldContain("error SHOP9005", customMessage: app.Output);

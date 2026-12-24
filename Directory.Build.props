@@ -58,13 +58,6 @@
     <WarningsNotAsErrors>AD0001,S1135</WarningsNotAsErrors>
   </PropertyGroup>
 
-  <!-- An app can install several packages that each bring their own Scribe. The .NET SDK keeps only one
-       analyzer DLL of a name, so releases that can break each other need different names: Scribe.0.6.dll.
-       The number is the version in version.json, which goes up with every breaking change. -->
-  <PropertyGroup>
-    <ScribeBreakingVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.json')), '"version": "([0-9]+[.][0-9]+)').Groups[1].Value)</ScribeBreakingVersion>
-  </PropertyGroup>
-
   <!-- Persist Roslyn-generated files in Debug for inspection. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
