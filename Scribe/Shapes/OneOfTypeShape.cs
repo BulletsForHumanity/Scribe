@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Scribe.Cache;
@@ -55,7 +56,7 @@ public sealed class OneOfTypeShape
                 throw new ArgumentException("OneOf alternatives must be non-null.", nameof(alternatives));
             }
 
-            if (alt.MemberChecks.Count > 0)
+            if (alt.MemberChecks.Length > 0)
             {
                 throw new ArgumentException(
                     "OneOf alternatives cannot declare member checks (v1 restriction). "
@@ -104,12 +105,6 @@ public sealed class OneOfTypeShape
             throw new ArgumentNullException(nameof(etch));
         }
 
-        var branches = _alternatives.Select(a => new OneOfBranch(
-                Kind: a.Kind,
-                Checks: a.Checks.ToArray(),
-                LensBranches: a.LensBranches.ToArray()))
-            .ToArray();
-
         var fusion = new LensQuantifierSpec(
             Id: InternPool.Intern(_fusionSpec?.Id ?? "SCRIBE100"),
             Title: _fusionSpec?.Title ?? "Disjunction (OneOf) — no alternative satisfied",
@@ -117,20 +112,10 @@ public sealed class OneOfTypeShape
             Severity: _fusionSpec?.Severity ?? DiagnosticSeverity.Error);
 
         return new Shape<TModel>(
-            alternatives: branches,
-            primaryAttributeMetadataName: _alternatives[0].PrimaryAttributeMetadataName,
-            primaryInterfaceMetadataName: _alternatives[0].PrimaryInterfaceMetadataName,
+            alternatives: _alternatives.Select(static a => a.Rules).ToImmutableArray(),
             fusionSpec: fusion,
+            attributeFilter: _alternatives[0].PrimaryAttributeMetadataName,
+            interfaceFilter: _alternatives[0].PrimaryInterfaceMetadataName,
             etch: etch);
     }
 }
-
-/// <summary>
-///     Flattened per-alternative payload used by the OneOf evaluator. Captures the
-///     alternative's kind filter and its full check tree so each branch can be
-///     evaluated independently against a candidate symbol.
-/// </summary>
-internal sealed record OneOfBranch(
-    TypeKindFilter Kind,
-    ShapeCheck[] Checks,
-    ILensBranch<TypeFocus>[] LensBranches);

@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Scribe.Ink.Shapes;
@@ -72,6 +73,44 @@ public class Gadget { }
 
         result.ShouldContain("partial class Widget");
         result.ShouldContain("partial class Gadget");
+    }
+
+    [Fact]
+    public async Task FixAll_runs_custom_fixes_alongside_built_in_ones()
+    {
+        var shape = Stencil.ExposeClass()
+            .MustBePartial()
+            .Check(
+                (type, _, _) => type.Name.StartsWith('X'),
+                id: "TEST001",
+                title: "Prefix",
+                message: "Type '{0}' needs a prefix",
+                fix: FixKind.Custom,
+                customFixTag: "prefix",
+                properties: _ => ImmutableDictionary<string, string?>.Empty.Add("prefix", "X"))
+            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn))
+            .WithCustomFix("prefix", new PrefixFix());
+
+        var result = await RunFixAll(
+            shape, "public class Outer { public class Inner { } }", FixAllScope.Document);
+
+        result.ShouldContain("partial class XOuter");
+        result.ShouldContain("partial class XInner");
+    }
+
+    private sealed class PrefixFix : IShapeCustomFix
+    {
+        public string Title(Diagnostic diagnostic) => "Add prefix";
+
+        public async Task<Solution> FixAsync(
+            Document document, SyntaxNode diagnosticNode, Diagnostic diagnostic, CancellationToken ct)
+        {
+            var type = (ClassDeclarationSyntax)diagnosticNode;
+            var name = SyntaxFactory.Identifier(diagnostic.Properties["prefix"] + type.Identifier.Text)
+                .WithTriviaFrom(type.Identifier);
+            var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+            return document.WithSyntaxRoot(root!.ReplaceNode(type, type.WithIdentifier(name))).Project.Solution;
+        }
     }
 
     private static async Task<string> RunFixAll<TModel>(

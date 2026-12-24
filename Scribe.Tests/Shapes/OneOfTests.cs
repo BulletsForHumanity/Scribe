@@ -162,7 +162,7 @@ public class OneOfTests
     [Fact]
     public void OneOf_rejects_alternatives_with_differing_primary_attribute()
     {
-        var left = Stencil.ExposeClass().MustHaveAttribute("System.ObsoleteAttribute");
+        var left = Stencil.ExposeClass().WithAttribute("System.ObsoleteAttribute");
         var right = Stencil.ExposeClass();
 
         // Shapes with asymmetric primary-attribute drivers aren't fusable —

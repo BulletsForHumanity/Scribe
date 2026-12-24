@@ -76,7 +76,7 @@ public class ShapeAnalyzerTests
         // scope to types that carry ThingAttribute. A second MustHaveAttribute runs as
         // a regular check on those narrowed types.
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("ThingAttribute")
+            .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 
@@ -117,7 +117,7 @@ public sealed class MarkerAttribute : System.Attribute { }
     public void Analyzer_ignores_types_that_do_not_carry_the_primary_attribute()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("ThingAttribute")
+            .WithAttribute("ThingAttribute")
             .MustBePartial()
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 

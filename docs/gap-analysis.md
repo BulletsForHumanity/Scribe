@@ -367,7 +367,7 @@ Stencil.ExposeClass()
 | Method | Desugars from | Delegates to |
 | --- | --- | --- |
 | `Select<TModel>(Func<TypeFocus, TModel>)` | `select` clause | `Etch<TModel>` — wraps the focus-shaped selector into an `EtchDelegate`. |
-| `Where(Func<TypeFocus, bool>)` | `where` clause | `Check(...)` with a default `SCRIBE200` diagnostic id — the single-arg overload needed for comprehension desugaring. |
+| `Where(Func<TypeFocus, bool>)` | `where` clause | `Check(...)` with a default `SCRIBE035` diagnostic id — the single-arg overload needed for comprehension desugaring. |
 | `Where(Func<TypeFocus, bool>, DiagnosticSpec)` | — (fluent only) | `Check(...)` — use when you want a stable custom id. |
 
 Both forms are now equivalent:
@@ -388,7 +388,7 @@ Shape<Collected> f = Stencil.ExposeClass()
 
 **Deferred.** Multi-`from` (`SelectMany`) that joins two focus streams into a multi-variable comprehension (as drafted in [dsl.md](dsl.md#query-comprehension-form)). For v1, multi-focus composition is expressed via the lens-entry callbacks (`Attributes(...)`, `Members(...)`, `BaseTypeChain(...)`) which already accept a nested `FocusShape<TFocus>` configure callback.
 
-**Reserved IDs.** `SCRIBE200` — default diagnostic id for single-arg `Where(predicate)` when no explicit spec is supplied.
+**Reserved IDs.** `SCRIBE035` — default diagnostic id for single-arg `Where(predicate)` when no explicit spec is supplied.
 
 ---
 

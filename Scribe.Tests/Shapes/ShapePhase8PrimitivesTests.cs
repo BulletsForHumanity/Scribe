@@ -91,7 +91,7 @@ public class ShapePhase8PrimitivesTests
     public void MustExtend_emits_SCRIBE009_and_encodes_base_class_in_fix_properties()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("MarkerAttribute")
+            .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 
@@ -113,7 +113,7 @@ public class MyBase { }
     public void MustExtend_emits_nothing_when_already_extends()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("MarkerAttribute")
+            .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 
@@ -129,7 +129,7 @@ public class MyBase { }
     public async Task MustExtend_fix_inserts_base_class_at_head_of_base_list()
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("MarkerAttribute")
+            .WithAttribute("MarkerAttribute")
             .MustExtend("MyBase")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 

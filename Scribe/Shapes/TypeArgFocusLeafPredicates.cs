@@ -80,7 +80,7 @@ public static class TypeArgFocusLeafPredicates
     {
         foreach (var iface in symbol.AllInterfaces)
         {
-            if (NameMatches(iface, metadataName))
+            if (MetadataName.Matches(iface, metadataName))
             {
                 return true;
             }
@@ -93,25 +93,12 @@ public static class TypeArgFocusLeafPredicates
     {
         for (var current = symbol.BaseType; current is not null; current = current.BaseType)
         {
-            if (NameMatches(current, metadataName))
+            if (MetadataName.Matches(current, metadataName))
             {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static bool NameMatches(INamedTypeSymbol symbol, string metadataName)
-    {
-        var fqn = symbol.ToDisplayString();
-        if (string.Equals(fqn, metadataName, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        var bracket = fqn.IndexOf('<');
-        var bare = bracket > 0 ? fqn.Substring(0, bracket) : fqn;
-        return string.Equals(bare, metadataName, StringComparison.Ordinal);
     }
 }

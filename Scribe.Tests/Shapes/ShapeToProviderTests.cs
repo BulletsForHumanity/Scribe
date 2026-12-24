@@ -25,7 +25,7 @@ public class ShapeToProviderTests
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             var shape = Stencil.ExposeClass()
-                .MustHaveAttribute("ThingAttribute")
+                .WithAttribute("ThingAttribute")
                 .MustBePartial()
                 .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(
                     Fqn: ctx.Fqn,
@@ -147,7 +147,7 @@ public class ShapeToProviderTests
         var generator = new InlineGenerator(ctx =>
         {
             var shape = Stencil.ExposeClass()
-                .MustHaveAttribute("FooAttribute")
+                .WithAttribute("FooAttribute")
                 .Etch<ValueModel>((in ShapeEtchContext pc) => new ValueModel(
                     pc.Fqn,
                     pc.Attribute.Ctor<string>(0) ?? "<none>"));
@@ -225,7 +225,7 @@ public class ShapeToProviderTests
     public void ToProvider_AttributeDrivenSplitType_YieldsOneRow(string partA, string partB)
     {
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("ThingAttribute")
+            .WithAttribute("ThingAttribute")
             .Etch<CollectedModel>((in ShapeEtchContext ctx) => new CollectedModel(ctx.Fqn, 0));
 
         var compilation = MakeCompilation("""

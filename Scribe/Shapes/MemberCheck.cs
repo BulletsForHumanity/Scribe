@@ -25,4 +25,9 @@ internal sealed record MemberCheck(
     string? CustomFixTag,
     Func<ISymbol, bool> Match,
     Func<INamedTypeSymbol, ISymbol, EquatableArray<string>> MessageArgs,
-    Func<INamedTypeSymbol, ISymbol, ImmutableDictionary<string, string?>>? FixProperties = null);
+    Func<INamedTypeSymbol, ISymbol, ImmutableDictionary<string, string?>>? FixProperties = null)
+{
+    /// <summary>Descriptor this reports through.</summary>
+    public DiagnosticDescriptor Descriptor { get; } =
+        ShapeDescriptors.Create(Id, Title, MessageFormat, Severity);
+}

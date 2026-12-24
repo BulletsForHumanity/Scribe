@@ -79,7 +79,7 @@ public class ShapeFixProviderTests
     {
         // Primary selector is ThingAttribute; Marker is the secondary must-have that fires.
         var shape = Stencil.ExposeClass()
-            .MustHaveAttribute("ThingAttribute")
+            .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
             .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
 

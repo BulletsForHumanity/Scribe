@@ -31,7 +31,8 @@ internal sealed class ShapeCodeFixProvider : CodeFixProvider
 
     public override ImmutableArray<string> FixableDiagnosticIds => _ids;
 
-    public override FixAllProvider? GetFixAllProvider() => ShapeFixAllProvider.Instance;
+    public override FixAllProvider? GetFixAllProvider() =>
+        new ShapeFixAllProvider(_customFixLookup);
 
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {

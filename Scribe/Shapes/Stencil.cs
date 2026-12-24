@@ -17,7 +17,7 @@ namespace Scribe.Shapes;
 /// <example>
 ///     <code>
 ///         Shape&lt;ThingModel&gt; shape = Stencil.ExposeClass()
-///             .MustHaveAttribute&lt;ThingAttribute&gt;()
+///             .WithAttribute&lt;ThingAttribute&gt;()
 ///             .MustBePartial()
 ///             .MustImplement&lt;IThing&gt;()
 ///             .Etch(in ctx =&gt; new ThingModel(

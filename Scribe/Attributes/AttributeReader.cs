@@ -264,11 +264,11 @@ public ref struct AttributeReader
 public static class DiagnosticIds
 {
     /// <summary>Constructor argument index out of range.</summary>
-    public const string AttributeCtorMissing = "SCRIBE100";
+    public const string AttributeCtorMissing = "SCRIBE040";
 
     /// <summary>Constructor / named argument value did not match the requested type.</summary>
-    public const string AttributeValueMismatch = "SCRIBE101";
+    public const string AttributeValueMismatch = "SCRIBE041";
 
     /// <summary>Generic type-argument index out of range on the attribute class.</summary>
-    public const string AttributeTypeArgMissing = "SCRIBE102";
+    public const string AttributeTypeArgMissing = "SCRIBE042";
 }

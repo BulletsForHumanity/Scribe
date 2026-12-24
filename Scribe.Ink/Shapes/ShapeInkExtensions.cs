@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Scribe.Shapes;
 
@@ -27,18 +27,7 @@ public static class ShapeInkExtensions
             throw new ArgumentNullException(nameof(shape));
         }
 
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var check in shape.CheckList)
-        {
-            ids.Add(check.Id);
-        }
-
-        foreach (var check in shape.MemberCheckList)
-        {
-            ids.Add(check.Id);
-        }
-
-        return new ShapeCodeFixProvider(ids.ToImmutableArray(), shape.TryGetCustomFix);
+        return new ShapeCodeFixProvider(shape.CheckIds.Distinct().ToImmutableArray(), shape.TryGetCustomFix);
     }
 
     /// <summary>

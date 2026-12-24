@@ -43,7 +43,7 @@ public readonly record struct LocationInfo(
         }
 
         return new LocationInfo(
-            InternPool.Intern(tree.FilePath),
+            tree.FilePath,
             location.SourceSpan,
             location.GetLineSpan().Span);
     }

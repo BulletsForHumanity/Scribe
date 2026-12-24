@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -6,8 +8,8 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Scribe.Ink.Shapes;
 
 /// <summary>
-///     SCRIBE200 — forbid Roslyn reference types on any TModel passed to
-///     <c>TypeShape.Etch&lt;TModel&gt;</c>. Holding an <c>ISymbol</c>,
+///     SCRIBE200 — forbid Roslyn reference types on any TModel that <c>Etch</c> or a query's
+///     <c>select</c> produces, including inside type arguments, arrays and nested models. Holding an <c>ISymbol</c>,
 ///     <c>SyntaxNode</c>, <c>Compilation</c>, <c>SemanticModel</c>, <c>SyntaxTree</c>,
 ///     <c>Location</c>, or <c>AttributeData</c> in an etched model defeats the
 ///     incremental generator cache: those objects identity-compare per compilation.
@@ -22,7 +24,7 @@ public sealed class CacheCorrectnessAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Descriptor = new(
         id: DiagnosticId,
         title: "Cache-hostile type in etched Shape model",
-        messageFormat: "Member '{0}' of type '{1}' is a Roslyn reference type ('{2}') — storing it in an etched Shape model defeats incremental caching. Extract primitives or use LocationInfo instead.",
+        messageFormat: "{0} holds a Roslyn reference type ('{1}') — storing it in an etched Shape model defeats incremental caching. Extract primitives or use LocationInfo instead.",
         category: "Scribe.Cache",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -40,6 +42,7 @@ public sealed class CacheCorrectnessAnalyzer : DiagnosticAnalyzer
     private static void OnCompilationStart(CompilationStartAnalysisContext context)
     {
         var typeShape = context.Compilation.GetTypeByMetadataName("Scribe.Shapes.TypeShape");
+        var oneOfShape = context.Compilation.GetTypeByMetadataName("Scribe.Shapes.OneOfTypeShape");
         if (typeShape is null)
         {
             return;
@@ -52,7 +55,7 @@ public sealed class CacheCorrectnessAnalyzer : DiagnosticAnalyzer
         }
 
         context.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, typeShape, forbidden),
+            ctx => AnalyzeInvocation(ctx, typeShape, oneOfShape, forbidden),
             OperationKind.Invocation);
     }
 
@@ -82,6 +85,7 @@ public sealed class CacheCorrectnessAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol typeShape,
+        INamedTypeSymbol? oneOfShape,
         ImmutableArray<INamedTypeSymbol> forbidden)
     {
         if (context.Operation is not IInvocationOperation invocation)
@@ -89,55 +93,109 @@ public sealed class CacheCorrectnessAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        // Etch seals a shape, and Select is its query-syntax spelling.
         var method = invocation.TargetMethod;
-        if (method.Name != "Etch"
-            || method.TypeArguments.Length != 1
-            || !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingType, typeShape))
+        if (method.Name is not ("Etch" or "Select") || method.TypeArguments.Length != 1)
         {
             return;
         }
 
-        if (method.TypeArguments[0] is not INamedTypeSymbol model)
+        var owner = method.OriginalDefinition.ContainingType;
+        if (!SymbolEqualityComparer.Default.Equals(owner, typeShape)
+            && !SymbolEqualityComparer.Default.Equals(owner, oneOfShape))
         {
             return;
         }
 
-        foreach (var member in model.GetMembers())
+        var model = method.TypeArguments[0];
+        if (FindForbidden(model, forbidden) is { } offender)
         {
-            if (member.IsStatic)
-            {
-                continue;
-            }
-
-            var memberType = member switch
-            {
-                IFieldSymbol f when !f.IsConst && !f.IsImplicitlyDeclared => f.Type,
-                IPropertySymbol p when !p.IsIndexer => p.Type,
-                _ => null,
-            };
-
-            if (memberType is null)
-            {
-                continue;
-            }
-
-            var offender = FindForbidden(memberType, forbidden);
-            if (offender is null)
-            {
-                continue;
-            }
-
-            var location = member.Locations.Length > 0 ? member.Locations[0] : invocation.Syntax.GetLocation();
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptor,
-                location,
-                member.Name,
-                model.Name,
-                offender.ToDisplayString()));
+                Descriptor, invocation.Syntax.GetLocation(), $"Model '{model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'", offender.ToDisplayString()));
+            return;
+        }
+
+        var visited = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        CheckMembers(context, model, invocation.Syntax.GetLocation(), forbidden, visited);
+    }
+
+    /// <summary>
+    ///     Reports every stored member of <paramref name="model"/> that holds a forbidden type,
+    ///     then does the same for the models it contains.
+    /// </summary>
+    private static void CheckMembers(
+        OperationAnalysisContext context,
+        ITypeSymbol model,
+        Location fallback,
+        ImmutableArray<INamedTypeSymbol> forbidden,
+        HashSet<ITypeSymbol> visited)
+    {
+        // Only types from this compilation: their members can be fixed here, and framework
+        // containers are covered by their type arguments.
+        for (var type = model; type is not null && IsDeclaredHere(type) && visited.Add(type); type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers())
+            {
+                var memberType = member.IsStatic
+                    ? null
+                    : member switch
+                    {
+                        IFieldSymbol f when !f.IsImplicitlyDeclared => f.Type,
+                        IPropertySymbol p when !p.IsIndexer => p.Type,
+                        _ => null,
+                    };
+                if (memberType is null)
+                {
+                    continue;
+                }
+
+                if (FindForbidden(memberType, forbidden) is { } offender)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptor,
+                        member.Locations.FirstOrDefault(static l => l.IsInSource) ?? fallback,
+                        $"Member '{member.Name}' of type '{type.Name}'",
+                        offender.ToDisplayString()));
+                    continue;
+                }
+
+                foreach (var part in Parts(memberType))
+                {
+                    CheckMembers(context, part, fallback, forbidden, visited);
+                }
+            }
         }
     }
 
-    private static ITypeSymbol? FindForbidden(ITypeSymbol type, ImmutableArray<INamedTypeSymbol> forbidden)
+    private static bool IsDeclaredHere(ITypeSymbol type) =>
+        type.DeclaringSyntaxReferences.Length > 0;
+
+    /// <summary><paramref name="type"/> itself, its type arguments and its array element type.</summary>
+    private static IEnumerable<ITypeSymbol> Parts(ITypeSymbol type)
+    {
+        yield return type;
+
+        var inner = type switch
+        {
+            IArrayTypeSymbol array => ImmutableArray.Create(array.ElementType),
+            INamedTypeSymbol named => named.TypeArguments,
+            _ => ImmutableArray<ITypeSymbol>.Empty,
+        };
+        foreach (var argument in inner)
+        {
+            foreach (var part in Parts(argument))
+            {
+                yield return part;
+            }
+        }
+    }
+
+    private static ITypeSymbol? FindForbidden(ITypeSymbol type, ImmutableArray<INamedTypeSymbol> forbidden) =>
+        Parts(type)
+            .Select(part => FindForbiddenBase(part, forbidden))
+            .FirstOrDefault(static banned => banned is not null);
+
+    private static ITypeSymbol? FindForbiddenBase(ITypeSymbol type, ImmutableArray<INamedTypeSymbol> forbidden)
     {
         var current = type;
         while (current is not null)

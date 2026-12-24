@@ -126,7 +126,7 @@ public static class TypeFocusLeafPredicates
             Title: spec?.Title ?? "Type must have required attribute",
             MessageFormat: spec?.Message ?? "Type '{0}' must be annotated with '[{1}]'",
             Severity: spec?.Severity ?? DiagnosticSeverity.Error,
-            Predicate: (focus, _, _) => TypeShape.HasAttribute(focus.Symbol, interned),
+            Predicate: (focus, _, _) => MetadataName.HasAttribute(focus.Symbol, interned),
             MessageArgs: focus => EquatableArray.Create(focus.Symbol.Name, interned)));
         return shape;
     }

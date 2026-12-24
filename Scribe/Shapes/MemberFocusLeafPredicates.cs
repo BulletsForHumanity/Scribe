@@ -33,7 +33,7 @@ public static class MemberFocusLeafPredicates
             Title: spec?.Title ?? "Member must have required attribute",
             MessageFormat: spec?.Message ?? "Member '{0}' must be annotated with '[{1}]'",
             Severity: spec?.Severity ?? DiagnosticSeverity.Error,
-            Predicate: (focus, _, _) => HasAttribute(focus.Symbol, interned),
+            Predicate: (focus, _, _) => MetadataName.HasAttribute(focus.Symbol, interned),
             MessageArgs: focus => EquatableArray.Create(focus.Symbol.Name, interned)));
         return shape;
     }
@@ -110,30 +110,4 @@ public static class MemberFocusLeafPredicates
             IPropertySymbol p => p.SetMethod is null || p.SetMethod.IsInitOnly,
             _ => true,
         };
-
-    private static bool HasAttribute(ISymbol symbol, string metadataName)
-    {
-        foreach (var attribute in symbol.GetAttributes())
-        {
-            var fqn = attribute.AttributeClass?.ToDisplayString();
-            if (fqn is null)
-            {
-                continue;
-            }
-
-            if (string.Equals(fqn, metadataName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            var bracket = fqn.IndexOf('<');
-            var bare = bracket > 0 ? fqn.Substring(0, bracket) : fqn;
-            if (string.Equals(bare, metadataName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

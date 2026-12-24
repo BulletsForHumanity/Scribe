@@ -220,20 +220,31 @@ public class TypeShapeTests
     }
 
     [Fact]
-    public void MustHaveAttribute_SetsPrimaryAttributeMetadataName()
+    public void WithAttribute_sets_the_filter_and_adds_no_check()
     {
-        var builder = Stencil.ExposeClass().MustHaveAttribute("FooAttribute");
+        var builder = Stencil.ExposeClass().WithAttribute("FooAttribute");
+
         builder.PrimaryAttributeMetadataName.ShouldBe("FooAttribute");
+        builder.Checks.ShouldBeEmpty();
     }
 
     [Fact]
-    public void MustHaveAttribute_SecondCall_DoesNotOverridePrimary()
+    public void WithAttribute_keeps_the_first_filter()
     {
         var builder = Stencil.ExposeClass()
-            .MustHaveAttribute("FirstAttribute")
-            .MustHaveAttribute("SecondAttribute");
+            .WithAttribute("FirstAttribute")
+            .WithAttribute("SecondAttribute");
+
         builder.PrimaryAttributeMetadataName.ShouldBe("FirstAttribute");
-        builder.Checks.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void MustHaveAttribute_is_a_check_and_not_a_filter()
+    {
+        var builder = Stencil.ExposeClass().MustHaveAttribute("FooAttribute");
+
+        builder.PrimaryAttributeMetadataName.ShouldBeNull();
+        builder.Checks.Length.ShouldBe(1);
     }
 
     // ───────────────────────────────────────────────────────────────

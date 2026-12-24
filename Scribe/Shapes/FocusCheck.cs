@@ -20,4 +20,9 @@ internal sealed record FocusCheck<TFocus>(
     DiagnosticSeverity Severity,
     Func<TFocus, Compilation, CancellationToken, bool> Predicate,
     Func<TFocus, EquatableArray<string>> MessageArgs)
-    where TFocus : IEquatable<TFocus>;
+    where TFocus : IEquatable<TFocus>
+{
+    /// <summary>Descriptor this reports through.</summary>
+    public DiagnosticDescriptor Descriptor { get; } =
+        ShapeDescriptors.Create(Id, Title, MessageFormat, Severity);
+}

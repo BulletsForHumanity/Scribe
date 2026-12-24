@@ -18,7 +18,7 @@ internal interface ILensBranch<in TParent>
 {
     /// <summary>
     ///     Evaluate this branch against the given parent focus, appending any
-    ///     <see cref="DiagnosticInfo"/> violations to <paramref name="violations"/>.
+    ///     violations to <paramref name="violations"/>.
     /// </summary>
     /// <param name="parent">Parent focus flowing into the lens.</param>
     /// <param name="compilation">Current compilation.</param>
@@ -27,14 +27,14 @@ internal interface ILensBranch<in TParent>
     /// <param name="parentPath">
     ///     B.8 — accumulated focus-path breadcrumb from enclosing lenses. Branches
     ///     append their own <c>HopDescription</c> and stamp it onto every
-    ///     <c>DiagnosticInfo.FocusPath</c> they produce. <see langword="null"/>
+    ///     <c>FocusPath</c> they produce. <see langword="null"/>
     ///     at the root.
     /// </param>
     void Evaluate(
         TParent parent,
         Compilation compilation,
         CancellationToken ct,
-        List<DiagnosticInfo> violations,
+        List<ShapeViolation> violations,
         string? parentPath = null);
 
     /// <summary>
@@ -42,7 +42,7 @@ internal interface ILensBranch<in TParent>
     ///     Used by <see cref="Shape{TModel}.ToAnalyzer"/> to populate
     ///     <see cref="Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer.SupportedDiagnostics"/>.
     /// </summary>
-    IEnumerable<(string Id, string Title, string MessageFormat, DiagnosticSeverity Severity)> CollectDescriptors();
+    IEnumerable<DiagnosticDescriptor> CollectDescriptors();
 }
 
 /// <summary>
@@ -58,7 +58,7 @@ internal interface ILensBranch<in TParent>
 /// <param name="ParentOrigin">Locator for the parent focus's span — used as the diagnostic target when the child set is empty and no child span exists to squiggle.</param>
 /// <param name="Quantifier">How nested-check results are aggregated across children. <see cref="Shapes.Quantifier.All"/> (default) preserves pre-quantifier behaviour: per-child violations flush directly to the parent list.</param>
 /// <param name="QuantifierSpec">Descriptor metadata for the aggregate diagnostic emitted by <see cref="Shapes.Quantifier.Any"/> / <see cref="Shapes.Quantifier.None"/>. Required when <see cref="Quantifier"/> is not <see cref="Shapes.Quantifier.All"/>.</param>
-/// <param name="HopDescription">B.8 — human-readable name of this navigation step (e.g. <c>Attributes("Foo")</c>), folded into child <c>DiagnosticInfo.FocusPath</c> so violations show which lens hops produced them. <see langword="null"/> omits this hop from the path.</param>
+/// <param name="HopDescription">B.8 — human-readable name of this navigation step (e.g. <c>Attributes("Foo")</c>), folded into child <c>FocusPath</c> so violations show which lens hops produced them. <see langword="null"/> omits this hop from the path.</param>
 internal sealed record LensBranch<TParent, TChild>(
     Lens<TParent, TChild> Lens,
     FocusShape<TChild> Nested,
@@ -75,7 +75,7 @@ internal sealed record LensBranch<TParent, TChild>(
         TParent parent,
         Compilation compilation,
         CancellationToken ct,
-        List<DiagnosticInfo> violations,
+        List<ShapeViolation> violations,
         string? parentPath = null)
     {
         ct.ThrowIfCancellationRequested();
@@ -95,9 +95,8 @@ internal sealed record LensBranch<TParent, TChild>(
                 || (MaxCount is { } max && children.Count > max);
             if (outOfRange)
             {
-                violations.Add(new DiagnosticInfo(
-                    Id: presence.Id,
-                    Severity: presence.Severity,
+                violations.Add(new ShapeViolation(
+                    Descriptor: presence.Descriptor,
                     MessageArgs: EquatableArray.Create(
                         MinCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         (MaxCount?.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? "\u221e",
@@ -137,7 +136,7 @@ internal sealed record LensBranch<TParent, TChild>(
         List<TChild> children,
         Compilation compilation,
         CancellationToken ct,
-        List<DiagnosticInfo> violations,
+        List<ShapeViolation> violations,
         string? path)
     {
         foreach (var child in children)
@@ -151,9 +150,8 @@ internal sealed record LensBranch<TParent, TChild>(
                     continue;
                 }
 
-                violations.Add(new DiagnosticInfo(
-                    Id: check.Id,
-                    Severity: check.Severity,
+                violations.Add(new ShapeViolation(
+                    Descriptor: check.Descriptor,
                     MessageArgs: check.MessageArgs(child),
                     Location: Lens.Smudge(child),
                     FocusPath: path));
@@ -171,7 +169,7 @@ internal sealed record LensBranch<TParent, TChild>(
         List<TChild> children,
         Compilation compilation,
         CancellationToken ct,
-        List<DiagnosticInfo> violations,
+        List<ShapeViolation> violations,
         string? path)
     {
         foreach (var child in children)
@@ -184,9 +182,8 @@ internal sealed record LensBranch<TParent, TChild>(
 
         if (QuantifierSpec is { } spec)
         {
-            violations.Add(new DiagnosticInfo(
-                Id: spec.Id,
-                Severity: spec.Severity,
+            violations.Add(new ShapeViolation(
+                Descriptor: spec.Descriptor,
                 MessageArgs: EquatableArray<string>.Empty,
                 Location: ParentOrigin(parent),
                 FocusPath: path));
@@ -197,7 +194,7 @@ internal sealed record LensBranch<TParent, TChild>(
         List<TChild> children,
         Compilation compilation,
         CancellationToken ct,
-        List<DiagnosticInfo> violations,
+        List<ShapeViolation> violations,
         string? path)
     {
         foreach (var child in children)
@@ -210,9 +207,8 @@ internal sealed record LensBranch<TParent, TChild>(
 
             if (QuantifierSpec is { } spec)
             {
-                violations.Add(new DiagnosticInfo(
-                    Id: spec.Id,
-                    Severity: spec.Severity,
+                violations.Add(new ShapeViolation(
+                    Descriptor: spec.Descriptor,
                     MessageArgs: EquatableArray<string>.Empty,
                     Location: Lens.Smudge(child),
                     FocusPath: path));
@@ -236,7 +232,7 @@ internal sealed record LensBranch<TParent, TChild>(
             return true;
         }
 
-        var scratch = new List<DiagnosticInfo>();
+        var scratch = new List<ShapeViolation>();
         foreach (var sub in Nested.Branches)
         {
             sub.Evaluate(child, compilation, ct, scratch, path);
@@ -249,21 +245,21 @@ internal sealed record LensBranch<TParent, TChild>(
         return true;
     }
 
-    public IEnumerable<(string Id, string Title, string MessageFormat, DiagnosticSeverity Severity)> CollectDescriptors()
+    public IEnumerable<DiagnosticDescriptor> CollectDescriptors()
     {
         if (Presence is { } presence)
         {
-            yield return (presence.Id, presence.Title, presence.MessageFormat, presence.Severity);
+            yield return presence.Descriptor;
         }
 
         if (QuantifierSpec is { } qspec)
         {
-            yield return (qspec.Id, qspec.Title, qspec.MessageFormat, qspec.Severity);
+            yield return qspec.Descriptor;
         }
 
         foreach (var check in Nested.Checks)
         {
-            yield return (check.Id, check.Title, check.MessageFormat, check.Severity);
+            yield return check.Descriptor;
         }
 
         foreach (var sub in Nested.Branches)
@@ -285,7 +281,12 @@ internal sealed record LensPresenceSpec(
     string Id,
     string Title,
     string MessageFormat,
-    DiagnosticSeverity Severity);
+    DiagnosticSeverity Severity)
+{
+    /// <summary>Descriptor this reports through.</summary>
+    public DiagnosticDescriptor Descriptor { get; } =
+        ShapeDescriptors.Create(Id, Title, MessageFormat, Severity);
+}
 
 /// <summary>
 ///     Descriptor metadata for the aggregate diagnostic emitted by a lens branch
@@ -297,4 +298,9 @@ internal sealed record LensQuantifierSpec(
     string Id,
     string Title,
     string MessageFormat,
-    DiagnosticSeverity Severity);
+    DiagnosticSeverity Severity)
+{
+    /// <summary>Descriptor this reports through.</summary>
+    public DiagnosticDescriptor Descriptor { get; } =
+        ShapeDescriptors.Create(Id, Title, MessageFormat, Severity);
+}

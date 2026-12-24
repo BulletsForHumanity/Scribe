@@ -109,6 +109,19 @@ A query with more than one `from` isn't supported. Use lens callbacks to move be
 
 ---
 
+### Filters and checks
+
+A filter decides which types the Shape looks at. A check reports the ones that fail it.
+
+| Filter: skips other types silently | Check: reports other types |
+| --- | --- |
+| `Implementing(name)` | `MustImplement(name)` |
+| `WithAttribute(name)` | `MustHaveAttribute(name)` |
+
+Names are CLR metadata names, such as `MyApp.WidgetAttribute`, ``MyApp.KindAttribute`1`` for a generic type and `MyApp.Outer+Inner` for a nested one. If the type named in `MustImplement` or `MustExtend` doesn't exist in the compilation, the check can't run, and the analyzer reports `SCRIBE036`.
+
+---
+
 ## Composition Rules
 
 A small set of rules governs how the pieces fit together.
@@ -241,7 +254,7 @@ Three properties make the DSL composable at any depth.
 
 1. **Every focus is equatable.** Roslyn symbols are not stable across compilations; foci wrap them with identity derived from fully-qualified names plus syntax spans. The incremental pipeline can cache on focus equality.
 2. **Every lens carries a location-propagation function.** Violations reported at a deeply-nested focus squiggle at the right source span without the query author having to pass locations manually.
-3. **A finished Shape can be shared.** `Etch` copies the checks, so the resulting `Shape<TModel>` can live in a `static readonly` field and serve an analyzer and a generator. The builder before `Etch` is mutable: two Shapes built from one saved builder share their checks.
+3. **A Shape can be shared.** Every call returns a new Shape and leaves the old one alone, so variants can start from a common base, and one Shape in a `static readonly` field can serve an analyzer and a generator. A call whose result you drop has no effect.
 
 The engine underneath is Roslyn's `IncrementalValuesProvider` plus equatable-value plumbing. The engine is already stable; the DSL is the surface that lets you author against it declaratively.
 

@@ -3,9 +3,8 @@ using System.Collections.Concurrent;
 namespace Scribe.Cache;
 
 /// <summary>
-///     Process-wide string intern pool for strings that repeat across an incremental
-///     compilation — diagnostic IDs, fully-qualified type names, file paths, attribute
-///     metadata names.
+///     Process-wide string intern pool for the fixed vocabulary of a generator or analyzer:
+///     diagnostic IDs and the metadata names its shapes refer to.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -19,8 +18,9 @@ namespace Scribe.Cache;
 ///     </para>
 ///     <para>
 ///         <strong>Scope:</strong> pool strings that are (a) small, (b) high-repetition,
-///         (c) drawn from a bounded vocabulary. Do <em>not</em> intern user message text,
-///         user-authored member names, or anything unbounded.
+///         (c) drawn from a bounded vocabulary. The pool never empties and lives as long as
+///         the compiler or IDE process, so do <em>not</em> intern anything read from user
+///         code: type and member names, file paths or message text.
 ///     </para>
 /// </remarks>
 public static class InternPool
