@@ -9,7 +9,7 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.3.0"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
   }
 }
 ```
@@ -18,6 +18,9 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
+  <PropertyGroup>
+    <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
@@ -25,7 +28,16 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
 </Project>
 ```
 
-That's it. The SDK handles everything else:
+`ScribeSdkProjectType` is required. It says what the project ships as:
+
+| Type | Use it for |
+| --- | --- |
+| `Library` | A library with its own package. List analyzer projects as `<ScribeCompanion Include="..." />` to ship them inside it. |
+| `Companion` | An analyzer, generator or code fixer that ships inside a Library's package |
+| `Analyzer` | An analyzer, generator or code fixer with its own package |
+| `Meta` | A generator used only inside its own solution |
+
+The SDK handles everything else:
 
 - `TargetFramework=netstandard2.0` (required by Roslyn compiler host)
 - `LangVersion=14` for modern C# features
@@ -50,7 +62,7 @@ That's it. The SDK handles everything else:
 | `GenerateDocumentationFile` | `false` | Not needed for bundled DLLs |
 | `CopyLocalLockFileAssemblies` | `true` | Enables private dependency bundling |
 
-All defaults are set in the early phase (`Sdk.props`) and can be overridden in your `.csproj`. Packaging targets (analyzer DLL placement, dependency bundling) are enforced by the SDK and cannot be overridden.
+You can override these in your `.csproj`, except `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies`. The SDK sets those itself, because the packaging of analyzers depends on them. They don't apply to a `Library`.
 
 ## Stubs.cs Polyfills
 
@@ -80,14 +92,15 @@ All polyfills are guarded by `#if !NET5_0_OR_GREATER` and deactivate on modern t
 
 The SDK includes [LocalDev](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/project-setup.md#local-development-localdev) infrastructure for multi-repo development. See the main Scribe documentation for setup instructions.
 
-## Solution-Local Analyzers
+## Solution-Local Generators
 
-For analyzers that live inside the same solution they serve, set `ScribeSolutionAnalyzer=true` to auto-pack on build with automatic version management:
+For a generator or analyzer that only serves its own solution, set the project type to `Meta`:
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
   <PropertyGroup>
-    <ScribeSolutionAnalyzer>true</ScribeSolutionAnalyzer>
+    <ScribeSdkProjectType>Meta</ScribeSdkProjectType>
+    <PackageId>MyOrg.MyMeta</PackageId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
@@ -96,7 +109,11 @@ For analyzers that live inside the same solution they serve, set `ScribeSolution
 </Project>
 ```
 
-Each build produces a unique timestamp version and a version override file, using the same mechanism as [LocalDev](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/project-setup.md#local-development-localdev) but scoped to the solution. See [Solution-Local Analyzers](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/solution-local-analyzers.md) for the complete setup guide.
+Reference it from the projects that use it:
+
+```xml
+<ProjectReference Include="..\MyMeta\MyMeta.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+```
 
 ## Links
 

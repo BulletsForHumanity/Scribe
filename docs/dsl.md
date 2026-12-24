@@ -50,15 +50,15 @@ Every Shape query is built from four kinds of pieces. They compose in the same g
 
 ### 1. Shape — the query
 
-A filter-and-projection rooted at a specific focus. The entry point is `Stencil.ExposeAnyType()`, `Stencil.ExposeRecord()`, or a similar constructor. Every chained call produces a new Shape; nothing mutates in place.
+A filter-and-projection rooted at a specific focus. The entry point is `Stencil.ExposeAnyType()`, `Stencil.ExposeRecord()`, or a similar constructor. Each chained call adds to the same Shape and returns it.
 
 ```csharp
-Shape<TypeFocus> s = Stencil.ExposeAnyType().Implementing(KnownFqns.IThing);
+TypeShape things = Stencil.ExposeAnyType().Implementing(KnownFqns.IThing);
 ```
 
 ### 2. Focus — the position
 
-Where the Shape is anchored in the symbol graph. Every Shape has exactly one focus type. Predicates and lenses are **focus-specific** — `MustBePartial` applies to a `TypeFocus`, `MustBeParsable` applies to a `ConstructorArgFocus<INamedTypeSymbol>`.
+Where the Shape is anchored in the symbol graph. Every Shape has exactly one focus type. Predicates and lenses are **focus-specific** — `MustBePartial` applies to a `TypeFocus`, `MustNotBeEmpty` applies to a `ConstructorArgFocus<string>`.
 
 Seven focus types, covering every position in the C# symbol graph you can squiggle at:
 
@@ -74,19 +74,15 @@ A lens is a `SelectMany`. You can chain any number of them. A deeply-nested quer
 
 ### 4. Predicate & Projection — the leaves
 
-Predicates are tests (`MustBePartial`, `MustImplement(fqn)`, `MustBeParsable`, `SymbolEquals`…). A failing predicate becomes a **violation** with a diagnostic ID, message, and squiggle location.
+Predicates are tests (`MustBePartial`, `MustImplement(fqn)`, `MustNotBeEmpty`, `Satisfy`…). A failing predicate becomes a **violation** with a diagnostic ID, message, and squiggle location.
 
 Projection is the terminal `.Etch<TModel>(builder)` that produces the equatable `TModel` attached to the surviving row. The stream of `ShapedSymbol<TModel>` is what the consumer reads.
 
 ---
 
-## Two Forms, One Tree
+## Writing a Shape
 
-The DSL is authored in either of two forms. They produce identical trees; pick whichever reads better for the problem.
-
-### Fluent form
-
-Reads like a method chain. Good for linear validations where each step narrows the previous.
+Predicates chain on the type. A lens takes a callback that describes the position it leads to:
 
 ```csharp
 Shape<ThingModel> thingShape =
@@ -94,31 +90,22 @@ Shape<ThingModel> thingShape =
         .Implementing(KnownFqns.IThing)
         .MustBePartial()
         .MustBeSealed()
-        .Attributes(KnownFqns.Widget, min: 1)
-            .GenericTypeArg(0)
-                .MustImplement(KnownFqns.IWidget)
-        .Etch<ThingModel>(t => new ThingModel(t.Fqn));
+        .Attributes(KnownFqns.Widget, min: 1, configure: widget => widget
+            .GenericTypeArg(0, arg => arg
+                .MustImplement(KnownFqns.IWidget)))
+        .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
 ```
 
-### Query-comprehension form
-
-Reads like LINQ. Good for multi-join queries where several foci need to be in scope at the same time (for cross-focus equality, or for building a model from multiple navigated positions).
+A Shape over a single type also works as a query expression. `where` adds a check and `select` is the projection:
 
 ```csharp
-Shape<ThingWidgetContract> contract =
-    from thing  in Stencil.ExposeAnyType().Implementing(KnownFqns.IThing)
-    from widget in thing.Attributes(KnownFqns.Widget)
-    from w      in widget.GenericTypeArg(0).AsTypeShape()
-                     .MustImplement(KnownFqns.IWidget)
-    from handler in w.Attributes(KnownFqns.HandledBy)
-    from h      in handler.GenericTypeArg(0).AsTypeShape()
-    where h.Members(m => m is IMethodSymbol)
-           .Any(m => m.Attributes(KnownFqns.Handles)
-                      .Any(a => a.GenericTypeArg(0).SymbolEquals(w)))
-    select new ThingWidgetContract(thing.Model, w.Model, h.Model);
+Shape<ThingModel> thingShape =
+    from thing in Stencil.ExposeRecord().MustBePartial()
+    where thing.Fqn.StartsWith("Things.")
+    select new ThingModel(thing.Symbol.Name, thing.Fqn);
 ```
 
-Every `from` is a lens. Every `where` is a predicate. Every `select` is a projection. The DSL's verbs are the LINQ verbs exactly — `SelectMany`, `Where`, `Select` — so this desugars without wrappers.
+A query with more than one `from` isn't supported. Use lens callbacks to move between positions.
 
 ---
 
@@ -142,23 +129,22 @@ Without a `min`, a zero-hit lens silently passes (sub-Shape applies to zero rows
 
 ### Rule 3 — Disjunction wraps alternative Shapes.
 
-`Shape.OneOf(A, B, …)` passes if any alternative passes. When all fail, it reports one fused diagnostic that lists every unsatisfied expectation. Use this when a declaration may legitimately take one of several forms.
+`Stencil.OneOf(A, B, …)` passes if any alternative passes. When all fail, it reports one fused diagnostic that lists every unsatisfied expectation. Use this when a declaration may legitimately take one of several forms.
 
 ```csharp
-Shape<Foo> s = Stencil.ExposeAnyType()
-    .WithAttribute(KnownFqns.Foo)
-    .OneOf(
-        x => x.MustBeRecordStruct().MustBeReadOnly(),
-        x => x.MustBeAbstract().MustBeRecord());
+Shape<ThingModel> shape = Stencil.OneOf(
+        Stencil.ExposeRecordStruct().MustBeReadOnly(),
+        Stencil.ExposeRecord().MustBeAbstract())
+    .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
 ```
 
 ### Rule 4 — Quantifiers express intent over lens output.
 
-`All(lens, sub)` is the default and is usually implicit in a chain. `Any(lens, sub)` and `None(lens, sub)` make "at least one" and "none of" explicit. Reach for them when *which* sub-focus matches matters, or when you're testing for the absence of something.
+A lens takes a `quantifier` argument. `Quantifier.All` is the default. `Quantifier.Any` and `Quantifier.None` mean "at least one" and "none of". Reach for them when *which* sub-focus matches matters, or when you're testing for the absence of something.
 
-### Rule 5 — Cross-focus predicates need two foci in scope.
+### Rule 5 — Comparing two positions needs a custom check.
 
-Comparisons between two navigated positions (e.g. *"the `[Handles<E>]` type argument on the handler must be the same event we came from"*) require the query-comprehension form so both foci are captured as named variables, then a `SymbolEquals(a, b)` predicate in the `where` clause.
+A lens callback sees only its own position. To compare two of them, such as *"the `[Handles<E>]` type argument on the handler must be the same event we came from"*, use `Check(...)` on the type and read both from its symbol. To match types across two Shapes by key, use a [Prism](glossary.md#prism).
 
 ### Rule 6 — The terminal is always a projection.
 
@@ -176,11 +162,13 @@ Produces a `DiagnosticAnalyzer`. Reads every `ShapedSymbol.Violations` and repor
 
 ### `ToProvider(context)`
 
-Produces an `IncrementalValuesProvider<ShapedSymbol<TModel>>` for use inside an `IIncrementalGenerator`. Typically filters to violation-free rows, then feeds `RegisterSourceOutput`. The violations are unused.
+Produces an `IncrementalValuesProvider<ShapedSymbol<TModel>>` for use inside an `IIncrementalGenerator`. Each row carries the model, its location and its violations. Filter on `Violations` to skip types that break a rule.
+
+A row includes its source position, so moving a type within its file re-runs whatever reads the row. End with `.Select((row, _) => row.Model)` after filtering, or use `ToModelProvider(context)` when you don't need the violations.
 
 ### Ink
 
-Produces a `CodeFixProvider`. For each diagnostic the analyzer reports, Ink applies a fix — either a built-in `FixKind` (twenty-one catalogued kinds: `MakePartial`, `AddAttribute`, `RemoveModifier`, etc.) or a `FixKind.Custom` paired with a registered rewrite delegate.
+Produces a `CodeFixProvider`. For each diagnostic the analyzer reports, Ink applies a fix — either a built-in `FixKind`, such as `AddPartialModifier` or `AddAttribute`, or a `FixKind.Custom` paired with a registered rewrite delegate.
 
 ### The three are independent.
 
@@ -188,52 +176,62 @@ You can ship any subset. An analyzer without fixers, a generator without an anal
 
 ---
 
-## What a Full Query Looks Like
+## A Complete Example
 
-Here is the shape of a representative end-to-end analyzer + generator, written against a generic `IThing` / `[Widget<T>]` domain.
+An analyzer and a generator from one Shape, for a generic `IThing` / `[Widget<T>("name")]` domain. This code is compiled and run by `DslDocumentationTests`.
 
 ```csharp
+public sealed record ThingModel(string Name, string Fqn);
+
 public static class ThingShape
 {
     public static readonly Shape<ThingModel> Shape =
-        from thing   in Stencil.ExposeAnyType()
-                            .Implementing(KnownFqns.IThing)
-                            .MustBePartial()                                // SCRIBE001
-                            .MustBeSealed()                                 // SCRIBE002
-        from widget  in thing.Attributes(KnownFqns.Widget, min: 1)          // WIDGET101
-        from arg     in widget.GenericTypeArg(0).AsTypeShape()
-                            .MustImplement(KnownFqns.IWidget)               // WIDGET102
-        from ctor    in widget.ConstructorArg<string>(0)
-                            .MustSatisfy(s => !string.IsNullOrEmpty(s))     // WIDGET103
-        select new ThingModel(thing.Fqn, arg.Fqn, ctor.Value);
+        Stencil.ExposeAnyType()
+            .Implementing(KnownFqns.IThing)
+            .MustBePartial()
+            .MustBeSealed()
+            .Attributes(
+                KnownFqns.Widget,
+                min: 1,
+                presenceSpec: new DiagnosticSpec(Id: "WIDGET101"),
+                configure: widget => widget
+                    .GenericTypeArg(0, arg => arg
+                        .MustImplement(KnownFqns.IWidget, new DiagnosticSpec(Id: "WIDGET102")))
+                    .ConstructorArg<string>(0, name => name
+                        .MustNotBeEmpty(new DiagnosticSpec(Id: "WIDGET103"))))
+            .Etch<ThingModel>(static (in ShapeEtchContext ctx) => new ThingModel(ctx.Symbol.Name, ctx.Fqn));
 }
 
-// Analyzer
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ThingAnalyzer : DiagnosticAnalyzer
 {
-    public override void Initialize(AnalysisContext ctx) => ThingShape.Shape.ToAnalyzer().Register(ctx);
-    // Supported descriptors derived from the Shape
+    private readonly DiagnosticAnalyzer _shape = ThingShape.Shape.ToAnalyzer();
+
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => _shape.SupportedDiagnostics;
+
+    public override void Initialize(AnalysisContext context) => _shape.Initialize(context);
 }
 
-// Generator
 [Generator]
 public sealed class ThingGenerator : IIncrementalGenerator
 {
-    public void Initialize(IncrementalGeneratorInitializationContext ctx)
+    public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        IncrementalValuesProvider<ShapedSymbol<ThingModel>> things = ThingShape.Shape.ToProvider(ctx);
-        ctx.RegisterSourceOutput(things, (spc, thing) =>
+        var things = ThingShape.Shape.ToProvider(context)
+            .Where(static thing => thing.Violations.Count == 0)
+            .Select(static (thing, _) => thing.Model);
+
+        context.RegisterSourceOutput(things, static (spc, thing) =>
         {
-            Quill quill = Quill.Begin($"global::{thing.Model.Fqn}Dispatcher");
-            // …emit code using thing.Model…
-            spc.AddSource(thing.Model.Fqn + ".g.cs", quill.Inscribe());
+            var q = new Quill();
+            q.Line($"internal static class {thing.Name}Dispatcher;");
+            spc.AddSource(thing.Fqn + ".g.cs", q.Inscribe());
         });
     }
 }
 ```
 
-One Shape, one model, two consumers. Every diagnostic surfaces at the right span (the `[Widget<>]` argument for WIDGET102, the constructor argument for WIDGET103). The generator emits code only for rows whose Shape passed.
+The analyzer reports `WIDGET101` when there is no `[Widget<T>]`, `WIDGET102` on the type argument when it doesn't implement `IWidget`, and `WIDGET103` on an empty name. The generator emits code only for types that pass.
 
 ---
 
@@ -243,7 +241,7 @@ Three properties make the DSL composable at any depth.
 
 1. **Every focus is equatable.** Roslyn symbols are not stable across compilations; foci wrap them with identity derived from fully-qualified names plus syntax spans. The incremental pipeline can cache on focus equality.
 2. **Every lens carries a location-propagation function.** Violations reported at a deeply-nested focus squiggle at the right source span without the query author having to pass locations manually.
-3. **Every Shape is pure and immutable.** No hidden state, no order dependency between chained calls. Shapes can be composed, stored in `static readonly` fields, and shared across analyzers/generators.
+3. **A finished Shape can be shared.** `Etch` copies the checks, so the resulting `Shape<TModel>` can live in a `static readonly` field and serve an analyzer and a generator. The builder before `Etch` is mutable: two Shapes built from one saved builder share their checks.
 
 The engine underneath is Roslyn's `IncrementalValuesProvider` plus equatable-value plumbing. The engine is already stable; the DSL is the surface that lets you author against it declaratively.
 

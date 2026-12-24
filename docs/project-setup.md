@@ -13,7 +13,7 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.3.0"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
   }
 }
 ```
@@ -22,6 +22,9 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
+  <PropertyGroup>
+    <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
@@ -29,7 +32,16 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 </Project>
 ```
 
-That's it. The SDK sets all required properties, includes `Stubs.cs` polyfills, and configures analyzer packaging automatically.
+`ScribeSdkProjectType` is required. It says what the project ships as:
+
+| Type | Use it for |
+| --- | --- |
+| `Library` | A library with its own package. List analyzer projects as `<ScribeCompanion Include="..." />` to ship them inside it. |
+| `Companion` | An analyzer, generator or code fixer that ships inside a Library's package |
+| `Analyzer` | An analyzer, generator or code fixer with its own package |
+| `Meta` | A generator used only inside its own solution |
+
+The SDK sets all required properties, includes `Stubs.cs` polyfills, and configures analyzer packaging automatically.
 
 ### What the SDK provides
 
@@ -45,7 +57,7 @@ That's it. The SDK sets all required properties, includes `Stubs.cs` polyfills, 
 | `Nullable` | `enable` | Null-safety |
 | `CopyLocalLockFileAssemblies` | `true` | Enables private dependency bundling |
 
-All defaults are set in the early phase (`Sdk.props`) and can be overridden in your `.csproj`. Packaging targets (analyzer DLL placement, dependency bundling) are enforced by the SDK and cannot be overridden.
+You can override these in your `.csproj`, except `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies`. The SDK sets those itself, because the packaging of analyzers depends on them. They don't apply to a `Library`.
 
 ### Stubs.cs opt-out
 
@@ -72,8 +84,6 @@ The SDK auto-includes `Stubs.cs` polyfills. If you provide your own, opt out:
 If you prefer not to use the SDK, configure your project manually.
 
 Roslyn analyzers and source generators must target **netstandard2.0** — this is a hard requirement from the compiler host.
-
-> **Note:** `Scribe.csproj` itself stays on `Microsoft.NET.Sdk` because it *produces* the Scribe runtime DLL — the Sdk cannot consume the package it ships. This is the one project in the Scribe repo that deliberately diverges from the SDK pattern; all other analyzer/generator projects in the repo (and every consumer downstream) should use `BulletsForHumanity.Scribe.Sdk`.
 
 ### Minimal .csproj
 
@@ -146,16 +156,15 @@ For test projects that instantiate generators directly via `CSharpGeneratorDrive
 
 ---
 
-## Solution-Local Analyzers
+## Solution-Local Generators
 
-If your analyzer or generator lives inside the same solution it serves (and is not published to NuGet), the Scribe SDK can auto-pack it on build and make it available to other projects in the solution via standard `PackageReference`.
-
-Set `ScribeSolutionAnalyzer=true` in your analyzer `.csproj`:
+For a generator or analyzer that only serves its own solution, set the project type to `Meta`:
 
 ```xml
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
   <PropertyGroup>
-    <ScribeSolutionAnalyzer>true</ScribeSolutionAnalyzer>
+    <ScribeSdkProjectType>Meta</ScribeSdkProjectType>
+    <PackageId>MyOrg.MyMeta</PackageId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
@@ -164,13 +173,11 @@ Set `ScribeSolutionAnalyzer=true` in your analyzer `.csproj`:
 </Project>
 ```
 
-Consuming projects reference it like any NuGet package (the version is managed automatically via an override file):
+Reference it from the projects that use it:
 
 ```xml
-<PackageReference Include="MyAnalyzer" />
+<ProjectReference Include="..\MyMeta\MyMeta.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 ```
-
-See [Solution-Local Analyzers](solution-local-analyzers.md) for the complete setup guide, including consumer-side `Directory.Build.props` and `.targets` configuration.
 
 ---
 

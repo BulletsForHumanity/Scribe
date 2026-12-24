@@ -1,6 +1,6 @@
 # How the Infrastructure Works
 
-Internal architecture of Scribe's build infrastructure — the Scribe SDK, Solution-Local Analyzer, and LocalDev systems. Read this if you're contributing to Scribe or want to understand the MSBuild mechanics.
+Internal architecture of Scribe's build infrastructure — the Scribe SDK and LocalDev. Read this if you're contributing to Scribe or want to understand the MSBuild mechanics.
 
 For setup instructions, see [Project Setup & Infrastructure](project-setup.md).
 
@@ -12,16 +12,24 @@ The Scribe SDK (`BulletsForHumanity.Scribe.Sdk`) is a custom MSBuild SDK that wr
 
 ### Package Layout
 
-```csharp
+```text
 BulletsForHumanity.Scribe.Sdk.nupkg
   Sdk/
-    Sdk.props               <- Chains to Microsoft.NET.Sdk, sets analyzer defaults
-    Sdk.targets             <- Auto-includes Stubs.cs, defines packaging targets
+    Sdk.props               <- Chains to Microsoft.NET.Sdk, imports the defaults and LocalDev
+    Sdk.targets             <- Chains to Microsoft.NET.Sdk, imports the phases below
+    Phases/
+      Defaults.props          <- Defaults for every project type
+      Classification.targets  <- Turns ScribeSdkProjectType into internal flags
+      Validation.targets      <- Fails the build when the type is missing or unknown
+      Stubs.targets           <- Adds Stubs.cs
+      Library.targets         <- Embeds Companions into the Library's package
+      Companion.targets       <- Lists the DLLs a Library embeds
+      Analyzer.targets        <- Packs a standalone analyzer
+      Meta.targets            <- Packs a solution-local generator
+      MetaConsumer.targets    <- Resolves ScribeMeta items
   build/
     Scribe.LocalDev.props   <- Shared LocalDev infrastructure (early phase)
     Scribe.LocalDev.targets <- Shared LocalDev infrastructure (late phase)
-    Scribe.SolutionAnalyzer.props   <- Solution-local analyzer support (early phase)
-    Scribe.SolutionAnalyzer.targets <- Solution-local analyzer support (late phase)
   content/
     Stubs.cs                <- netstandard2.0 polyfills, injected as Compile item
 ```
@@ -33,93 +41,29 @@ MSBuild resolves custom SDKs from NuGet packages that contain `Sdk/Sdk.props` an
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.3.0"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
   }
 }
 ```
 
 ### Sdk.props (Early Phase)
 
-Runs before the project file is evaluated. Sets overridable defaults:
+Runs before the project file is evaluated:
 
 1. **Chains to `Microsoft.NET.Sdk`** via `<Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />`
-2. **Sets analyzer project defaults**: `TargetFramework=netstandard2.0`, `LangVersion=14`, `EnforceExtendedAnalyzerRules=true`, `IncludeBuildOutput=false`, `PackageType=Analyzer`, embedded PDB, nullable enabled
-3. **Initialises `ScribeSdkIncludeStubs`** to `true` (opt-out via `<ScribeSdkIncludeStubs>false</ScribeSdkIncludeStubs>`)
-4. **Imports `Scribe.SolutionAnalyzer.props`** for solution-local analyzer auto-pack configuration
-5. **Imports `Scribe.LocalDev.props`** for sentinel file detection and local NuGet source registration
-
-All properties can be overridden by the consuming `.csproj` because they're set in the early phase.
+2. **Imports `Defaults.props`**, which sets the defaults that apply to every project type: `TargetFramework=netstandard2.0`, `LangVersion=14`, `EnforceExtendedAnalyzerRules=true`, embedded PDB, nullable enabled. Each one is set only when it's empty.
+3. **Imports `Scribe.LocalDev.props`** for sentinel file detection and local NuGet source registration
 
 ### Sdk.targets (Late Phase)
 
-Runs after the project file. Enforces packaging behaviour:
+Runs after the project file, because `ScribeSdkProjectType` is only known then:
 
 1. **Chains to `Microsoft.NET.Sdk`** targets
-2. **Auto-includes `Stubs.cs`** as a `Compile` item with `Link="Generated\Stubs.cs"` (invisible in Solution Explorer). Guarded by `ScribeSdkIncludeStubs=true`.
-3. **`_ScribeSdkAddAnalyzerDlls` target**: Places the analyzer DLL into `analyzers/dotnet/cs/` in the NuGet package
-4. **`_ScribeSdkAddAnalyzerDependencies` target**: Bundles private NuGet dependencies alongside the analyzer DLL. Excludes `Microsoft.CodeAnalysis.*` DLLs (provided by the compiler host).
-5. **Sets `CopyLocalLockFileAssemblies=true`** to enable dependency bundling
-6. **Imports `Scribe.SolutionAnalyzer.targets`** for solution-local override file generation
-7. **Imports `Scribe.LocalDev.targets`** for version override wildcard import
-
----
-
-## Solution-Local Analyzer
-
-The Solution-Local Analyzer infrastructure enables intra-solution analyzer development — analyzers that live inside the same solution as the projects they serve, without publishing to NuGet. It uses the **same mechanism** as LocalDev (version override files + NuGet source registration) but scoped to a single solution.
-
-For setup instructions, see [Solution-Local Analyzers](solution-local-analyzers.md).
-
-### File Layout
-
-```csharp
-Scribe/build/
-  Scribe.SolutionAnalyzer.props    <- Configuration (early phase)
-  Scribe.SolutionAnalyzer.targets  <- Override file generation (late phase)
-```
-
-### Props Phase (Early)
-
-`Scribe.SolutionAnalyzer.props` runs when `ScribeSolutionAnalyzer=true`:
-
-1. **Generates a timestamp version** `0.0.0-dev.yyyyMMddHHmmss` — forces Visual Studio to reload analyzers on every build
-2. **Disables NBGV** (`NerdbankGitVersioningEnabled=false`) — version is managed by the SDK
-3. **Enables auto-pack** via `GeneratePackageOnBuild=true`
-4. **Normalises `$(ArtifactsPath)`** to a guaranteed trailing separator (`_ScribeSaArtifactsDir`) for safe path concatenation
-5. **Redirects pack output** to `$(ArtifactsPath)packages/`
-6. **Registers as NuGet source** via `RestoreAdditionalProjectSources` (for the analyzer project itself)
-
-### Targets Phase (Late)
-
-`Scribe.SolutionAnalyzer.targets` defines one target:
-
-**`_ScribeSolutionAnalyzerOverride`** — Runs after Pack. Reads `$(NuGetPackageVersion)` (falling back to `$(PackageVersion)`) and generates a `.Directory.Packages.targets` file in `$(ArtifactsPath)` containing a `PackageVersion Update` entry:
-
-```xml
-<Project>
-  <!-- Auto-generated by Scribe SolutionAnalyzer — do not edit. -->
-  <ItemGroup>
-    <PackageVersion Update="MyAnalyzer" Version="0.0.0-dev.20260406054112" />
-  </ItemGroup>
-</Project>
-```
-
-Consuming projects import this file via wildcard from `$(ArtifactsPath)` in their `Directory.Build.targets`. This is the same pattern as LocalDev's `_ScribeLocalDevOverride` target.
-
-### Relationship to LocalDev
-
-Solution-Local Analyzer and LocalDev use the same underlying mechanism but at different scopes:
-
-| Concern | LocalDev | Solution-Local Analyzer |
-| --------- | ---------- | ------------------------ |
-| Scope | Cross-repo | Intra-solution |
-| Trigger | `.<producer>.scribe` sentinel (e.g. `.scribe.scribe`, `.hermetic.scribe`) | `ScribeSolutionAnalyzer=true` |
-| Version | NBGV + timestamp suffix | Timestamp-only (`0.0.0-dev.yyyyMMddHHmmss`) |
-| Override files | Generated `.Directory.Packages.targets` | Same — generated `.Directory.Packages.targets` |
-| Package directory | Shared `$(ScribeRoot)/.artifacts/packages/` | Solution `$(ArtifactsPath)packages/` |
-| Override file location | `$(ScribeRoot)/.artifacts/` | `$(ArtifactsPath)` |
-
-Both features are independent and can coexist. A solution can have solution-local analyzers and also participate in a LocalDev chain.
+2. **Classifies and validates** `ScribeSdkProjectType`
+3. **Adds `Stubs.cs`** as a `Compile` item, unless `ScribeSdkIncludeStubs` is `false`
+4. **Imports the phase for the project's type.** It sets `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies` where that type needs them, and places the analyzer DLL and its private NuGet dependencies in `analyzers/dotnet/cs/`. `Microsoft.CodeAnalysis.*` DLLs are left out, because the compiler host provides them.
+5. **Imports `MetaConsumer.targets`**, which resolves `ScribeMeta` items
+6. **Imports `Scribe.LocalDev.targets`** for version override imports and local pack support
 
 ---
 
@@ -334,7 +278,7 @@ The stamp ensures:
 - Versions are human-readable
 - No collision with published NuGet versions
 
-Consumers (still typical Mish-style projects) need NOT add their own version-suffix target. If you have one inherited from older Scribe versions, you can delete it; the per-pack stamp now lives where it belongs — next to the pack itself.
+Consumers need NOT add their own version-suffix target. If you have one inherited from older Scribe versions, you can delete it; the per-pack stamp now lives where it belongs — next to the pack itself.
 
 ---
 
