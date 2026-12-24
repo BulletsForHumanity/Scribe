@@ -8,7 +8,8 @@ obj/
 
 # IDE
 .vs/
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 *.user
 *.suo
 *.userprefs

@@ -1,0 +1,8 @@
+# Generated from .mcp.json. Edit that file, then run: dotnet run eng/sync-agents.cs
+
+# Codex cuts off AGENTS.md after 32 KiB by default.
+project_doc_max_bytes = 131072
+
+[mcp_servers.roslyn-codelens]
+command = "dotnet"
+args = ["dnx", "RoslynCodeLens.Mcp@2.25.5", "--yes", "--", "Scribe.slnx"]

@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "roslyn-codelens": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "dnx",
+        "RoslynCodeLens.Mcp@2.25.5",
+        "--yes",
+        "--",
+        "Scribe.slnx"
+      ]
+    }
+  }
+}
