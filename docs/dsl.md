@@ -2,7 +2,7 @@
 
 A shape describes some of the code in a project: which types or members you mean, and what has to be true of them. You write it once. Scribe turns it into an analyzer, code fixes and the input of a generator.
 
-Terms are in the [Glossary](glossary.md). For writing the generated code, see [Writing Generators](writing-generators.md).
+Terms are in the [Glossary](glossary.md). For writing the generated code, see [Writing Generators](writing-generators.md). For complete examples, see the [Gallery](gallery.md).
 
 The C# examples on this page belong to one library, for commands, events and their handlers. `DslDocumentationTests` compiles and runs them together.
 

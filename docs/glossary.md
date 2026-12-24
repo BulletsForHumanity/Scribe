@@ -149,6 +149,7 @@ The MSBuild SDK that configures analyzer/generator projects with zero boilerplat
 | About | Page |
 | --- | --- |
 | Shapes, rules, relations | [dsl.md](dsl.md) |
+| Complete examples | [gallery.md](gallery.md) |
 | Generators, marked methods, conditions, ready-made implementations | [writing-generators.md](writing-generators.md) |
 | Quill | [quill-reference.md](quill-reference.md), [architecture-quill.md](architecture-quill.md) |
 | Project settings, LocalDev | [project-setup.md](project-setup.md) |
