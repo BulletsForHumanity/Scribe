@@ -15,7 +15,7 @@ public class CountingRulesTests
     [Fact]
     public Task Too_few_is_reported_on_the_container_and_too_many_on_each_one() =>
         Check(
-            Stencil.Types().MustHaveExactly(1, "T1", s_open),
+            Stencil.Types().MustHaveExactly(1, s_open, "T1"),
             """
             class {|T1:None|} { }
             class One { void Open() { } }
@@ -25,37 +25,37 @@ public class CountingRulesTests
     [Fact]
     public Task Several_shapes_are_counted_together() =>
         Check(
-            Stencil.Types().MustHaveAtLeast(2, "T1", s_open, s_close),
+            Stencil.Types().MustHaveAtLeast(2, s_open, s_close, "T1"),
             "class {|T1:A|} { void Open() { } } class B { void Open() { } void Close() { } }");
 
     [Fact]
     public Task A_symbol_that_matches_two_shapes_counts_once() =>
         Check(
-            Stencil.Types().MustHaveAtLeast(2, "T1", s_open, Stencil.Methods()),
+            Stencil.Types().MustHaveAtLeast(2, s_open, Stencil.Methods(), "T1"),
             "class {|T1:A|} { void Open() { } }");
 
     [Fact]
     public Task At_most_allows_none() =>
         Check(
-            Stencil.Types().MustHaveAtMost(1, "T1", s_open),
+            Stencil.Types().MustHaveAtMost(1, s_open, "T1"),
             "class A { } class B { void {|T1:Open|}() { } void {|T1:Open2|}() { } }");
 
     [Fact]
     public Task Between_checks_both_ends() =>
         Check(
-            Stencil.Types().OfKind(TypeKinds.Enum).MustHaveBetween(1, 2, "T1", Stencil.EnumMembers()),
+            Stencil.Types().OfKind(TypeKinds.Enum).MustHaveBetween(1, 2, Stencil.EnumMembers(), "T1"),
             "enum {|T1:A|} { } enum B { X, Y } enum C { {|T1:X|}, {|T1:Y|}, {|T1:Z|} }");
 
     [Fact]
     public Task Not_have_forbids() =>
         Check(
-            Stencil.Constructors().MustNotHave("T1", Stencil.Parameters().OfType("System.Random")),
+            Stencil.Constructors().MustNotHave(Stencil.Parameters().OfType("System.Random"), "T1"),
             "class A(System.Random {|T1:random|}, int count); class B { B(int a) { } }");
 
     [Fact]
     public Task Have_all_reports_each_missing_kind() =>
         Check(
-            Stencil.Types().MustHaveAll("T1", s_open, s_close),
+            Stencil.Types().MustHaveAll(s_open, s_close, "T1"),
             """
             class {|T1:{|T1:Neither|}|} { }
             class {|T1:Half|} { void Open() { } }
@@ -65,7 +65,7 @@ public class CountingRulesTests
     [Fact]
     public Task Exactly_one_counts_every_alternative_together() =>
         Check(
-            Stencil.Types().MustHaveExactly(1, "T1", s_open, s_close),
+            Stencil.Types().MustHaveExactly(1, s_open, s_close, "T1"),
             """
             class {|T1:Neither|} { }
             class Opens { void Open() { } }
@@ -76,16 +76,16 @@ public class CountingRulesTests
     public Task Nested_types_and_type_parameters_count() =>
         Check(
             Stencil.Types().Named("^Outer")
-                .MustHaveExactly(1, "T1", Stencil.Types().Named("^Handler$"))
-                .MustNotHave("T2", Stencil.TypeParameters()),
+                .MustHaveExactly(1, Stencil.Types().Named("^Handler$"), "T1")
+                .MustNotHave(Stencil.TypeParameters(), "T2"),
             "class OuterA { class Handler { } } class {|T1:OuterB|}<{|T2:T|}> { class Other { } }");
 
     [Fact]
     public Task Inherited_members_count_when_asked_for() =>
         Check(
             Stencil.Types().Named("^Child$")
-                .MustHaveExactly(1, "T1", s_open)
-                .MustHaveExactly(1, "T2", s_open.IncludingInherited()),
+                .MustHaveExactly(1, s_open, "T1")
+                .MustHaveExactly(1, s_open.IncludingInherited(), "T2"),
             "class Base { protected void Open() { } } class {|T1:Child|} : Base { }");
 
     [Theory]

@@ -53,18 +53,20 @@ public class ShapeCodeFixProvider : CodeFixProvider
         foreach (var diagnostic in context.Diagnostics)
         {
             var node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
-            if (_fixes.For(diagnostic) is not var (fix, key)
-                || fix.Title(diagnostic, node) is not { } title
-                || (diagnostic.Id == ShapeFixes.MissingType
-                    && await ((CreateTypeFix)fix).FindDraftAsync(context.Document, node, context.CancellationToken)
-                        .ConfigureAwait(false) is null))
+            foreach (var (fix, key) in _fixes.AllFor(diagnostic))
             {
-                continue;
-            }
+                if (fix.Title(diagnostic, node) is not { } title
+                    || (diagnostic.Id == ShapeFixes.MissingType
+                        && await ((CreateTypeFix)fix).FindDraftAsync(context.Document, node, context.CancellationToken)
+                            .ConfigureAwait(false) is null))
+                {
+                    continue;
+                }
 
-            context.RegisterCodeFix(
-                CodeAction.Create(title, ct => fix.FixAsync(context.Document, node, diagnostic, ct), key),
-                diagnostic);
+                context.RegisterCodeFix(
+                    CodeAction.Create(title, ct => fix.FixAsync(context.Document, node, diagnostic, ct), key),
+                    diagnostic);
+            }
         }
     }
 }

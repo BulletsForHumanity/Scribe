@@ -19,7 +19,7 @@ public class ConditionsTests
     [Fact]
     public Task A_rule_can_depend_on_what_a_type_has() =>
         Check(
-            Stencil.Types().When(type => type.Having(s_open), then => then.MustHaveExactly(1, "T1", s_close)),
+            Stencil.Types().When(type => type.Having(s_open), then => then.MustHaveExactly(1, s_close, "T1")),
             "class {|T1:A|} { void Open() { } } class B { void Open() { } void Close() { } } class C { }");
 
     [Fact]

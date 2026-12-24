@@ -149,7 +149,7 @@ public static class RequestRules
         Handler.RelatedTo(Request, via => via.Interface("Shop.IHandler`1").TypeArgument(0));
 
     public static readonly TypeShape HandledRequest =
-        Request.MustHaveExactly(1, "SHOP011", Handles);
+        Request.MustHaveExactly(1, Handles, "SHOP011");
 }
 ```
 

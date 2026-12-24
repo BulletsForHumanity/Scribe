@@ -113,9 +113,19 @@ internal static class DeclarationEditing
     public static MemberDeclarationSyntax RemoveAttribute(this MemberDeclarationSyntax declaration, string metadataName)
     {
         var name = Written(metadataName);
+        return declaration.RemoveAttributes(attribute => Is(attribute.Name, name) || Is(attribute.Name, name + "Attribute"));
+    }
+
+    /// <summary>Remove exactly this attribute.</summary>
+    public static MemberDeclarationSyntax RemoveAttribute(this MemberDeclarationSyntax declaration, AttributeSyntax attribute) =>
+        declaration.RemoveAttributes(candidate => candidate == attribute);
+
+    private static MemberDeclarationSyntax RemoveAttributes(
+        this MemberDeclarationSyntax declaration, Func<AttributeSyntax, bool> remove)
+    {
         var lists = declaration.AttributeLists
             .Select(list => list.WithAttributes(SyntaxFactory.SeparatedList(
-                list.Attributes.Where(attribute => !Is(attribute.Name, name) && !Is(attribute.Name, name + "Attribute")))))
+                list.Attributes.Where(attribute => !remove(attribute)))))
             .ToList();
         return lists.Sum(static list => list.Attributes.Count) == declaration.AttributeLists.Sum(static list => list.Attributes.Count)
             ? declaration

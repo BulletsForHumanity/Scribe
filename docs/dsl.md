@@ -180,11 +180,11 @@ public static readonly TypeShape Handler =
     Stencil.Types()
         .DerivedFrom("Shop.Handler`1")
         .Concrete()
-        .MustHaveExactly(1, "SHOP1005", s_handleAsync, s_handle)
+        .MustHaveExactly(1, s_handleAsync, s_handle, "SHOP1005")
         .CalledA("handler");
 ```
 
-`FixByAdding` lets a code fix write the missing member. An ID goes before the shapes.
+`FixByAdding` lets a code fix write the missing member. Like everywhere, the ID goes last. With more than four shapes, put them in brackets.
 
 A member shape can also have rules of its own. `DeclaredIn` skips other places, and `MustBeDeclaredIn` reports them:
 
@@ -230,7 +230,7 @@ Relations count like members, from either end. Rules about the link itself go on
 
 ```csharp
 public static readonly TypeShape HandledCommand =
-    Command.MustHaveExactly(1, "SHOP1011", Handles);
+    Command.MustHaveExactly(1, Handles, "SHOP1011");
 
 public static readonly Relation HandlerPlacement =
     Handles.SourceMustBeNestedInTarget("SHOP1012");
@@ -241,7 +241,7 @@ public static readonly Relation HandlerPlacement =
 | `TargetMustMatch()` | What is named has to match the target shape. Otherwise the reference is reported |
 | `MustBeReturnedBy(other)` | The target has to point back |
 | `SourceMustBeNestedInTarget()`, `TargetMustBeNestedInSource()` | One sits inside the other |
-| `MustNotRepeat()` | No target twice from the same source |
+| `MustNotRepeat()` | No target twice from the same source. With several paths, that also means only one of these attributes for each target |
 | `MustNotLoop()` | The links never lead back to the start |
 | `MustBeNamed(target => …)` | The name follows from the target |
 
@@ -264,6 +264,19 @@ public static readonly Relation AppliedBy =
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
 
 In a generator, `Handles.ToProvider(context, …)` gives you the linked pairs.
+
+### In an analyzer of your own
+
+Some rules need more than a shape can say. The shapes can still find the types for them:
+
+| Call | Returns |
+| --- | --- |
+| `Command.IsMatch(symbol, compilation)` | Whether the markers match |
+| `Command.FindIn(compilation)` | Every match in the project. After `IncludingReferences()`, the ones in references too |
+| `Handles.TargetsOf(handler, compilation)` | The commands of a handler |
+| `Handles.SourcesOf(command, compilation)` | The handlers of a command |
+
+The project is searched once for each compilation, so you can ask as often as you like.
 
 ---
 
@@ -305,6 +318,8 @@ public static readonly LambdaShape LostError =
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
 | `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
+
+`On` and `NotInside` take several types or shapes, and any of them will do. In your own messages, `{0}` is what is used. For calls and other uses of a member, the last argument is the type it is used on: `{1}` for `MustNotExist`, `{2}` for the others. So `"'{1}.{0}' writes directly"` becomes `'Store.Save' writes directly`.
 
 These rules see one place at a time and don't follow values through a method.
 
@@ -386,5 +401,5 @@ For code that goes into a method the user marked, for output that depends on a p
 
 ## What it doesn't do
 
-- **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an operation analyzer of your own.
+- **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an [analyzer of your own](#in-an-analyzer-of-your-own).
 - **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.

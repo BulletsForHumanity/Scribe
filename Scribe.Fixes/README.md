@@ -39,6 +39,7 @@ public sealed class WidgetFixes() : ShapeCodeFixProvider(WidgetRules.Widget);
 | `MustHaveAtLeast`, `MustHaveExactly` and the like | Adds the missing member, or creates the missing type |
 | `MustBeReturnedBy` | Adds the attribute, base type or member that points back |
 | `SourceMustBeNestedInTarget` | Moves the type |
+| `MustNotRepeat` with attributes | Removes one of the two. You choose which |
 | `MustBeNamed` on a relation | Renames the type everywhere |
 | Any rule about what a named type looks like | Creates a type that doesn't exist yet, in that shape |
 

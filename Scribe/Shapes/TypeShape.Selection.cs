@@ -186,6 +186,18 @@ public sealed partial class TypeShape
     /// </remarks>
     public TypeShape IncludingReferences() => new(_rules, includesReferences: true, Label);
 
+    /// <summary>
+    ///     Every type that this shape looks at, for an analyzer of your own. Only markers count. After
+    ///     <see cref="IncludingReferences"/>, types from references are in the list too.
+    /// </summary>
+    /// <param name="compilation">The compilation to search. That happens once for each compilation.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    public IReadOnlyList<INamedTypeSymbol> FindIn(Compilation compilation, CancellationToken cancellationToken = default) =>
+        RelationIndex.For(compilation ?? throw new ArgumentNullException(nameof(compilation)))
+            .MatchesOf(Definition, cancellationToken)
+            .Cast<INamedTypeSymbol>()
+            .ToList();
+
     // ───────────────────────────────────────────────────────────────
     //  Model and output
     // ───────────────────────────────────────────────────────────────

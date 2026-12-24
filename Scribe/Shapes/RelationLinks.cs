@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scribe;
 
@@ -20,6 +21,14 @@ internal sealed record RelationLink(ISymbol Source, ISymbol Carrier, INamedTypeS
         Location ?? (ReferenceEquals(Carrier, Source)
             ? null
             : SquiggleLocator.Resolve(Carrier, SquiggleAt.Identifier, CancellationToken.None));
+
+    /// <summary>Whether an attribute names the target.</summary>
+    public bool IsAttribute => Node(CancellationToken.None) is AttributeSyntax;
+
+    /// <summary>What names the target, as it stands in the code: <c>AppliedBy&lt;Order&gt;</c>.</summary>
+    public string Written(CancellationToken ct) => Node(ct)?.ToString() ?? Wording.NameOf(Carrier);
+
+    private SyntaxNode? Node(CancellationToken ct) => Location?.SourceTree?.GetRoot(ct).FindNode(Location.SourceSpan);
 }
 
 /// <summary>How a relation finds its links. Rules don't change it, so every copy of a relation shares one.</summary>
@@ -128,6 +137,7 @@ internal sealed class RelationIndex
 
     private readonly object _gate = new();
     private readonly Dictionary<RelationLinks, ILookup<ISymbol, RelationLink>> _byTarget = new();
+    private readonly Dictionary<ShapeDefinition, List<ISymbol>> _matches = new();
     private readonly Compilation _compilation;
     private List<INamedTypeSymbol>? _types;
 
@@ -145,7 +155,7 @@ internal sealed class RelationIndex
                 return links;
             }
 
-            links = Sources(relation.Source.Definition, ct)
+            links = MatchesOf(relation.Source.Definition, ct)
                 .SelectMany(source => relation.From(source, _compilation, ct))
                 .ToLookup(static link => (ISymbol)link.Target, SymbolEqualityComparer.Default);
             _byTarget.Add(relation, links);
@@ -153,7 +163,21 @@ internal sealed class RelationIndex
         }
     }
 
-    private List<ISymbol> Sources(ShapeDefinition source, CancellationToken ct)
+    /// <summary>Every match of <paramref name="shape"/> in the project, and in references if it includes them.</summary>
+    public IReadOnlyList<ISymbol> MatchesOf(ShapeDefinition shape, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (!_matches.TryGetValue(shape, out var matches))
+            {
+                _matches.Add(shape, matches = Search(shape, ct));
+            }
+
+            return matches;
+        }
+    }
+
+    private List<ISymbol> Search(ShapeDefinition source, CancellationToken ct)
     {
         if (_types is null)
         {

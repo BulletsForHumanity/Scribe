@@ -48,6 +48,36 @@ public class UsageShapeTests
             """);
 
     [Fact]
+    public Task Calls_can_be_on_one_of_several_types() =>
+        Check(
+            Stencil.Calls().On("Shop.IStore", "Shop.ICache").Named("^(Load|Clear)$").MustNotExist("T1"),
+            """
+            namespace Shop { interface ICache { void Clear(); } }
+            class A { void M(IStore i, ICache c) { i.{|T1:Load|}(); c.{|T1:Clear|}(); Clear(); } void Clear() { } }
+            """);
+
+    [Theory]
+    [InlineData("void M(Store s) => s.Append(1);", "Append on Store")]
+    [InlineData("void M(IStore s) => s.AppendAll();", "AppendAll on IStore")]
+    [InlineData("void M() => Extensions.AppendAll(null);", "AppendAll on IStore")]
+    public async Task Messages_can_name_what_it_is_called_on(string code, string expected)
+    {
+        var project = new TestProject(Contracts + "class A { " + code + " }");
+
+        string[] messages =
+        [
+            .. await MessagesAsync(s_append.MustNotExist("T1", "{0} on {1}")),
+            .. await MessagesAsync(s_append.MustBeInside(s_handler, "T1", "{0} on {2}")),
+            .. await MessagesAsync(s_append.Check(static (_, _) => false, "T1", "Title", "{0} on {2}")),
+        ];
+
+        messages.ShouldBe([expected, expected, expected]);
+
+        async Task<IEnumerable<string>> MessagesAsync(CallShape rules) =>
+            (await project.AnalyzeAsync(rules.ToAnalyzer())).Select(static found => found.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public Task Code_has_its_place() =>
         Check(
             s_append.MustBeInside(s_handler, "T1"),

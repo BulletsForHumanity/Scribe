@@ -71,7 +71,7 @@ internal sealed class ShapeFixAllProvider(ShapeFixes fixes) : FixAllProvider
             var document = solution.GetDocument(id)!;
             var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
             if (root?.GetAnnotatedNodes(mark).FirstOrDefault() is { } node
-                && fixes.For(diagnostic) is var (fix, _)
+                && Chosen(diagnostic) is { } fix
                 && fix.Title(diagnostic, node) is not null)
             {
                 solution = await fix.FixAsync(document, node, diagnostic, ct).ConfigureAwait(false);
@@ -79,5 +79,12 @@ internal sealed class ShapeFixAllProvider(ShapeFixes fixes) : FixAllProvider
         }
 
         return solution;
+
+        // The one that was picked in the editor, where a diagnostic has several.
+        IShapeFix? Chosen(Diagnostic diagnostic) =>
+            fixes.AllFor(diagnostic)
+                .OrderByDescending(entry => entry.Key == context.CodeActionEquivalenceKey)
+                .Select(static entry => entry.Fix)
+                .FirstOrDefault();
     }
 }

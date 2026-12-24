@@ -199,6 +199,26 @@ public class RelationFixTests
         (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("Remove [Uses(typeof(Order))]", "[AppliedBy<Order>]")]
+    [InlineData("Remove [AppliedBy<Order>]", "[Uses(typeof(Order))]")]
+    public async Task Either_attribute_of_a_pair_can_go(string title, string left)
+    {
+        var rules = s_appliedBy.MustNotRepeat();
+        var project = Project("/// <summary>Why.</summary>\n[AppliedBy<Order>, Uses(typeof(Order))]\npublic class Placed : IEvent { }")
+            .WithFile("Order.cs", """
+                namespace Shop;
+                public class Order : IAggregate { }
+                [AppliedBy<Order>] [Uses(typeof(Order))] public class Sent : IEvent { }
+                """);
+
+        var changed = await project.FixAllAsync(rules.ToCodeFixes(), rules.ToAnalyzer(), title);
+
+        changed["Shop.cs"].ShouldContain("/// <summary>Why.</summary>\n" + left + "\npublic class Placed", customMessage: changed["Shop.cs"]);
+        changed["Order.cs"].ShouldContain("public class Order : IAggregate { }\n" + left);
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task The_other_side_of_a_relation_is_added_in_its_own_file()
     {

@@ -30,6 +30,36 @@ internal sealed class AddMissingFix : IShapeFix
     }
 }
 
+/// <summary>Removes one of two attributes that name the same type.</summary>
+/// <param name="first">Whether to remove the first one, instead of the one that was reported.</param>
+internal sealed class RemoveRepeatedFix(bool first) : IShapeFix
+{
+    public string? Title(Diagnostic diagnostic, SyntaxNode node) =>
+        Find(diagnostic, node) is { } attribute ? "Remove [" + attribute + "]" : null;
+
+    public async Task<Solution> FixAsync(
+        Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken ct)
+    {
+        var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+        return Find(diagnostic, node) is { Parent.Parent: MemberDeclarationSyntax declaration } attribute
+            ? document.WithSyntaxRoot(root!.ReplaceNode(declaration, declaration.RemoveAttribute(attribute))).Project.Solution
+            : document.Project.Solution;
+    }
+
+    // The first one can be in another part of the type, and then it isn't offered.
+    private AttributeSyntax? Find(Diagnostic diagnostic, SyntaxNode node)
+    {
+        var reported = node.FirstAncestorOrSelf<AttributeSyntax>();
+        return !first
+            ? reported
+            : reported?.FirstAncestorOrSelf<TypeDeclarationSyntax>()?.DescendantNodes()
+                .TakeWhile(other => other != reported)
+                .OfType<AttributeSyntax>()
+                .FirstOrDefault(other => other.ToString() == ShapeFixes.Value(diagnostic, "first")
+                    && other.ToString() != reported.ToString());
+    }
+}
+
 /// <summary>Renames a symbol and everything that refers to it.</summary>
 internal sealed class RenameFix : IShapeFix
 {

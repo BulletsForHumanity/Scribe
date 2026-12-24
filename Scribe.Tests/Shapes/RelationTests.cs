@@ -51,7 +51,7 @@ public class RelationTests
     [Fact]
     public Task Sources_are_counted_on_the_target() =>
         Check(
-            s_command.MustHaveExactly(1, "T1", s_handles),
+            s_command.MustHaveExactly(1, s_handles, "T1"),
             """
             class One : ICommand { } class OneHandler : Handler<One> { }
             class {|T1:None|} : ICommand { }
@@ -62,7 +62,7 @@ public class RelationTests
     [Fact]
     public Task Targets_are_counted_on_the_source() =>
         Check(
-            s_event.MustBeSealed("T2").MustHaveAtLeast(1, "T1", s_appliedBy),
+            s_event.MustBeSealed("T2").MustHaveAtLeast(1, s_appliedBy, "T1"),
             """
             interface A : IAggregate { }
             [AppliedBy<A>] sealed class Fine : IEvent { }
@@ -137,6 +137,43 @@ public class RelationTests
             """);
 
     [Fact]
+    public async Task A_repeated_target_says_where_it_was_named()
+    {
+        var project = new TestProject(Contracts + "class A { } [Needs(typeof(A)), Needs(Also = new[] { typeof(A) })] class B { }");
+
+        (await project.AnalyzeAsync(s_needs.MustNotRepeat("T1", "{0} names {1} in [{2}] and [{3}]").ToAnalyzer()))
+            .ShouldHaveSingleItem().GetMessage(CultureInfo.InvariantCulture)
+            .ShouldBe("B names A in [Needs(typeof(A))] and [Needs(Also = new[] { typeof(A) })]");
+    }
+
+    [Fact]
+    public void Shapes_and_relations_answer_questions()
+    {
+        var library = new TestProject(Contracts.Replace("interface", "public interface").Replace("abstract", "public abstract")
+            + "public class Sold : ICommand { } public class SoldHandler : Handler<Sold> { }").WithAssemblyName("Library");
+        var compilation = new TestProject("""
+            using Shop;
+            class Pay : ICommand { } class PayHandler : Handler<Pay> { } class Other { }
+            class SoldAgain : Handler<Sold> { }
+            """).WithReference(library).ToCompilation();
+        var ct = TestContext.Current.CancellationToken;
+        var everyCommand = s_command.IncludingReferences();
+        var handles = s_handler.IncludingReferences().RelatedTo(everyCommand, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
+        var pay = compilation.GetTypeByMetadataName("Pay")!;
+        var payHandler = compilation.GetTypeByMetadataName("PayHandler")!;
+
+        s_command.IsMatch(pay, compilation).ShouldBeTrue();
+        s_command.IsMatch(payHandler, compilation).ShouldBeFalse();
+        Names(s_command.FindIn(compilation, ct)).ShouldBe(["Pay"]);
+        Names(everyCommand.FindIn(compilation, ct)).ShouldBe(["Pay", "Sold"]);
+        Names(handles.TargetsOf(payHandler, compilation, ct)).ShouldBe(["Pay"]);
+        handles.TargetsOf(pay, compilation, ct).ShouldBeEmpty();
+        Names(handles.SourcesOf(everyCommand.FindIn(compilation, ct)[1], compilation, ct)).ShouldBe(["SoldAgain", "SoldHandler"]);
+
+        static IEnumerable<string> Names(IEnumerable<ISymbol> symbols) => symbols.Select(static symbol => symbol.Name).Order();
+    }
+
+    [Fact]
     public Task A_name_can_depend_on_the_target() =>
         Check(
             s_applies.MustBeNamed(target => "Apply" + target.Name, "T1"),
@@ -192,14 +229,14 @@ public class RelationTests
         };
         var project = new TestProject(Contracts + "partial class Pay : ICommand { } " + source);
 
-        (await project.AnalyzeAsync(s_command.MustNotHave("T1", relation).ToAnalyzer()))
+        (await project.AnalyzeAsync(s_command.MustNotHave(relation, "T1").ToAnalyzer()))
             .ShouldHaveSingleItem().Id.ShouldBe("T1");
     }
 
     [Fact]
     public Task Where_leaves_links_out() =>
         Check(
-            s_command.MustHaveExactly(1, "T1", s_handles.Where((handler, _) => !handler.Name.StartsWith('_'))),
+            s_command.MustHaveExactly(1, s_handles.Where((handler, _) => !handler.Name.StartsWith('_')), "T1"),
             "class {|T1:Pay|} : ICommand { } class _Old : Handler<Pay> { }");
 
     [Fact]
@@ -273,7 +310,7 @@ public class RelationTests
             abstract class Base : IEvent;
             class {|S1:Lost|} : IEvent;
             [AppliedBy<int>] class Added : IEvent;
-            """).AssertDiagnosticsAsync(evt.Concrete().OfKind(TypeKinds.Class).MustHaveAtLeast(1, "S1", appliedBy).ToAnalyzer());
+            """).AssertDiagnosticsAsync(evt.Concrete().OfKind(TypeKinds.Class).MustHaveAtLeast(1, appliedBy, "S1").ToAnalyzer());
     }
 
     [Fact]
