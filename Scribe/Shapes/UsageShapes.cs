@@ -808,7 +808,7 @@ internal sealed class Usage
                 IsCertainIn(conditional.Condition, followed) || IsCertainInAll([conditional.WhenTrue, conditional.WhenFalse]),
             ISwitchOperation { Cases: var cases } choice =>
                 IsCertainIn(choice.Value, followed)
-                || (CoversEveryValue(cases) && IsCertainInAll(cases)),
+                || (CoversEveryValue(choice) && IsCertainInAll(cases)),
             // Without a matching arm it throws.
             ISwitchExpressionOperation choice =>
                 IsCertainIn(choice.Value, followed) || IsCertainInAll(choice.Arms.Select(static arm => arm.Value)),
@@ -838,13 +838,13 @@ internal sealed class Usage
     }
 
     // Without a default, only a switch on a bool is sure to run one of its sections.
-    private static bool CoversEveryValue(IReadOnlyCollection<ISwitchCaseOperation> cases)
+    private static bool CoversEveryValue(ISwitchOperation choice)
     {
-        var clauses = cases.SelectMany(static section => section.Clauses).ToList();
+        var clauses = choice.Cases.SelectMany(static section => section.Clauses).ToList();
         return clauses.Any(static clause => clause.CaseKind == CaseKind.Default)
-            || new object[] { true, false }.All(value => clauses.Any(clause =>
+            || (choice.Value.Type?.SpecialType == SpecialType.System_Boolean && new object[] { true, false }.All(value => clauses.Any(clause =>
                 clause is ISingleValueCaseClauseOperation { Value.ConstantValue: { HasValue: true, Value: var constant } }
-                && value.Equals(constant)));
+                && value.Equals(constant))));
     }
 
     // Called, or handed on as a delegate, which counts as if it ran, like a lambda.

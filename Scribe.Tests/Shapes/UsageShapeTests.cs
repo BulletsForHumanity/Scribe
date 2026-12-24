@@ -326,6 +326,7 @@ public class UsageShapeTests
     [InlineData("System.Action add = Add; void Add() { new {|T1:Added|}(); }")]
     [InlineData("if (yes) { System.Action add = Add; } void Add() { new {|T2:Added|}(); }")]
     [InlineData("switch (yes) { case true: new {|T1:Added|}(); break; case false: new {|T1:Added|}(); break; }")]
+    [InlineData("bool? maybe = yes; switch (maybe) { case true: new {|T2:Added|}(); break; case false: new {|T2:Added|}(); break; }")]
     [InlineData("switch (yes) { case true: goto default; default: new {|T1:Added|}(); break; }")]
     [InlineData("switch (yes) { case true: goto case false; case false: goto case true; default: new {|T2:Added|}(); break; }")]
     [InlineData("if (yes) { new {|T1:Added|}(); } else { if (other is null) { throw new System.Exception(); } else { throw new System.Exception(); } }")]
