@@ -30,14 +30,14 @@ public sealed partial class MethodShape : MemberShape<IMethodSymbol, MethodShape
     ///     <c>MustHaveAtLeast(1, Stencil.Parameters())</c> and the like.
     /// </summary>
     /// <param name="typeNames">Metadata names or C# spellings.</param>
-    public MethodShape MustHaveParameters(params string[] typeNames) => MustHaveParameters(null, typeNames);
+    public MethodShape MustHaveParameters(params string[] typeNames) => MustHaveParameters(typeNames, null);
 
     /// <summary>As <see cref="MustHaveParameters(string[])"/>, with your own diagnostic.</summary>
-    public MethodShape MustHaveParameters(DiagnosticSpec? spec, IReadOnlyList<string> typeNames)
+    public MethodShape MustHaveParameters(IReadOnlyList<string> typeNames, DiagnosticSpec? spec)
     {
         if (typeNames is null || typeNames.Count == 0)
         {
-            throw new ArgumentException("At least one type is needed. For none, use MustHaveNoParameters.", nameof(typeNames));
+            throw new ArgumentException("At least one type is needed. For none, use MustNotHaveParameters.", nameof(typeNames));
         }
 
         var names = typeNames.Select(ValidName).ToArray();

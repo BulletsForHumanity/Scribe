@@ -24,7 +24,7 @@ public class CodeFixTests
         { s_type.MustNotHaveAttribute("System.ObsoleteAttribute"), "// Why.\n[System.Obsolete]\nclass Widget;", "// Why.\nclass Widget;" },
         { s_type.MustImplement("System.IDisposable"), "abstract class Widget\n{\n}", "abstract class Widget : System.IDisposable\n{\n}" },
         { s_type.MustImplement("System.IDisposable"), "abstract class Widget : System.ICloneable\n{\n}", "abstract class Widget : System.ICloneable, System.IDisposable\n{\n}" },
-        { s_type.MustExtend("System.Exception"), "class Widget : System.ICloneable { }", "class Widget : System.Exception, System.ICloneable { }" },
+        { s_type.MustDeriveFrom("System.Exception"), "class Widget : System.ICloneable { }", "class Widget : System.Exception, System.ICloneable { }" },
         { s_type.MustBeRecord(), "/// <summary>Doc.</summary>\nsealed class Widget(int Size) { }", "/// <summary>Doc.</summary>\nsealed record Widget(int Size) { }" },
         { s_type.MustBeRecord(), "readonly struct Widget { }", "readonly record struct Widget { }" },
         { s_type.MustBeValueType(), "public sealed class Widget { }", "public struct Widget { }" },
@@ -51,10 +51,10 @@ public class CodeFixTests
         { s_type.MustBeSealed(), "class Widget { public virtual void Run() { } }" },
         { s_type.MustHaveParameterlessConstructor(), "class Widget(int size) { int Size => size; }" },
         { s_type.MustHaveParameterlessConstructor(), "record Widget(int Size);" },
-        { s_type.MustExtend("System.Exception"), "class Other; class Widget : Other;" },
-        { s_type.MustExtend("System.Exception"), "interface Widget;" },
-        { s_type.MustExtend("System.Exception"), "struct Widget;" },
-        { s_type.MustExtend("System.Exception"), "record Widget;" },
+        { s_type.MustDeriveFrom("System.Exception"), "class Other; class Widget : Other;" },
+        { s_type.MustDeriveFrom("System.Exception"), "interface Widget;" },
+        { s_type.MustDeriveFrom("System.Exception"), "struct Widget;" },
+        { s_type.MustDeriveFrom("System.Exception"), "record Widget;" },
         { s_type.MustBePrivate(), "class Widget;" },
         { s_type.MustBePublic(), "partial class Widget; internal partial class Widget;" },
         { s_type.MustBeStatic(), "class Widget { int _size; }" },
@@ -267,7 +267,7 @@ public class RelationFixTests
     [Fact]
     public async Task The_other_side_of_a_relation_is_added_in_its_own_file()
     {
-        var rules = s_appliedBy.MustBeReturnedBy(s_applies);
+        var rules = s_appliedBy.TargetMustPointBack(s_applies);
 
         var changed = await Project("[AppliedBy<Order>] public class Placed : IEvent { }")
             .WithFile("Order.cs", "namespace Shop;\n\npublic record Order : IAggregate;\n")

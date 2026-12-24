@@ -15,7 +15,7 @@ public sealed partial class Shape<TModel>
     ///     compilation's own types. Runs again when a reference changes, not on every edit.
     /// </summary>
     /// <remarks>
-    ///     <para>The shape needs an <c>Implementing</c>, <c>DerivedFrom</c> or <c>WithAttribute</c> marker.
+    ///     <para>The shape needs an <c>Implementing</c>, <c>DerivedFrom</c> or <c>WithAttribute</c> filter.
     ///     Assemblies that don't use the named type, directly or through another reference, are skipped, which keeps
     ///     this from walking the whole framework.</para>
     ///     <para>Only types that this compilation can access are included. Checks don't run, because
@@ -24,29 +24,29 @@ public sealed partial class Shape<TModel>
     ///     <see langword="null"/>. Don't read <see cref="Compilation.Assembly"/> there: an edit to it
     ///     doesn't run this again.</para>
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The shape has no such marker.</exception>
+    /// <exception cref="InvalidOperationException">The shape has no such filter.</exception>
     public IncrementalValueProvider<EquatableArray<TModel>> ToReferencedProvider(
         IncrementalGeneratorInitializationContext context)
     {
-        var markers = Definition.MarkerTypes;
-        if (markers.IsEmpty)
+        var typeNames = Definition.FilterTypes;
+        if (typeNames.IsEmpty)
         {
             throw new InvalidOperationException(
-                "A shape needs an Implementing, DerivedFrom or WithAttribute marker to read referenced projects.");
+                "A shape needs an Implementing, DerivedFrom or WithAttribute filter to read referenced projects.");
         }
 
         return context.CompilationProvider
             .WithComparer(ReferenceSetComparer.Instance)
-            .Select((compilation, ct) => ReferencedModels(compilation, markers, ct));
+            .Select((compilation, ct) => ReferencedModels(compilation, typeNames, ct));
     }
 
     private EquatableArray<TModel> ReferencedModels(
-        Compilation compilation, ImmutableArray<string> markerNames, CancellationToken ct)
+        Compilation compilation, ImmutableArray<string> typeNames, CancellationToken ct)
     {
         var models = new List<TModel>();
         ReferencedTypes.Visit(
             compilation,
-            markerNames,
+            typeNames,
             type => models.AddRange(Definition.SymbolsOf(type)
                 .Where(symbol =>
                     Definition.AppliesTo(symbol, compilation)

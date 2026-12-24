@@ -3,15 +3,15 @@ using System.Text;
 namespace Scribe;
 
 /// <summary>
-///     Minimal template substitution: replaces <c>{{key}}</c> markers with values.
+///     Minimal template substitution: replaces <c>{{key}}</c> placeholders with values.
 ///     No control flow, no escaping, no nesting — for structural shells only.
 ///     Use variant templates + C# branching for conditional sections.
 /// </summary>
 public static class Template
 {
     /// <summary>
-    ///     Replace all <c>{{key}}</c> markers in <paramref name="template"/> with the corresponding values.
-    ///     Markers inside a value, and markers without a value, are left as they are.
+    ///     Replace all <c>{{key}}</c> placeholders in <paramref name="template"/> with the corresponding values.
+    ///     Placeholders inside a value, and placeholders without a value, are left as they are.
     /// </summary>
     public static string Apply(string template, params (string Key, string Value)[] parameters)
     {
@@ -25,8 +25,8 @@ public static class Template
     }
 
     /// <summary>
-    ///     Replace all <c>{{key}}</c> markers using a dictionary.
-    ///     Markers inside a value, and markers without a value, are left as they are.
+    ///     Replace all <c>{{key}}</c> placeholders using a dictionary.
+    ///     Placeholders inside a value, and placeholders without a value, are left as they are.
     /// </summary>
     public static string Apply(string template, Dictionary<string, string> parameters)
     {
@@ -41,7 +41,7 @@ public static class Template
                 break;
             }
 
-            // A brace before the marker, as in "{{{key}}}", or an unknown marker: try one character on.
+            // A brace before the placeholder, as in "{{{key}}}", or an unknown placeholder: try one character on.
             if (!parameters.TryGetValue(template.Substring(open + 2, close - open - 2), out var value))
             {
                 open = template.IndexOf("{{", open + 1, StringComparison.Ordinal);

@@ -217,7 +217,7 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
 
     /// <summary>
     ///     Look only at members of types that match <paramref name="type"/>, whether they are declared there or
-    ///     only used on one. Only the markers of the shape count.
+    ///     only used on one. Only the filters of the shape count.
     /// </summary>
     /// <param name="type">For example every type that implements an interface.</param>
     /// <param name="otherTypes">More shapes. A match of any of them will do.</param>
@@ -341,7 +341,7 @@ public abstract class TypeUsageShape<TOperation, TSelf> : UsageShape<TOperation,
     {
     }
 
-    /// <summary>Look only at types that match <paramref name="type"/>. Only its markers count.</summary>
+    /// <summary>Look only at types that match <paramref name="type"/>. Only its filters count.</summary>
     public TSelf Of(TypeShape type)
     {
         var definition = (type ?? throw new ArgumentNullException(nameof(type))).Definition;

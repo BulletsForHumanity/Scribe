@@ -155,11 +155,11 @@ public sealed class MarkerAttribute : System.Attribute { }
     }
 
     [Fact]
-    public void MustNotExtend_emits_SCRIBE010_and_encodes_baseClass_for_fix()
+    public void MustNotDeriveFrom_emits_SCRIBE010_and_encodes_baseClass_for_fix()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
-            .MustNotExtend("MyBase")
+            .MustNotDeriveFrom("MyBase")
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
@@ -177,11 +177,11 @@ public class MyBase { }
     }
 
     [Fact]
-    public async Task MustNotExtend_fix_removes_base_class_from_base_list()
+    public async Task MustNotDeriveFrom_fix_removes_base_class_from_base_list()
     {
         var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("MarkerAttribute")
-            .MustNotExtend("MyBase")
+            .MustNotDeriveFrom("MyBase")
             .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"

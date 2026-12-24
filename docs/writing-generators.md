@@ -208,7 +208,7 @@ q.Line("throw new global::System.@ArgumentException(\"bad\");");
 //         using System;
 ```
 
-References without the marker stay as they are. Leave type names that come from the consumer's code unmarked, so that they can't clash. `FillMarkedMethods` and `Implement` do the same with the user's types.
+References without the `@` stay as they are. Leave type names that come from the consumer's code unmarked, so that they can't clash. `FillMarkedMethods` and `Implement` do the same with the user's types.
 
 When two marked types share a short name, Quill leaves both qualified. For shorter output, register each with `q.Alias`:
 

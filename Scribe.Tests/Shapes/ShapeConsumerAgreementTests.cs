@@ -95,7 +95,7 @@ public static class Holder { public sealed class NestedAttribute : System.Attrib
     {
         var shape = Etch(Stencil.Types().OfKind(TypeKinds.Class)
             .MustNotImplement("No.Such.Interface")
-            .MustNotExtend("No.Such.Base"));
+            .MustNotDeriveFrom("No.Such.Base"));
 
         Analyze(shape, "public class A { }").ShouldBeEmpty();
     }

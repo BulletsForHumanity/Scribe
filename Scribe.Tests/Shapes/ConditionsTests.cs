@@ -52,13 +52,13 @@ public class ConditionsTests
             "{|T1:class|} A { void Open() { } void Close() { } } class B { void Open() { } } class C { void Close() { } }");
 
     [Fact]
-    public Task Having_is_a_marker() =>
+    public Task Having_is_a_filter() =>
         Check(
             Stencil.Types().Having(s_open, s_close).MustBeSealed("T1"),
             "{|T1:class|} A { void Open() { } void Close() { } } class B { void Open() { } }");
 
     [Fact]
-    public void Markers_and_rules_have_their_places()
+    public void Filters_and_rules_have_their_places()
     {
         Should.Throw<ArgumentException>(() =>
             Stencil.Types().When(type => type.MustBeSealed(), then => then.MustBePartial()));

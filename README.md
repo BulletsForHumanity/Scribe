@@ -30,7 +30,7 @@ This makes a small rule library by hand: every `IWidget` has to be sealed.
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.13"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.15"
   }
 }
 ```
@@ -44,7 +44,7 @@ This makes a small rule library by hand: every `IWidget` has to be sealed.
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -102,7 +102,7 @@ A minimal generator project without the SDK:
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -258,7 +258,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | [**Skill**](Scribe/skills/scribe/SKILL.md) | Teaches coding agents to use Scribe. It is in the package, and `dotnet-package-skills install` copies it into your repository |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
-| **Template** | Minimal `{{key}}` marker substitution for structural shells |
+| **Template** | Minimal `{{key}}` placeholder substitution for structural shells |
 | **WellKnownFqns** | Full names of common BCL types, for comparing with symbols |
 | **Naming** | PascalCase/kebab-case conversion, string escaping, XML summary extraction |
 | **XmlDoc** | XML documentation extraction and normalisation from Roslyn doc comments |

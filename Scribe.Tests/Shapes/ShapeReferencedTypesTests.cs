@@ -37,7 +37,7 @@ public class ShapeReferencedTypesTests
     }
 
     [Fact]
-    public void A_marker_inherited_from_a_class_in_another_assembly_counts()
+    public void A_filter_inherited_from_a_class_in_another_assembly_counts()
     {
         var contracts = Reference("Contracts", Contracts, asMetadata: true);
         var middle = Reference("Middle", "public abstract class ThingBase : IThing { }", asMetadata: true, contracts);
@@ -70,11 +70,11 @@ public class ShapeReferencedTypesTests
     }
 
     [Fact]
-    public void No_marker_in_the_compilation_means_no_types() =>
+    public void No_filter_in_the_compilation_means_no_types() =>
         Run(Things(), "public class Local { }").All.ShouldBeEmpty();
 
     [Fact]
-    public void A_shape_without_a_marker_is_rejected() =>
+    public void A_shape_without_a_filter_is_rejected() =>
         Should.Throw<InvalidOperationException>(() => Run(ToShape(Stencil.Types().OfKind(TypeKinds.Class)), ""))
             .Message.ShouldContain("Implementing, DerivedFrom or WithAttribute");
 

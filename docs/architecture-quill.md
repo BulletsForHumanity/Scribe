@@ -44,9 +44,9 @@ The most complex part of Quill. Runs as a post-processing step during `Inscribe(
 
 1. **Find** each `global::` reference with a marked type name (`global::System.@Guid.Empty`) and note whether it is inside a literal. `CSharpLiterals` finds the literals. An `@` before a C# keyword is not a marker.
 2. **Collect** the short names that are safe to use. A name is not safe when it is marked in two namespaces, or when it is also an alias, a type the file declares, or a segment of the file's namespace.
-3. **Rewrite** the body. A safe reference outside a literal becomes the short name, and its namespace is added to `_usings`. Any other marked reference only loses its marker.
+3. **Rewrite** the body. A safe reference outside a literal becomes the short name, and its namespace is added to `_usings`. Any other marked reference only loses its `@`.
 
-The marker tells Quill where the namespace ends. The text alone doesn't: in `global::A.B.C`, `B` can be a namespace or a type.
+The `@` tells Quill where the namespace ends. The text alone doesn't: in `global::A.B.C`, `B` can be a namespace or a type.
 
 ### Alias Disambiguation
 

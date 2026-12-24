@@ -89,7 +89,7 @@ public class MemberShapeTests
         new TestProject(Everything).AllowingCompilerErrors().AssertCached(new NamesGenerator(create().Model));
 
     [Fact]
-    public Task Markers_narrow_the_search() =>
+    public Task Filters_narrow_the_search() =>
         new TestProject(Contracts + """
             [Shop.Mark] class Marked
             {
@@ -122,7 +122,7 @@ public class MemberShapeTests
             .MustBeGeneric("T2")
             .MustBeAsync("T4")
             .MustReturn("void", "T5")
-            .MustHaveParameters("T6", ["string", "int[]"])
+            .MustHaveParameters(["string", "int[]"], "T6")
             .ToAnalyzer());
 
     [Fact]

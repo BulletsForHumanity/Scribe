@@ -28,7 +28,7 @@ internal sealed record ShapeRules(
     /// <summary>
     ///     Types of which a matching type has to use at least one, or empty when no filter names a type.
     /// </summary>
-    public ImmutableArray<string> MarkerTypes => SymbolFilter.MarkerTypes(Filters);
+    public ImmutableArray<string> FilterTypes => SymbolFilter.FilterTypes(Filters);
 
     public bool MatchesNode(SyntaxNode node) =>
         (Kinds & TypeKindFacts.KindOf(node)) != 0 && SymbolFilter.MayMatch(Filters, node);

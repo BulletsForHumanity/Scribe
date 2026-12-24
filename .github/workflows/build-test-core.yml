@@ -44,19 +44,18 @@ permissions:
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   build-test:
     name: Build & Test (Core)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           # 8.0.100 has the oldest compiler that Scribe supports. A test builds a small app with it.
           dotnet-version: |
@@ -69,7 +68,7 @@ jobs:
             **/Directory.*.targets
 
       - name: Cache dotnet tools
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.dotnet/tools
           key: ${{ runner.os }}-dotnet-tools-${{ hashFiles('.config/dotnet-tools.json') }}
@@ -113,7 +112,7 @@ jobs:
       - name: Generate coverage report
         if: always()
         continue-on-error: true
-        uses: danielpalme/ReportGenerator-GitHub-Action@5
+        uses: danielpalme/ReportGenerator-GitHub-Action@v5
         with:
           reports: '**/coverage.cobertura.xml'
           targetdir: coveragereport
@@ -128,7 +127,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coveragereport
@@ -138,14 +137,12 @@ jobs:
         run: |
           dotnet pack Scribe/Scribe.csproj             --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Fixes/Scribe.Fixes.csproj --configuration Release --no-build --output .artifacts/packages
-          dotnet pack Scribe.Ink/Scribe.Ink.csproj     --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Templates/Scribe.Templates.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Testing/Scribe.Testing.csproj --configuration Release --no-build --output .artifacts/packages
-          dotnet pack Scribe.Scriptorium/Scribe.Scriptorium.csproj --configuration Release --no-build --output .artifacts/packages
 
       - name: Upload packages
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packages-core
           path: .artifacts/packages/*.nupkg

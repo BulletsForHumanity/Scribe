@@ -83,7 +83,7 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         var blocks = readme[readme.IndexOf("### Step by Step", StringComparison.Ordinal)..].ReplaceLineEndings("\n")
             .Split("```").Where(static (_, index) => index % 2 == 1)
             .Select(static block => block[(block.IndexOf('\n', StringComparison.Ordinal) + 1)..]).ToArray();
-        workspace.Write("Rules/Rules.csproj", blocks[1].Replace("0.6.*", version, StringComparison.Ordinal));
+        workspace.Write("Rules/Rules.csproj", blocks[1].Replace("0.7.*", version, StringComparison.Ordinal));
         workspace.Write("Rules/WidgetRules.cs", blocks[2]);
         workspace.Write(
             "App/App.csproj",

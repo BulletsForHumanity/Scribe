@@ -5,7 +5,7 @@
 | Path | Holds |
 | --- | --- |
 | `Scribe/Quill*.cs` | The source writer. `Quill.Usings.cs` shortens type names marked with `@` |
-| `Scribe/Shapes/` | The Shape DSL. `Stencil.cs` starts a shape, `TypeShape*.cs` and `MemberShapes.cs` hold markers and rules, `Relation.cs` links shapes, `ShapeAnalyzer.cs` runs them |
+| `Scribe/Shapes/` | The Shape DSL. `Stencil.cs` starts a shape, `TypeShape*.cs` and `MemberShapes.cs` hold filters and rules, `Relation.cs` links shapes, `ShapeAnalyzer.cs` runs them |
 | `Scribe/Output/` | Filling marked methods, and output that depends on a condition |
 | `Scribe/Cache/` | Values that are safe to keep in an incremental pipeline: `EquatableArray`, `LocationInfo`, `ReferenceSetComparer` |
 | `Scribe/Attributes/` | Reading attribute data |
@@ -14,7 +14,7 @@
 | `Scribe.Templates/` | The `dotnet new` templates. Packing puts in the version of Scribe, and the SDK version that the quick start in `README.md` names |
 | `Scribe/skills/` | The skill for coding agents that ships in the package. `SkillTests` compiles its examples |
 | `Scribe.Ink/` | Runs in the author's build: analyzers for people who write generators, and the generator behind `[ScribeRules]`. Ships inside the Scribe package. It must not use `Scribe.dll` at run time |
-| `Scribe.Scriptorium/` | Generators that run only while Scribe itself builds. `TypeCheckTable.cs` and `MemberCheckTable.cs` hold the simple `Must*` checks. `MessageOverloadsGenerator.cs` gives every public rule with a `DiagnosticSpec` an overload with an ID and a message, so don't write that by hand |
+| `Scribe.Scriptorium/` | Generators that run only while Scribe itself builds. `TypeCheckTable.cs` and `MemberCheckTable.cs` hold the simple `Must*` checks. `CountingRulesGenerator.cs` writes the overloads that list several shapes before the diagnostic. `MessageOverloadsGenerator.cs` gives every public rule with a `DiagnosticSpec` an overload with an ID and a message, so don't write that by hand |
 
 ## Constraints
 
@@ -25,6 +25,14 @@
 - The DLL names of `Scribe` and `Scribe.Fixes` carry the full version (`Scribe.0.6.4.dll`), which keeps libraries built with different versions apart in one app. Never write such a name down. `docs/architecture-infrastructure.md` explains how it is set.
 - Rule numbers are grouped by topic, and the table is in `docs/dsl.md`, "Rules". Numbers 1 to 899 are for rules that reach the users of a library, 900 to 999 for authors. Never use four digits: a library reserves exactly 1000 IDs for Scribe. Never give a released number to another rule.
 - No reflection at runtime, in Scribe or in the code it generates.
+
+## Two users, one mistake
+
+A library author writes the rules, and the author's users run them. Whatever the author gets wrong has to show up in the author's build.
+
+- **Bad input stops the author's build.** An exception while the rules are created switches off every rule of the class, and the user only sees the warning CS8032. A new argument that can be malformed, such as a pattern, an ID or a count, needs a check in `Scribe.Ink`, as `SCRIBE906` and `SCRIBE907` do.
+- **What matches nothing is silent.** A misspelled type name can't be an error, because the type may live in a package that isn't there. The test kit reports it.
+- **The compiler drops what analyzers found when declarations are broken.** A missing `partial` next to generated code is the usual case. Such an error has to come from the generator, see `ReportMissingPartial`.
 
 ## Incremental pipelines
 
@@ -58,11 +66,13 @@ Measure a change to selection, relations or caching, before and after:
 
 - Emit each type once, even when the user splits it over several files. A second file with the same hint name makes the whole generator fail, and the only sign is the warning CS8785.
 - Repeat the exact kind, such as `record struct`. Leave optional modifiers like `abstract` to the user's part.
+- Two types can differ only in case, or have the same name in two namespaces. `FileName` handles both. A file name you build yourself has to as well.
 - A public property added to a record shows up in its `ToString()`. Implement a helper member explicitly on an interface instead.
 
 ## Quill
 
 - Mark a type to shorten it: `global::System.Text.@StringBuilder`. Quill never touches an unmarked name, and must never guess whether a name is a type.
+- Names from the user's code stay unmarked, also in a signature that Scribe repeats. In the user's project a global using or a type of their own can give `Timer` or `List` a second meaning.
 - When a short name would clash, the full name stays. Correct output beats short output.
 - Holes in interpolated strings are code. String literals and comments are not. A change to name shortening needs a test for each.
 
@@ -71,15 +81,19 @@ Measure a change to selection, relations or caching, before and after:
 - **A simple `Must*` check is a row in `TypeCheckTable.cs` or `MemberCheckTable.cs`.** `Should*`, `Could*` and the overloads are generated from it. Write one by hand only when a row can't express it.
 - Pick a free diagnostic ID in the group of its topic by searching the code for `"SCRIBE`. Never reuse or renumber an ID, because users suppress them by number.
 - Names decide behaviour: a filter skips silently, while `Must*`, `Should*` and `Could*` report an error, a warning and a suggestion. A method that does one but reads like the other is a bug.
+- **The diagnostic is always the last argument**, after shapes, relations and numbers. `params` can't come before it, which is why those overloads are generated.
+- One word order for all counting rules: `MustHaveExactly(1, A, B)`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustNotHave`. Don't invent a new name for a special case.
 - Shapes never change. Every method returns a new one.
 - Rules that need the whole project, such as relations, share one index per compilation. Add to it instead of walking the types again.
 - The analyzer and the provider must agree about the same type. Test both.
 - Report where the developer has to make the change. The location must sit in a source tree, or `#pragma warning disable` won't work on it.
 - Test the types where checks usually go wrong: partial types in two files, nested and generic types, records and structs, abstract types and interfaces, and types from a referenced project.
-- A code fix keeps comments and formatting, supports Fix All, and has a stable equivalence key. Test the complete text of the fixed file, and that the rule is satisfied afterwards.
+- A code fix keeps comments and formatting, supports Fix All, and has a stable equivalence key. Test the complete text of the fixed file, that it compiles, and that the rule is satisfied afterwards. Where the result wouldn't compile, offer no fix: `FixLimits.cs` decides that.
 
 ## Tests
 
 xUnit v3, Shouldly and `Scribe.Testing`, in `Scribe.Tests`. Test names are sentences: `Matching_skips_other_types_in_both_consumers`. Assert the whole result, such as every diagnostic with its ID and location, not that one is somewhere in the list. When a test generates code, also assert that it compiles, together with the code a user would write against it.
+
+Include a project like a real one: `ImplicitUsings`, a user's type with the same name as one from .NET, and code in the global namespace.
 
 These tests compile with the Roslyn version that Scribe pins. When output needs a newer C# version, also build a small real project with that SDK.

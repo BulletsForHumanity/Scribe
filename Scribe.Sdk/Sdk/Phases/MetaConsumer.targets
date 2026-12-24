@@ -14,8 +14,8 @@
       one wins, and the Meta must have been packed once before restore. CI builds
       (ContinuousIntegrationBuild=true) ignore the setting.
 
-      Intended for intra-solution Metas only. Cross-repo consumers install the
-      published Meta nupkg directly — no ScribeMeta wrapper needed.
+      Intended for Metas in the same solution only. A Meta isn't published unless it
+      sets IsPackable, and then other repositories install its package directly.
 
       Consumer usage:
         <ItemGroup>

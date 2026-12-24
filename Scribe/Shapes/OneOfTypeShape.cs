@@ -8,7 +8,7 @@ namespace Scribe;
 
 /// <summary>
 ///     Two or more alternative shapes, made by <see cref="Stencil.OneOf(TypeShape[])"/>. It looks at every
-///     type that has the markers of at least one alternative. The type passes when it satisfies all
+///     type that has the filters of at least one alternative. The type passes when it satisfies all
 ///     rules of one of them, and otherwise gets a single diagnostic that lists what each one is missing.
 /// </summary>
 /// <remarks>

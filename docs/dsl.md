@@ -29,7 +29,7 @@ A shape has three parts:
 | Part | Methods | A symbol that doesn't fit |
 | --- | --- | --- |
 | **Source**: what to look at | `Stencil.Types()`, `Stencil.Methods()`, … | |
-| **Marker**: which of them you mean | `Implementing`, `WithAttribute`, `Named`, … | is skipped, silently |
+| **Filter**: which of them you mean | `Implementing`, `WithAttribute`, `Named`, … | is skipped, silently |
 | **Rule**: what they have to look like | `Must…`, `Should…`, `Could…` | is reported |
 
 Every call returns a new shape and leaves the old one as it was. A shape can be shared, and a call whose result you drop does nothing.
@@ -54,9 +54,9 @@ A shape looks at the project that is being compiled. `IncludingReferences()` add
 
 ---
 
-## Markers
+## Filters
 
-| On | Markers |
+| On | Filters |
 | --- | --- |
 | Everything | `WithAttribute`, `Named`, `InNamespace`, `Matching`, `Having` |
 | Types | `Implementing`, `DerivedFrom`, `OfKind`, `Concrete`, `NestedIn`, `MatchingAnyOf` |
@@ -67,14 +67,14 @@ A shape looks at the project that is being compiled. `IncludingReferences()` add
 
 Types are named by their metadata name: `Shop.Widget`, ``Shop.Handler`1`` for a generic type, and `Shop.Outer+Inner` for a nested one.
 
-Put the kind of type in a rule, not in a marker. `OfKind(TypeKinds.Record)` skips a class that implements `IEvent`, so nobody hears about the mistake. `MustBeRecord()` reports it:
+Put the kind of type in a rule, not in a filter. `OfKind(TypeKinds.Record)` skips a class that implements `IEvent`, so nobody hears about the mistake. `MustBeRecord()` reports it:
 
 ```csharp
 public static readonly TypeShape Event =
     Stencil.Types().Implementing("Shop.IEvent").MustBeRecord().MustBeSealed().CalledA("event");
 ```
 
-`CalledA` sets what messages call a match, and nothing else: an event with another name still counts. Without it they describe the markers. A rule about the name is `MustBeNamed`.
+`CalledA` sets what messages call a match, and nothing else: an event with another name still counts. Without it they describe the filters. A rule about the name is `MustBeNamed`.
 
 ---
 
@@ -142,7 +142,7 @@ public static readonly TypeShape ImmutableEvent =
 
 ### Rules for some matches
 
-`When` adds rules that hold only for the matches with a marker:
+`When` adds rules that hold only for the matches with a filter:
 
 ```csharp
 public static readonly TypeShape Query =
@@ -198,7 +198,7 @@ public static readonly MethodShape Applies =
         .MustReturn("void", "SHOP1007");
 ```
 
-`Having(a)` is the marker form: only types that contain a match of `a`.
+`Having(a)` is the filter form: only types that contain a match of `a`.
 
 ---
 
@@ -215,7 +215,7 @@ public static readonly TypeShape Table =
     Stencil.Types().Implementing("Shop.ITable").MustHaveAttribute(s_table, "SHOP1010");
 ```
 
-`WithAttribute(s_table)` uses it as a marker and checks the arguments too. The rules about arguments point at the argument.
+`WithAttribute(s_table)` uses it as a filter and checks the arguments too. The rules about arguments point at the argument.
 
 ---
 
@@ -241,7 +241,7 @@ public static readonly Relation HandlerPlacement =
 | Rule on a relation | Means |
 | --- | --- |
 | `TargetMustMatch()` | What is named has to match the target shape. Otherwise the reference is reported |
-| `MustBeReturnedBy(other)` | The target has to point back |
+| `TargetMustPointBack(other)` | The target has to point back |
 | `SourceMustBeNestedInTarget()`, `TargetMustBeNestedInSource()` | One sits inside the other |
 | `MustNotRepeat()` | No target twice from the same source. With several paths, that also means only one of these attributes for each target |
 | `MustNotLoop()` | The links never lead back to the start |
@@ -261,7 +261,7 @@ private static readonly Relation s_applies =
 public static readonly Relation AppliedBy =
     Event.RelatedTo(s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0))
         .TargetMustMatch("SHOP1013")
-        .MustBeReturnedBy(s_applies, "SHOP1014");
+        .TargetMustPointBack(s_applies, "SHOP1014");
 ```
 
 Keep a shape that takes part in a relation in a field, and build on that field: `Command.Concrete()` still has the relations of `Command`. Two shapes that merely look the same aren't connected.
@@ -274,7 +274,7 @@ Some rules need more than a shape can say. The shapes can still find the types f
 
 | Call | Returns |
 | --- | --- |
-| `Command.IsMatch(symbol, compilation)` | Whether the markers match |
+| `Command.IsMatch(symbol, compilation)` | Whether the filters match |
 | `Command.FindIn(compilation)` | Every match in the project. After `IncludingReferences()`, the ones in references too |
 | `Handles.TargetsOf(handler, compilation)` | The commands of a handler |
 | `Handles.SourcesOf(command, compilation)` | The handlers of a command |
@@ -319,7 +319,7 @@ public static readonly LambdaShape LostError =
 | --- | --- |
 | `MustNotExist()` | Never do this |
 | `MustBeInside(shape)` | Only do this inside a match of the shape |
-| `MustBeDeclaredBy(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
+| `MustBeDeclaredThrough(relations)` | The created type, or the type that a call returns, has to be declared by the type around the code, through these relations. A `void` call passes |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
@@ -408,7 +408,7 @@ public sealed class StrictEventGenerator : IIncrementalGenerator
 }
 ```
 
-`WithAttribute` is the fastest marker, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
+`WithAttribute` is the fastest filter, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
 
 For code that goes into a method the user marked, for output that depends on a package or a project setting, and for ready-made parsing, comparison and JSON, see [Writing Generators](writing-generators.md#filling-a-marked-method).
 

@@ -11,8 +11,8 @@ public static class Relating
     ///     Say how matches of <paramref name="source"/> point at a type that matches <paramref name="target"/>:
     ///     <c>Handler.RelatedTo(Command, via => via.BaseType("Shop.Handler`1").TypeArgument(0))</c>.
     /// </summary>
-    /// <param name="source">What does the pointing. Only its markers matter here.</param>
-    /// <param name="target">What it points at. Only its markers matter here.</param>
+    /// <param name="source">What does the pointing. Only its filters matter here.</param>
+    /// <param name="target">What it points at. Only its filters matter here.</param>
     /// <param name="via">Where the target is named. With several, any of them makes a link.</param>
     public static Relation RelatedTo(
         this Shape source, TypeShape target, params Func<ReferencePaths, ReferencePath>[] via) =>

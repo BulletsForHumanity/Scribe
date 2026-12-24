@@ -24,6 +24,7 @@ Never raise the pin to a version that isn't on NuGet yet. After a release, raise
 - Names for internal use start with `_Scribe`. Everything else is public and documented.
 - `Scribe.LocalDev.*` can be imported twice, once by the SDK and once by the Scribe package. Both must keep working.
 - Paths and conditions must work on Windows and Linux. MSBuild on Linux turns backslashes in property values into slashes, so write a regex with `[.]` and `[0-9]`.
+- Visual Studio compiles with its own compiler, whatever SDK is installed. A check on the SDK version applies only when `$(MSBuildRuntimeType)` is `Core`.
 - Never delete files that another project wrote. Several projects share `.artifacts/`.
 - Don't pass a global property to another project (`SetTargetFramework`, or `Properties` on an `MSBuild` task). It builds that project a second time, into the same files. Each `Project -> dll` line should appear once in the build log.
 - An error message says what to change, with the property name and an allowed value.

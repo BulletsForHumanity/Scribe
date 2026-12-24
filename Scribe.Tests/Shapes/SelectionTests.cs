@@ -31,7 +31,7 @@ public class SelectionTests
         AssertMatches(Stencil.Types().Implementing("Shop.IWidget").Named(name), source);
 
     [Fact]
-    public Task Markers_combine() =>
+    public Task Filters_combine() =>
         AssertMatches(
             Stencil.Types().Implementing("Shop.IWidget").Implementing("Shop.IPriced")
                 .WithAttribute("Shop.MarkAttribute").WithAttribute("Shop.OtherAttribute"),
@@ -118,7 +118,7 @@ public class SelectionTests
     }
 
     [Fact]
-    public void Alternatives_can_have_different_markers()
+    public void Alternatives_can_have_different_filters()
     {
         var shape = Stencil.OneOf(
                 Stencil.Types().WithAttribute("Shop.MarkAttribute"),
@@ -247,7 +247,7 @@ public class SelectionTests
     }
 
     [Fact]
-    public async Task A_test_that_misses_a_diagnostic_names_the_misspelled_marker()
+    public async Task A_test_that_misses_a_diagnostic_names_the_misspelled_filter()
     {
         var project = new TestProject("namespace Shop; public interface IWidget { } public class {|SHOP1:Gear|} : IWidget { }");
         var typo = Stencil.Types().Implementing("Shop.IWidgte").MustBeSealed("SHOP1");

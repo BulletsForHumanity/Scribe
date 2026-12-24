@@ -190,7 +190,7 @@ internal sealed class RelationIndex
         Collect(_types);
         if (source.IncludesReferences)
         {
-            ReferencedTypes.Visit(_compilation, source.MarkerTypes, type => Collect([type]), ct);
+            ReferencedTypes.Visit(_compilation, source.FilterTypes, type => Collect([type]), ct);
         }
 
         return sources;

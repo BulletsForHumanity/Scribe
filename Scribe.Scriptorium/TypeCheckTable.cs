@@ -86,7 +86,7 @@ internal static class TypeCheckTable
                 types that already carry an attribute, use <see cref="WithAttribute{T}"/>.
             </summary>
             """),
-        new("MustNotHaveAttribute", "SCRIBE004", "Type must not carry forbidden attribute",
+        new("MustNotHaveAttribute", "SCRIBE004", "Type must not have forbidden attribute",
             "Type '{0}' must not be annotated with '[{1}]'",
             Squiggle: "AttributeList", Fix: "RemoveAttribute",
             Predicate: "!MetadataName.HasAttribute(sym, name)",
@@ -126,29 +126,29 @@ internal static class TypeCheckTable
             </summary>
             """,
             GenericDoc: "<summary>Forbid implementation of interface <typeparamref name=\"T\"/>.</summary>"),
-        new("MustExtend", "SCRIBE009", "Type must extend required base class",
-            "Type '{0}' must extend base class '{1}'",
+        new("MustDeriveFrom", "SCRIBE009", "Type must derive from required base class",
+            "Type '{0}' must derive from '{1}'",
             Squiggle: "BaseList", Fix: "AddBaseClass",
             Predicate: "Extends(sym, comp, name) != false",
             Argument: CheckArgument.BaseClass,
             Doc: """
             <summary>
-                Require the type to extend the base class named by <paramref name="metadataName"/>.
+                Require the type to derive from the base class named by <paramref name="metadataName"/>.
             </summary>
             """,
             GenericDoc: """
             <summary>
-                Require the type to extend the base class <typeparamref name="T"/>.
+                Require the type to derive from the base class <typeparamref name="T"/>.
                 Interfaces use <see cref="MustImplement{T}(DiagnosticSpec?)"/> instead.
             </summary>
             """),
-        new("MustNotExtend", "SCRIBE010", "Type must not extend forbidden base class",
-            "Type '{0}' must not extend base class '{1}'",
+        new("MustNotDeriveFrom", "SCRIBE010", "Type must not derive from forbidden base class",
+            "Type '{0}' must not derive from '{1}'",
             Squiggle: "BaseList", Fix: "RemoveFromBaseList",
             Predicate: "Extends(sym, comp, name) != true",
             Argument: CheckArgument.BaseClass,
-            Doc: "<summary>Forbid the type from extending the base class named by <paramref name=\"metadataName\"/>.</summary>",
-            GenericDoc: "<summary>Forbid the type from extending <typeparamref name=\"T\"/>.</summary>"),
+            Doc: "<summary>Forbid the type from deriving from the base class named by <paramref name=\"metadataName\"/>.</summary>",
+            GenericDoc: "<summary>Forbid the type from deriving from <typeparamref name=\"T\"/>.</summary>"),
         new("MustBePublic", "SCRIBE011", "Type must be public",
             "Type '{0}' must be declared 'public'",
             Squiggle: "ModifierList", Fix: "SetVisibility",

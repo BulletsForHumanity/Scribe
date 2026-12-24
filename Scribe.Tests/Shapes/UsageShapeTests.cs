@@ -136,7 +136,7 @@ public class UsageShapeTests
         var raises = s_command.RelatedTo(s_event, via => via.Attribute("Shop.RaisesAttribute`1").TypeArgument(0));
 
         return Check(
-            Stencil.Creations().Of(s_event).MustBeDeclaredBy([handles, raises], "T1"),
+            Stencil.Creations().Of(s_event).MustBeDeclaredThrough([handles, raises], "T1"),
             """
             [Raises<Added>] class Add : ICommand { }
             class AddHandler : Handler<Add> { object M() => new Added(); object N() => new {|T1:Gone|}(); }
@@ -305,8 +305,8 @@ public class UsageShapeTests
     {
         var handles = s_handler.RelatedTo(s_command, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
 
-        Should.Throw<ArgumentException>(() => Stencil.Creations().MustBeDeclaredBy([handles, handles]));
-        Should.Throw<ArgumentException>(() => Stencil.Creations().MustBeDeclaredBy([]));
+        Should.Throw<ArgumentException>(() => Stencil.Creations().MustBeDeclaredThrough([handles, handles]));
+        Should.Throw<ArgumentException>(() => Stencil.Creations().MustBeDeclaredThrough([]));
     }
 
     private static Task Check(RuleSource rules, string source) =>

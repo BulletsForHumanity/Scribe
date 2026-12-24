@@ -27,7 +27,7 @@ A description of some of the code in a project: which symbols you mean, and what
 
 What a shape looks at: types or some kind of member, in this project or also in its references.
 
-### Marker
+### Filter
 
 A condition that says which symbols you mean, such as `Implementing` or `WithAttribute`. Symbols without it are skipped, and nothing is reported.
 
@@ -37,7 +37,7 @@ Something that has to be true of every match. `Must…` reports an error, `Shoul
 
 ### Match
 
-A symbol that a shape looks at and that has all its markers. It may still break rules.
+A symbol that a shape looks at and that passes all its filters. It may still break rules.
 
 ### Counting rule
 
@@ -71,9 +71,9 @@ A partial method without a body that the user marked with an attribute. `FillMar
 
 Something about the user's project that decides whether a generator writes a file, such as a referenced package or a project setting.
 
-### Type marker
+### `@` before a type
 
-The `@` in `global::Ns.@Type`. Quill shortens a marked reference and adds its using. It never changes an unmarked one.
+In `global::Ns.@Type`, the `@` lets Quill shorten the reference and add its using. Quill never changes a reference without it.
 
 ---
 

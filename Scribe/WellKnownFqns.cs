@@ -5,7 +5,7 @@ namespace Scribe;
 ///     <c>SymbolDisplayFormat.FullyQualifiedFormat</c>. Use them to compare with symbols.
 /// </summary>
 /// <remarks>
-///     They have no <c>@</c> marker, so <see cref="Quill"/> leaves them qualified. To emit a short
+///     They have no <c>@</c>, so <see cref="Quill"/> leaves them qualified. To emit a short
 ///     name, write the marked reference: <c>global::System.@Guid</c>.
 /// </remarks>
 public static class WellKnownFqns

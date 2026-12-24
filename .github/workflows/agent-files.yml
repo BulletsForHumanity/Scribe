@@ -23,10 +23,10 @@ jobs:
     name: Codex and Copilot files match the Claude setup
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # The build versions the script like every project, from the git history.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet run eng/sync-agents.cs -- --check
