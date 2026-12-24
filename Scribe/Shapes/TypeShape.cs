@@ -121,11 +121,11 @@ public sealed partial class TypeShape : Shape
     }
 
     private TypeShape Accompanied(
-        DiagnosticSpec? spec, DiagnosticSeverity severity, Func<INamedTypeSymbol, string?> name, TypeShape companion)
+        DiagnosticSpec? spec, DiagnosticSeverity severity, TypeShape companion, Func<INamedTypeSymbol, string?> named)
     {
-        if (name is null)
+        if (named is null)
         {
-            throw new ArgumentNullException(nameof(name));
+            throw new ArgumentNullException(nameof(named));
         }
 
         var definition = (companion ?? throw new ArgumentNullException(nameof(companion))).Definition;
@@ -147,7 +147,7 @@ public sealed partial class TypeShape : Shape
 
         IEnumerable<CheckFinding> Missing(INamedTypeSymbol type, Compilation compilation)
         {
-            if (name(type) is not { Length: > 0 } wanted)
+            if (named(type) is not { Length: > 0 } wanted)
             {
                 yield break;
             }

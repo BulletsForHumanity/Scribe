@@ -11,7 +11,7 @@ public sealed class SeverityRulesGenerator : IIncrementalGenerator
 {
     private static readonly (string Class, string Name, string Parameters, string Call, string Arguments, string Doc)[] s_rules =
     [
-        ("TypeShape", "{0}BeAccompaniedBy", "System.Func<INamedTypeSymbol, string?> name, TypeShape companion", "Accompanied", "name, companion", "Require another type in the same namespace, with a name that depends on this one: <c>order => \"I\" + order.Name + \"Command\"</c>. It has to match the filters of <paramref name=\"companion\"/>, and the code fix creates it. Where <paramref name=\"name\"/> returns null, nothing is needed."),
+        ("TypeShape", "{0}BeAccompaniedBy", "TypeShape companion, System.Func<INamedTypeSymbol, string?> named", "Accompanied", "companion, named", "Require another type in the same namespace, with a name that depends on this one: <c>order => \"I\" + order.Name + \"Command\"</c>. It has to match the filters of <paramref name=\"companion\"/>, and the code fix creates it. Where <paramref name=\"named\"/> returns null, nothing is needed."),
         ("Relation", "Target{0}Match", "", "TargetMatches", "null", "Require every type that is named to match the relation's target. Without this rule, other types are ignored. The reference is reported, also when it names something unrelated."),
         ("Relation", "Target{0}Match", "TypeShape shape", "TargetMatches", "shape", "Require every type that is named to match <paramref name=\"shape\"/>. The reference is reported."),
         ("Relation", "Source{0}BeNestedInTarget", "", "SourceNested", "", "Require the source to sit inside the type it points at, at any depth."),

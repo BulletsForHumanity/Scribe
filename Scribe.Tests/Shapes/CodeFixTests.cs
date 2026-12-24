@@ -125,7 +125,7 @@ public class CodeFixTests
 
     private static readonly TypeShape s_marked =
         Stencil.Types().WithAttribute("System.SerializableAttribute")
-            .MustBeAccompaniedBy(static type => "I" + type.Name + "Command", s_marker)
+            .MustBeAccompaniedBy(s_marker, named: static type => "I" + type.Name + "Command")
             .CalledA("aggregate");
 
     [Fact]
@@ -183,7 +183,7 @@ public class CodeFixTests
     [Fact]
     public async Task Fix_all_creates_every_companion()
     {
-        var shape = s_marked.MustBeAccompaniedBy(static type => type.Name == "Order" ? "OrderList" : null, Stencil.Types().OfKind(TypeKinds.Record));
+        var shape = s_marked.MustBeAccompaniedBy(Stencil.Types().OfKind(TypeKinds.Record), named: static type => type.Name == "Order" ? "OrderList" : null);
 
         var changed = await new TestProject("namespace Shop { interface ICommand { } } [System.Serializable] class Order;")
             .WithFile("Other.cs", "[System.Serializable] class Item;")

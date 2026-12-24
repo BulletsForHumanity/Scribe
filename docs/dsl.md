@@ -202,7 +202,7 @@ public static readonly MethodShape Applies =
 
 ### What belongs next to a type
 
-`MustBeAccompaniedBy` asks for another type in the same namespace, with a name that follows from this one:
+`MustBeAccompaniedBy` asks for a match of another shape in the same namespace, with a name that follows from this type:
 
 ```csharp
 private static readonly TypeShape s_key = Stencil.Types().OfKind(TypeKinds.RecordStruct).Implementing("Shop.IKey").CalledA("key");
@@ -210,7 +210,7 @@ private static readonly TypeShape s_key = Stencil.Types().OfKind(TypeKinds.Recor
 public static readonly TypeShape Aggregate =
     Stencil.Types()
         .Implementing("Shop.IAggregate")
-        .MustBeAccompaniedBy(static type => type.Name + "Key", s_key, "SHOP1019");
+        .MustBeAccompaniedBy(s_key, named: static type => type.Name + "Key", "SHOP1019");
 ```
 
 So `Order` needs an `OrderKey`, a record struct that implements `IKey`. The code fix creates it. Where the function returns `null`, nothing is needed.

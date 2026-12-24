@@ -63,7 +63,7 @@ public static class CommandRules
 
 Count with `MustHaveExactly`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustHaveBetween` and `MustNotHave`. Several shapes are alternatives: `MustHaveExactly(1, Handle, HandleAsync, "SHOP010")`. `MustNotRepeat` on a relation allows each target once.
 
-`MustBeAccompaniedBy(static type => type.Name + "Key", Key, "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
+`MustBeAccompaniedBy(Key, named: static type => type.Name + "Key", "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
 
 For code inside methods, `Always()` and `Sometimes()` separate what is in a branch, such as an `if` or `switch`, from the rest.
 
