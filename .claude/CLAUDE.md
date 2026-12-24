@@ -150,6 +150,8 @@ This repository uses [Conventional Commits](https://www.conventionalcommits.org/
 
 **Format:** `<type>(<scope>): <subject>`
 
+**Branches** follow GitHub flow and use the same types: `feat/record-rules`, `fix/nested-type-names`. The `develop` skill has the rules.
+
 | Type | When to use |
 | --- | --- |
 | `feat` | A new feature or public surface addition |

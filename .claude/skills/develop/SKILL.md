@@ -16,13 +16,27 @@ Scribe ships two products from this repository, with separate versions and relea
 
 ## Order of work
 
-1. Read the doc for the area (see the table under "Docs"). It explains intent that the code doesn't.
-2. Write a failing test first. For a bug, it reproduces the bug.
-3. Make the change, following the style below.
-4. Update the docs in the same commit.
-5. Verify (below), then read your own diff once as a reviewer.
+1. Start a branch from the latest `master` (see "Branches").
+2. Read the doc for the area (see the table under "Docs"). It explains intent that the code doesn't.
+3. Write a failing test first. For a bug, it reproduces the bug.
+4. Make the change, following the style below.
+5. Update the docs in the same commit.
+6. Verify (below), then read your own diff once as a reviewer.
 
 If a public API could take more than one shape, show the options and recommend one before you build it. Breaking changes are allowed, but name them: `!` in the commit header, and what to write instead in the pull request.
+
+## Branches
+
+This repository follows [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow). `master` can be released at any time, and every change reaches it through a pull request.
+
+- **One branch per change**, short-lived, from the latest `master`: `git fetch origin && git switch --no-track -c feat/record-rules origin/master`.
+- **Name it `<type>/<short-topic>`**, lowercase with hyphens. The type is the one the commit gets: `feat/`, `fix/`, `docs/`, `refactor/`, `perf/`, `test/`, `build/`, `ci/` or `chore/`. For example `fix/nested-type-names`.
+- **Separate unrelated work.** A bug you find on the way gets its own `fix/` branch, unless your change needs the fix.
+- **Never push to `master`**, and don't keep long-lived branches such as `develop` or `release/`.
+- **Behind `master`?** Rebase while only you use the branch, and push with `--force-with-lease`. Otherwise merge `master` into it.
+- **After the merge** the branch is gone. Start the next change on a new one: pull requests are squashed, so the old commits would conflict.
+
+If your environment gives you a fixed branch name, such as a cloud session that may push only to `claude/…`, use that name. The other rules still hold.
 
 ## Code style
 
@@ -82,5 +96,6 @@ If a repository that uses Scribe is checked out next to this one, build it again
 ## Finish
 
 - Commit with [Conventional Commits](https://www.conventionalcommits.org/); types, scopes and examples are in `.claude/CLAUDE.md`. Release notes are made from the headers, so write them for users.
+- The title of the pull request has the same form. It becomes the commit on `master` when the branch has more than one commit.
 - The pull request says what changed for a user, what breaks, and what you tested. Say plainly what you couldn't test, such as the Visual Studio editor.
 - Merging and releasing are the maintainer's.
