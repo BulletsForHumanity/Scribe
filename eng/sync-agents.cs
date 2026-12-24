@@ -9,7 +9,6 @@
 //                       ->  .vscode/mcp.json     Copilot in Visual Studio and VS Code
 #:property PublishAot=false
 
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -96,7 +95,7 @@ string FullPath(string path) => Path.Combine(root, path);
 
 string Read(string path) => File.ReadAllText(FullPath(path)).ReplaceLineEndings("\n");
 
-static string FindRoot([CallerFilePath] string script = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(script)!, ".."));
+static string FindRoot() => Path.GetFullPath(Path.Combine((string)AppContext.GetData("EntryPointFileDirectoryPath")!, ".."));
 
 static string AgentsMd(string claudeMd)
 {
