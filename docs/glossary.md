@@ -253,7 +253,7 @@ A test applied at a Focus. Pass = silent. Fail = **Violation**.
 
 Predicates are focus-specific. Type-level predicate catalogue (shipped): `MustBePartial`, `MustBeSealed`, `MustBeRecord`, `MustBeReadOnly`, `MustBeRecordStruct`, `MustNotBeNested`, `MustImplement(fqn)`, and peers.
 
-Two filters narrow the Shape without reporting anything: `Implementing(fqn)` and `WithAttribute(fqn)`.
+Filters narrow the Shape without reporting anything: `Implementing(fqn)`, `WithAttribute(fqn)`, `Matching(predicate)` and `Concrete()`.
 
 ### Violation
 

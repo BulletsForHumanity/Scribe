@@ -167,17 +167,19 @@ public sealed partial class Shape<TModel>
             ImmutableDictionary<string, string?> properties;
             if (violation.Check is { } check)
             {
-                location = SquiggleLocator.Resolve(type.Symbol, check.SquiggleAt, ct);
+                location = violation.Finding.Location
+                    ?? SquiggleLocator.Resolve(type.Symbol, check.SquiggleAt, ct);
                 properties = FixProperties(
-                        check.FixProperties?.Invoke(type), check.FixKind, check.CustomFixTag)
+                        violation.Finding.Properties, check.FixKind, check.CustomFixTag)
                     .SetItem("squiggleAt", check.SquiggleAt.ToString());
             }
             else if (violation.MemberCheck is { } memberCheck)
             {
                 var member = violation.Member!;
-                location = MemberSquiggleLocator.Resolve(member, memberCheck.SquiggleAt, ct);
+                location = violation.Finding.Location
+                    ?? MemberSquiggleLocator.Resolve(member, memberCheck.SquiggleAt, ct);
                 properties = FixProperties(
-                        memberCheck.FixProperties?.Invoke(type.Symbol, member),
+                        violation.Finding.Properties,
                         memberCheck.FixKind,
                         memberCheck.CustomFixTag)
                     .SetItem("memberSquiggleAt", memberCheck.SquiggleAt.ToString())

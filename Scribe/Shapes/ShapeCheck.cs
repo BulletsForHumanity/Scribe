@@ -1,16 +1,15 @@
 using System;
-using System.Collections.Immutable;
+using System.Collections.Generic;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Cache;
 
 namespace Scribe.Shapes;
 
 /// <summary>
 ///     Internal, opaque representation of a single declarative check registered on a
-///     <see cref="TypeShape"/>. A check pairs a positive <see cref="Predicate"/>
-///     (<see langword="true"/> = shape satisfied) with the metadata needed to emit a
-///     diagnostic when violated and the data needed to apply an automatic code fix.
+///     <see cref="TypeShape"/>. <see cref="Find"/> returns what is wrong with a type, and
+///     nothing when the type satisfies the shape. The rest is what it takes to report a
+///     finding and to fix it.
 ///     <see cref="RequiredType"/> is the metadata name of a type the check can't work
 ///     without; the analyzer warns when the compilation doesn't have it.
 /// </summary>
@@ -21,9 +20,7 @@ internal sealed record ShapeCheck(
     DiagnosticSeverity Severity,
     SquiggleAt SquiggleAt,
     FixKind FixKind,
-    Func<TypeFocus, Compilation, CancellationToken, bool> Predicate,
-    Func<TypeFocus, EquatableArray<string>> MessageArgs,
-    Func<TypeFocus, ImmutableDictionary<string, string?>>? FixProperties = null,
+    Func<TypeFocus, Compilation, CancellationToken, IEnumerable<CheckFinding>> Find,
     string? CustomFixTag = null,
     string? RequiredType = null)
 {

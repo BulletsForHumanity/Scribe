@@ -18,13 +18,15 @@ internal sealed record ShapeRules(
     TypeKindFilter Kind,
     ImmutableArray<ShapeCheck> Checks,
     ImmutableArray<MemberCheck> MemberChecks,
-    ImmutableArray<ILensBranch<TypeFocus>> LensBranches)
+    ImmutableArray<ILensBranch<TypeFocus>> LensBranches,
+    ImmutableArray<Func<INamedTypeSymbol, bool>> Filters)
 {
     public static ShapeRules For(TypeKindFilter kind) => new(
         kind,
         ImmutableArray<ShapeCheck>.Empty,
         ImmutableArray<MemberCheck>.Empty,
-        ImmutableArray<ILensBranch<TypeFocus>>.Empty);
+        ImmutableArray<ILensBranch<TypeFocus>>.Empty,
+        ImmutableArray<Func<INamedTypeSymbol, bool>>.Empty);
 
     public bool MatchesNode(SyntaxNode node) =>
         Kind switch
@@ -38,7 +40,26 @@ internal sealed record ShapeRules(
             _ => false,
         };
 
-    public bool MatchesSymbol(INamedTypeSymbol symbol) =>
+    /// <summary>Whether <paramref name="symbol"/> has the right kind and passes every filter.</summary>
+    public bool MatchesSymbol(INamedTypeSymbol symbol)
+    {
+        if (!MatchesKind(symbol))
+        {
+            return false;
+        }
+
+        foreach (var filter in Filters)
+        {
+            if (!filter(symbol))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool MatchesKind(INamedTypeSymbol symbol) =>
         Kind switch
         {
             TypeKindFilter.Class => symbol.TypeKind == TypeKind.Class && !symbol.IsRecord,
@@ -57,10 +78,14 @@ internal sealed record ShapeRules(
         foreach (var check in Checks)
         {
             ct.ThrowIfCancellationRequested();
-            if (!check.Predicate(type, compilation, ct))
+            foreach (var finding in check.Find(type, compilation, ct))
             {
                 violations.Add(new ShapeViolation(
-                    check.Descriptor, check.MessageArgs(type), type.Origin, Check: check));
+                    check.Descriptor,
+                    finding.MessageArgs,
+                    finding.Location is { } location ? LocationInfo.From(location) : type.Origin,
+                    Check: check,
+                    Finding: finding));
             }
         }
 
@@ -71,14 +96,15 @@ internal sealed record ShapeRules(
                 foreach (var check in MemberChecks)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (check.Match(member))
+                    foreach (var finding in check.Find(type.Symbol, member))
                     {
                         violations.Add(new ShapeViolation(
                             check.Descriptor,
-                            check.MessageArgs(type.Symbol, member),
-                            LocationInfo.From(DeterministicLocations.PrimaryLocation(member)),
+                            finding.MessageArgs,
+                            LocationInfo.From(finding.Location ?? DeterministicLocations.PrimaryLocation(member)),
                             MemberCheck: check,
-                            Member: member));
+                            Member: member,
+                            Finding: finding));
                     }
                 }
             }

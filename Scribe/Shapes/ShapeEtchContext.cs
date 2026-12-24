@@ -19,14 +19,14 @@ public readonly ref struct ShapeEtchContext
 {
     private readonly INamedTypeSymbol _symbol;
     private readonly AttributeReader _attribute;
-    private readonly SemanticModel _semanticModel;
+    private readonly SemanticModel? _semanticModel;
     private readonly Compilation _compilation;
     private readonly CancellationToken _cancellationToken;
 
     internal ShapeEtchContext(
         INamedTypeSymbol symbol,
         AttributeReader attribute,
-        SemanticModel semanticModel,
+        SemanticModel? semanticModel,
         Compilation compilation,
         CancellationToken cancellationToken)
     {
@@ -43,8 +43,11 @@ public readonly ref struct ShapeEtchContext
     /// <summary>Reader over the driving attribute, if <see cref="TypeShape.WithAttribute{T}"/> was declared.</summary>
     public AttributeReader Attribute => _attribute;
 
-    /// <summary>Semantic model of the declaration's syntax tree.</summary>
-    public SemanticModel SemanticModel => _semanticModel;
+    /// <summary>
+    ///     Semantic model of the declaration's syntax tree, or <see langword="null"/> for a type from
+    ///     a referenced project, which has no syntax here.
+    /// </summary>
+    public SemanticModel? SemanticModel => _semanticModel;
 
     /// <summary>Current compilation.</summary>
     public Compilation Compilation => _compilation;

@@ -160,18 +160,22 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
         var focus = FocusOn(symbol);
         var violations = Evaluate(focus, compilation, ct);
 
-        var attributeReader = _attributeFilter is not null
-            ? AttributeSchema.For(symbol, _attributeFilter)
-            : default;
-        var etchContext = new ShapeEtchContext(
-            symbol, attributeReader, semanticModel, compilation, ct);
-
         return new ShapedSymbol<TModel>(
             Fqn: focus.Fqn,
-            Model: _etch(in etchContext),
+            Model: EtchModel(symbol, semanticModel, compilation, ct),
             Location: focus.Origin,
             Violations: violations.Count == 0
                 ? EquatableArray<DiagnosticInfo>.Empty
                 : EquatableArray.From<DiagnosticInfo>(violations.ConvertAll(static v => v.ToInfo())));
+    }
+
+    private TModel EtchModel(
+        INamedTypeSymbol symbol, SemanticModel? semanticModel, Compilation compilation, CancellationToken ct)
+    {
+        var attributeReader = _attributeFilter is not null
+            ? AttributeSchema.For(symbol, _attributeFilter)
+            : default;
+        var context = new ShapeEtchContext(symbol, attributeReader, semanticModel, compilation, ct);
+        return _etch(in context);
     }
 }

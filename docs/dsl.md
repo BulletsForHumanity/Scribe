@@ -117,8 +117,32 @@ A filter decides which types the Shape looks at. A check reports the ones that f
 | --- | --- |
 | `Implementing(name)` | `MustImplement(name)` |
 | `WithAttribute(name)` | `MustHaveAttribute(name)` |
+| `Matching(predicate)` | `Check(predicate, …)` |
+| `Concrete()`: skips interfaces, abstract classes and static classes | |
+
+`Where(predicate)` is a check, even though it reads like a filter in a query: it reports the types that fail.
 
 Names are CLR metadata names, such as `MyApp.WidgetAttribute`, ``MyApp.KindAttribute`1`` for a generic type and `MyApp.Outer+Inner` for a nested one. If the type named in `MustImplement` or `MustExtend` doesn't exist in the compilation, the check can't run, and the analyzer reports `SCRIBE036`.
+
+### Checks that return what they found
+
+`Check` answers yes or no, so a message that names the offender has to search for it again. `CheckEach` returns the offenders instead. The search runs once, and each result is reported with its own message, location and code-fix data:
+
+```csharp
+Stencil.ExposeAnyType()
+    .Implementing(KnownFqns.IThing)
+    .Concrete()
+    .CheckEach(
+        find: static (type, _, _) => type.GetAttributes()
+            .Where(static attribute => attribute.AttributeClass is { ContainingNamespace.Name: "Legacy" }),
+        id: "WIDGET104",
+        title: "Legacy attribute",
+        message: "'{0}' uses the legacy attribute '{1}'",
+        messageArgs: static (type, attribute) => EquatableArray.Create(type.Name, attribute.AttributeClass!.Name),
+        location: static attribute => attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation())
+```
+
+`ForEachMember` has the same form for members: pass a `find` that returns what is wrong with one member.
 
 ---
 
@@ -178,6 +202,19 @@ Produces a `DiagnosticAnalyzer`. Reads every `ShapedSymbol.Violations` and repor
 Produces an `IncrementalValuesProvider<ShapedSymbol<TModel>>` for use inside an `IIncrementalGenerator`. Each row carries the model, its location and its violations. Filter on `Violations` to skip types that break a rule.
 
 A row includes its source position, so moving a type within its file re-runs whatever reads the row. End with `.Select((row, _) => row.Model)` after filtering, or use `ToModelProvider(context)` when you don't need the violations.
+
+### Types from referenced projects
+
+`ToProvider` and `ToModelProvider` see only the project being compiled. A Shape with an `Implementing` or `WithAttribute` filter can also read the projects and packages it references:
+
+| Method | Models of |
+| --- | --- |
+| `ToReferencedModelProvider(context)` | matching types in references |
+| `ToAllModelsProvider(context)` | those, then the project's own types, without duplicates |
+
+Both return one `IncrementalValueProvider<EquatableArray<TModel>>`. References are read again only when one of them changes. Types the project can't access are left out, and checks don't run on referenced types. In the etch callback, `ctx.SemanticModel` is `null` for them, and `ctx.Compilation.Assembly` must not be read. Call each method once and share the result, because every call reads the references again.
+
+For other steps that read only references, pass `ReferenceSetComparer.Instance` to `CompilationProvider.WithComparer`.
 
 ### Ink
 
