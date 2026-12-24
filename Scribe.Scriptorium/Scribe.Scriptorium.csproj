@@ -6,17 +6,12 @@
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
   <PropertyGroup>
     <ScribeSdkProjectType>Meta</ScribeSdkProjectType>
-    <PackageId>BulletsForHumanity.Scribe.Scriptorium</PackageId>
-    <Description>Build-time-only meta-generator that emits Should*/Could*/ShouldNot* variants of each Must* primitive on Scribe's TypeShape. Consumed solution-internally by Scribe via local -dev PackageReference for VS analyzer hot-refresh.</Description>
+    <!-- Scribe references the project directly, so nothing needs it as a package. -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Scribe.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\LICENSE" Pack="true" PackagePath="" />
-    <None Include="..\README.md" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <ItemGroup>
