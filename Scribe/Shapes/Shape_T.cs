@@ -1,181 +1,199 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Scribe.Attributes;
-using Scribe.Cache;
+using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
-///     A sealed, etched Shape typed with its model <typeparamref name="TModel"/>. Produced
-///     by <see cref="TypeShape.Etch{TModel}"/>. Materialises into an analyzer, a generator
-///     provider, or a code-fixer via <see cref="ToProvider"/> / <c>ToAnalyzer</c> /
-///     <c>ToInk</c>.
+///     A shape with a model, made by <see cref="TypeShape.Select{TModel}"/>. A generator gets the
+///     models from <see cref="ToProvider"/>, and an analyzer and code fixes come from the same rules.
 /// </summary>
-/// <typeparam name="TModel">User model type. Must be <see cref="IEquatable{T}"/> for cache correctness.</typeparam>
+/// <typeparam name="TModel">Has to compare by value, or the generator can't cache its output.</typeparam>
 public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
 {
-    // One entry for a plain shape, several for a OneOf.
-    private readonly ImmutableArray<ShapeRules> _alternatives;
-    private readonly LensQuantifierSpec? _fusionSpec;
-    private readonly string? _attributeFilter;
-    private readonly string? _interfaceFilter;
-    private readonly EtchDelegate<TModel> _etch;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _customFixes =
-        new(StringComparer.Ordinal);
+    private readonly ModelFactory _create;
+    private DiagnosticAnalyzer? _analyzer;
 
-    internal Shape(
-        ImmutableArray<ShapeRules> alternatives,
-        LensQuantifierSpec? fusionSpec,
-        string? attributeFilter,
-        string? interfaceFilter,
-        EtchDelegate<TModel> etch)
+    private Shape(ShapeDefinition definition, ModelFactory create)
     {
-        _alternatives = alternatives;
-        _fusionSpec = fusionSpec;
-        _attributeFilter = attributeFilter;
-        _interfaceFilter = interfaceFilter;
-        _etch = etch;
+        Definition = definition;
+        _create = create;
     }
 
-    /// <summary>
-    ///     Register a custom fix handler under <paramref name="tag"/>. The handler's
-    ///     runtime type is opaque to Scribe core — the Ink extension layer
-    ///     (<c>Scribe.Ink.Shapes.ShapeInkExtensions.WithCustomFix</c>) supplies the
-    ///     concrete delegate / <c>IShapeCustomFix</c> shape and casts back at dispatch
-    ///     time. Checks declared with <see cref="FixKind.Custom"/> and a matching
-    ///     <c>customFixTag</c> route through this registry.
-    /// </summary>
-    internal void RegisterCustomFix(string tag, object handler)
-    {
-        if (string.IsNullOrEmpty(tag))
-        {
-            throw new ArgumentException("Custom fix tag must not be empty.", nameof(tag));
-        }
+    private delegate TModel ModelFactory(
+        ISymbol symbol, AttributeReader attribute, SemanticModel? model, Compilation compilation, CancellationToken ct);
 
-        _customFixes[tag] = handler ?? throw new ArgumentNullException(nameof(handler));
-    }
+    internal static Shape<TModel> From<TSymbol>(
+        ShapeDefinition definition, ModelSelector<TSymbol, TModel> selector)
+        where TSymbol : class, ISymbol =>
+        selector is null
+            ? throw new ArgumentNullException(nameof(selector))
+            : new Shape<TModel>(
+                definition,
+                (symbol, attribute, model, compilation, ct) =>
+                    selector(new ShapeMatch<TSymbol>((TSymbol)symbol, attribute, model, compilation, ct)));
 
-    /// <summary>
-    ///     Look up a handler previously registered via <see cref="RegisterCustomFix"/>.
-    ///     Returns <see langword="null"/> when no handler is registered for <paramref name="tag"/>.
-    /// </summary>
-    internal object? TryGetCustomFix(string tag) =>
-        _customFixes.TryGetValue(tag, out var handler) ? handler : null;
+    internal ShapeDefinition Definition { get; }
+
+    /// <summary>The rules without the model, for an analyzer, code fixes or a <see cref="ShapeSet"/>.</summary>
+    public RuleSource Rules => new DefinitionSource(Definition);
+
+    /// <summary>The same as <see cref="Rules"/>.</summary>
+    public static implicit operator RuleSource(Shape<TModel> shape) => shape?.Rules!;
 
     /// <summary>
-    ///     Produce an <see cref="IncrementalValuesProvider{TValues}"/> of
-    ///     <see cref="ShapedSymbol{TModel}"/> — one per type in the compilation that
-    ///     matches the shape's kind filter and (if declared) carries the driving
-    ///     attribute. A type split across partial declarations yields one result.
-    ///     Violations of declared checks are carried on each result as
-    ///     <see cref="ShapedSymbol{TModel}.Violations"/>.
+    ///     An analyzer that reports what is wrong with every matching type. Wrap it in a class with
+    ///     <c>[DiagnosticAnalyzer]</c> to ship it.
     /// </summary>
-    public IncrementalValuesProvider<ShapedSymbol<TModel>> ToProvider(
+    /// <remarks>
+    ///     A <c>MustImplement</c> or <c>MustExtend</c> check whose type doesn't exist in the
+    ///     compilation can't run. The analyzer reports that once, as <c>SCRIBE493</c>, if the
+    ///     shape matched any type.
+    /// </remarks>
+    public DiagnosticAnalyzer ToAnalyzer() => _analyzer ??= new ShapeAnalyzer(this);
+
+    /// <summary>The model of every match, for a generator.</summary>
+    /// <remarks>
+    ///     <para>A match is included even when it violates a rule. After <c>IncludingReferences</c>, the models of
+    ///     referenced projects come first, and equal models are produced once.</para>
+    ///     <para>Output that depends on the models alone stays cached until one of them changes. Use
+    ///     <see cref="ToProviderWithLocations"/> only when the output needs more.</para>
+    /// </remarks>
+    public IncrementalValuesProvider<TModel> ToProvider(IncrementalGeneratorInitializationContext context) =>
+        Definition.IncludesReferences
+            ? ToCollectedProvider(context).SelectMany(static (models, _) => models)
+            : ToProviderWithLocations(context).Select(static (shaped, _) => shaped.Model);
+
+    /// <summary>
+    ///     The models of <see cref="ToProvider"/> as one value without duplicates, for output that lists
+    ///     all of them. It compares by content, so it stays cached until a model changes.
+    /// </summary>
+    public IncrementalValueProvider<EquatableArray<TModel>> ToCollectedProvider(
         IncrementalGeneratorInitializationContext context)
     {
-        if (_attributeFilter is not null)
+        var own = ToProviderWithLocations(context).Select(static (shaped, _) => shaped.Model).Collect();
+        return Definition.IncludesReferences
+            ? ToReferencedProvider(context)
+                .Combine(own)
+                .Select(static (models, _) => EquatableArray.From(models.Left.Concat(models.Right).Distinct()))
+            : own.Select(static (models, _) => EquatableArray.From(models.Distinct()));
+    }
+
+    /// <summary>
+    ///     Every match in this project with its model, source location and violations. A type that is
+    ///     split over several declarations is one match.
+    /// </summary>
+    /// <remarks>
+    ///     A location changes whenever something above it does. Output that depends on one is written again
+    ///     even for a new blank line, so prefer <see cref="ToProvider"/>, and an analyzer for diagnostics.
+    /// </remarks>
+    public IncrementalValuesProvider<ShapedSymbol<TModel>> ToProviderWithLocations(
+        IncrementalGeneratorInitializationContext context)
+    {
+        if (Definition is { Attribute: { } attribute, CanUseAttributeIndex: true })
         {
             return context.SyntaxProvider
                 .ForAttributeWithMetadataName(
-                    _attributeFilter,
-                    predicate: (node, _) => MatchesNodeKind(node),
+                    attribute,
+                    predicate: (node, _) => Definition.MatchesNode(node),
                     transform: TransformWithAttribute)
                 .Where(static s => s.HasValue)
                 .Select(static (s, _) => s!.Value);
         }
 
+        if (!Definition.InheritedTypes.IsEmpty)
+        {
+            return FromBaseLists(context);
+        }
+
         return context.SyntaxProvider
             .CreateSyntaxProvider(
-                predicate: (node, _) => MatchesNodeKind(node),
+                predicate: (node, _) => Definition.MatchesNode(node),
                 transform: TransformFromSyntax)
             .Where(static s => s.HasValue)
             .Select(static (s, _) => s!.Value);
     }
 
-    /// <summary>
-    ///     Produce only the models, without location or violations. Prefer this over
-    ///     <see cref="ToProvider"/> when the output depends on the model alone: a
-    ///     <see cref="ShapedSymbol{TModel}"/> carries its source position, so moving a type within
-    ///     its file re-runs everything downstream, while an unchanged model stays cached.
-    /// </summary>
-    /// <remarks>Types that violate a check are included, as they are in <see cref="ToProvider"/>.</remarks>
-    public IncrementalValuesProvider<TModel> ToModelProvider(
-        IncrementalGeneratorInitializationContext context) =>
-        ToProvider(context).Select(static (shaped, _) => shaped.Model);
+    // Reads only the edited file, and then loads the symbols of the candidates instead of every type.
+    private IncrementalValuesProvider<ShapedSymbol<TModel>> FromBaseLists(
+        IncrementalGeneratorInitializationContext context)
+    {
+        var markers = Definition.InheritedTypes;
+        var files = context.CompilationProvider
+            .SelectMany(static (compilation, _) => compilation.SyntaxTrees)
+            .Select(BaseListIndex.Read)
+            .Collect();
+        var bases = context.CompilationProvider
+            .WithComparer(ReferenceSetComparer.Instance)
+            .Select((compilation, ct) => ReferencedTypes.InheritorsOf(compilation, markers, ct));
+        return files.Combine(bases)
+            .Select((input, ct) => BaseListIndex.Follow(
+                input.Left, markers.Select(MetadataName.Short).Concat(input.Right), ct))
+            .Combine(context.CompilationProvider)
+            .SelectMany((input, ct) => Load(input.Left, input.Right, ct));
+    }
+
+    private IEnumerable<ShapedSymbol<TModel>> Load(
+        EquatableArray<string> candidates, Compilation compilation, CancellationToken ct)
+    {
+        foreach (var type in candidates.SelectMany(name => BaseListIndex.Find(compilation.Assembly, name)))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (BuildResult(type, semanticModel: null, compilation, ct) is { } result)
+            {
+                yield return result;
+            }
+        }
+    }
 
     private ShapedSymbol<TModel>? TransformWithAttribute(
         GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
     {
-        if (ctx.TargetSymbol is not INamedTypeSymbol type)
+        if (Definition.SymbolOf(ctx.TargetNode, ctx.SemanticModel, ct) is not { } symbol
+            || (ctx.Attributes[0].AttributeClass is { } attributeClass
+                && !DeterministicLocations.IsPrimaryAttributedDeclaration(symbol, ctx.TargetNode, attributeClass)))
         {
             return null;
         }
 
-        if (ctx.Attributes[0].AttributeClass is { } attributeClass
-            && !DeterministicLocations.IsPrimaryAttributedDeclaration(type, ctx.TargetNode, attributeClass))
-        {
-            return null;
-        }
-
-        return BuildResult(type, ctx.SemanticModel, ct);
+        return BuildResult(symbol, ctx.SemanticModel, ctx.SemanticModel.Compilation, ct);
     }
 
     private ShapedSymbol<TModel>? TransformFromSyntax(
-        GeneratorSyntaxContext ctx, CancellationToken ct)
-    {
-        var symbol = ctx.SemanticModel.GetDeclaredSymbol(ctx.Node, ct);
-        if (symbol is not INamedTypeSymbol type
-            || !DeterministicLocations.IsPrimaryDeclaration(type, ctx.Node))
-        {
-            return null;
-        }
-
-        return BuildResult(type, ctx.SemanticModel, ct);
-    }
-
-    private bool MatchesNodeKind(SyntaxNode node)
-    {
-        foreach (var rules in _alternatives)
-        {
-            if (rules.MatchesNode(node))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+        GeneratorSyntaxContext ctx, CancellationToken ct) =>
+        Definition.SymbolOf(ctx.Node, ctx.SemanticModel, ct) is { } symbol
+        && DeterministicLocations.IsPrimaryDeclaration(symbol, ctx.Node)
+            ? BuildResult(symbol, ctx.SemanticModel, ctx.SemanticModel.Compilation, ct)
+            : null;
 
     private ShapedSymbol<TModel>? BuildResult(
-        INamedTypeSymbol symbol, SemanticModel semanticModel, CancellationToken ct)
+        ISymbol symbol, SemanticModel? semanticModel, Compilation compilation, CancellationToken ct)
     {
-        var compilation = semanticModel.Compilation;
-        if (!AppliesTo(symbol, compilation))
+        if (!Definition.AppliesTo(symbol, compilation))
         {
             return null;
         }
 
-        var focus = FocusOn(symbol);
-        var violations = Evaluate(focus, compilation, ct);
-
+        var violations = Definition.Evaluate(symbol, compilation, ct);
         return new ShapedSymbol<TModel>(
-            Fqn: focus.Fqn,
-            Model: EtchModel(symbol, semanticModel, compilation, ct),
-            Location: focus.Origin,
+            Fqn: SymbolNames.InCode(symbol),
+            Model: CreateModel(symbol, semanticModel, compilation, ct),
+            Location: LocationInfo.From(DeterministicLocations.PrimaryLocation(symbol)),
             Violations: violations.Count == 0
                 ? EquatableArray<DiagnosticInfo>.Empty
                 : EquatableArray.From<DiagnosticInfo>(violations.ConvertAll(static v => v.ToInfo())));
     }
 
-    private TModel EtchModel(
-        INamedTypeSymbol symbol, SemanticModel? semanticModel, Compilation compilation, CancellationToken ct)
-    {
-        var attributeReader = _attributeFilter is not null
-            ? AttributeSchema.For(symbol, _attributeFilter)
-            : default;
-        var context = new ShapeEtchContext(symbol, attributeReader, semanticModel, compilation, ct);
-        return _etch(in context);
-    }
+    private TModel CreateModel(
+        ISymbol symbol, SemanticModel? semanticModel, Compilation compilation, CancellationToken ct) =>
+        _create(
+            symbol,
+            Definition.Attribute is { } attribute ? AttributeSchema.For(symbol, attribute) : default,
+            semanticModel,
+            compilation,
+            ct);
 }

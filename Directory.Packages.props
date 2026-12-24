@@ -10,10 +10,12 @@
     <GlobalPackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Roslyn SDK — used by Scribe. -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.Common" Version="5.3.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0" />
+    <!-- Roslyn. This is the oldest compiler that can load Scribe: 4.8 comes with .NET SDK 8.0.100 and
+         Visual Studio 17.8. Raising it drops users, so Dependabot ignores it. The tests run on a newer one. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.Common" Version="4.8.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="4.8.0" />
     <!-- Test dependencies. xunit.v3.mtp-v2 hosts on Microsoft.Testing.Platform v2 (no VSTest SDK
          or runner.visualstudio); CodeCoverage is the native MTP coverage collector.
          CtrfReport (alpha-only so far) writes the CTRF report CI publishes: xunit 4.0.4's own

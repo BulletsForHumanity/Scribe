@@ -1,6 +1,6 @@
 ---
 name: develop
-description: Change code in the Scribe repository, in the library (Quill, Shapes, Ink, Scriptorium) or in Scribe.Sdk and LocalDev. Use for any feature, fix, refactoring or test here, before the first edit. Not for questions about the code or edits to docs alone.
+description: Change code in the Scribe repository, in the library (Quill, Shapes, code fixes, test kit) or in Scribe.Sdk and LocalDev. Use for any feature, fix, refactoring or test here, before the first edit. Not for questions about the code or edits to docs alone.
 ---
 
 # Develop Scribe
@@ -9,7 +9,7 @@ Scribe ships two products from this repository, with separate versions and relea
 
 | You are changing | Product | Read |
 | --- | --- | --- |
-| `Scribe/` (except `build/`), `Scribe.Ink/`, `Scribe.Scriptorium/` | Library, `BulletsForHumanity.Scribe` | [library.md](library.md) |
+| `Scribe/` (except `build/`), `Scribe.Fixes/`, `Scribe.Testing/`, `Scribe.Ink/`, `Scribe.Scriptorium/` | Library: `BulletsForHumanity.Scribe`, `.Scribe.Fixes` and `.Scribe.Testing`, always with the same version | [library.md](library.md) |
 | `Scribe.Sdk/`, `Scribe/build/` | SDK, `BulletsForHumanity.Scribe.Sdk` | [sdk.md](sdk.md) |
 
 `Scribe/build/Scribe.LocalDev.*` ships in both packages, so a change there affects both.
@@ -43,15 +43,16 @@ The docs are part of the change. Search `docs/`, both READMEs and `.claude/CLAUD
 | When you change | Update |
 | --- | --- |
 | Quill | `docs/quill-reference.md`; `docs/architecture-quill.md` if the mechanism changed |
-| Shapes or code fixes | `docs/dsl.md`; its full example is compiled by `Scribe.Tests/Shapes/DslDocumentationTests.cs`, so change both |
+| Shapes | `docs/dsl.md`. `DslDocumentationTests` compiles and runs its C# examples |
+| Code fixes, test kit | `Scribe.Fixes/README.md`, `Scribe.Testing/README.md` |
 | How a generator is written | `docs/writing-generators.md` |
 | SDK properties, items or packaging | `Scribe.Sdk/README.md` and `docs/project-setup.md`; `docs/architecture-infrastructure.md` if the mechanism changed |
 | LocalDev | `docs/project-setup.md`, `docs/architecture-infrastructure.md` |
 | A term | `docs/glossary.md`, and the terminology table in `.claude/CLAUDE.md` |
-| Anything a first-time user sees | `README.md` |
+| Anything a first-time user sees | `README.md`. `ScribePackagesTests` builds its quick start |
 | Commands, layout or a rule in this skill | This skill |
 
-Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit. `docs/gap-analysis.md` and `docs/design-member-level-shapes.md` are old plans, not descriptions of the code.
+Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit.
 
 ## Tools
 
@@ -68,7 +69,7 @@ dotnet test --project Scribe.Tests/Scribe.Tests.csproj -c Release --no-build    
 dotnet test --project Scribe.Sdk.Tests/Scribe.Sdk.Tests.csproj -c Release                                  # SDK, before you finish
 ```
 
-The older `--filter "FullyQualifiedName~…"` is rejected here. `Scribe.Sdk.Tests` packs the SDK and builds real projects, so it is slow. Skip it when only the library changed.
+The older `--filter "FullyQualifiedName~…"` is rejected here. `Scribe.Sdk.Tests` packs the SDK and builds real projects, so it is slow. It also packs the library and builds the README's quick start, so skip it only when neither packaging nor the quick start changed.
 
 If a repository that uses Scribe is checked out next to this one, build it against your change before a pull request that touches the public surface: `docs/project-setup.md`, "Local Development". Its tests find what these don't.
 

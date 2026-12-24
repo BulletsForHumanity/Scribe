@@ -5,8 +5,6 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Cache;
-using Scribe.Shapes;
 using Shouldly;
 using Xunit;
 
@@ -27,9 +25,9 @@ public class ShapeAnalyzerTests
     [Fact]
     public void MustBePartial_emits_SCRIBE001_at_type_keyword_on_non_partial_class()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget { }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -46,9 +44,9 @@ public class ShapeAnalyzerTests
     [Fact]
     public void MustBePartial_emits_nothing_when_class_is_partial()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public partial class Widget { }");
 
@@ -58,9 +56,9 @@ public class ShapeAnalyzerTests
     [Fact]
     public void MustBeSealed_emits_SCRIBE005_at_type_keyword()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBeSealed()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -75,10 +73,10 @@ public class ShapeAnalyzerTests
         // First MustHaveAttribute is promoted to the selector — it narrows the shape's
         // scope to types that carry ThingAttribute. A second MustHaveAttribute runs as
         // a regular check on those narrowed types.
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustHaveAttribute("MarkerAttribute")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }
@@ -97,9 +95,9 @@ public sealed class MarkerAttribute : System.Attribute { }
     [Fact]
     public void MustImplement_squiggles_at_base_list_when_present_and_encodes_interface()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustImplement("System.IDisposable")
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = "public class Widget : System.IComparable { public int CompareTo(object o) => 0; }";
         var diagnostics = RunAnalyzer(shape, source);
@@ -116,10 +114,10 @@ public sealed class MarkerAttribute : System.Attribute { }
     [Fact]
     public void Analyzer_ignores_types_that_do_not_carry_the_primary_attribute()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("ThingAttribute")
             .MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var source = @"
 public sealed class ThingAttribute : System.Attribute { }

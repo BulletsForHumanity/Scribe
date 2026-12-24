@@ -51,7 +51,7 @@ public sealed class LocalDevelopmentTests(SdkPackage sdk)
         using var workspace = sdk.CreateWorkspace();
         workspace.Project(
             "Gen", "Meta", "<PackageId>Demo.Gen</PackageId>",
-            """<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" />""",
+            """<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />""",
             Generator("One"));
         workspace.Project(
             "Lib", "Library", items: """<ScribeMeta Include="../Gen/Gen.csproj" PackageId="Demo.Gen" />""",

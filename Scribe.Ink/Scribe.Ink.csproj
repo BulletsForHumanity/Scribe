@@ -10,12 +10,9 @@
     <ScribeSdkProjectType>Companion</ScribeSdkProjectType>
     <ImplicitUsings>enable</ImplicitUsings>
     <!--
-        RS1038: Workspaces-referencing assembly hosting an analyzer. Usage is split
-        by class (analyzers don't touch Workspaces types; fixers do), so the Roslyn
-        host loads both happily. The blanket rule is conservative — suppress it.
         RS2008: analyzer release tracking is overkill for a small, versioned package.
     -->
-    <NoWarn>$(NoWarn);RS1038;RS2008</NoWarn>
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,10 +21,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\Scribe\Scribe.csproj" />
-  </ItemGroup>
+  <!--
+      No reference to Scribe: the package has Scribe.dll in lib/ only, so the compiler can't load it for
+      code that runs from analyzers/. Name its types by their metadata names instead.
+  -->
 </Project>

@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Resolves a <see cref="SquiggleAt"/> anchor to a concrete <see cref="Location"/> on
@@ -13,8 +13,13 @@ namespace Scribe.Shapes;
 /// </summary>
 internal static class SquiggleLocator
 {
-    public static Location Resolve(INamedTypeSymbol symbol, SquiggleAt anchor, CancellationToken ct)
+    public static Location Resolve(ISymbol symbol, SquiggleAt anchor, CancellationToken ct)
     {
+        if (symbol is not INamedTypeSymbol)
+        {
+            return MemberSquiggleLocator.Resolve(symbol, anchor, ct);
+        }
+
         var fallback = DeterministicLocations.PrimaryLocationOrNone(symbol);
         var primary = DeterministicLocations.PrimaryReference(symbol);
         if (primary is null)
@@ -23,37 +28,43 @@ internal static class SquiggleLocator
         }
 
         var syntax = primary.GetSyntax(ct);
-        if (syntax is not TypeDeclarationSyntax tds)
+        if (syntax is not MemberDeclarationSyntax declaration
+            || Tokens(syntax) is not { } tokens)
         {
             return fallback;
         }
 
+        var identifier = tokens.Identifier.GetLocation();
         return anchor switch
         {
-            SquiggleAt.TypeKeyword => tds.Keyword.GetLocation(),
-            SquiggleAt.Identifier => tds.Identifier.GetLocation(),
-            SquiggleAt.ModifierList => ModifierListLocation(tds),
-            SquiggleAt.BaseList => tds.BaseList?.GetLocation() ?? tds.Identifier.GetLocation(),
-            SquiggleAt.AttributeList => tds.AttributeLists.FirstOrDefault()?.GetLocation() ?? tds.Identifier.GetLocation(),
-            SquiggleAt.ContainingNamespace => ContainingNamespaceLocation(tds) ?? tds.Identifier.GetLocation(),
-            SquiggleAt.EntireDeclaration => tds.GetLocation(),
-            SquiggleAt.FirstMemberOfKind => tds.Members.FirstOrDefault()?.GetLocation() ?? tds.Identifier.GetLocation(),
-            _ => tds.Identifier.GetLocation(),
+            SquiggleAt.TypeKeyword => tokens.Keyword.GetLocation(),
+            SquiggleAt.ModifierList => ModifierListLocation(declaration) ?? tokens.Keyword.GetLocation(),
+            SquiggleAt.BaseList => (syntax as BaseTypeDeclarationSyntax)?.BaseList?.GetLocation() ?? identifier,
+            SquiggleAt.AttributeList => declaration.AttributeLists.FirstOrDefault()?.GetLocation() ?? identifier,
+            SquiggleAt.ContainingNamespace => ContainingNamespaceLocation(syntax) ?? identifier,
+            SquiggleAt.EntireDeclaration => syntax.GetLocation(),
+            SquiggleAt.FirstMemberOfKind =>
+                (syntax as TypeDeclarationSyntax)?.Members.FirstOrDefault()?.GetLocation() ?? identifier,
+            _ => identifier,
         };
     }
 
-    private static Location ModifierListLocation(TypeDeclarationSyntax tds)
-    {
-        if (tds.Modifiers.Count == 0)
+    private static (SyntaxToken Keyword, SyntaxToken Identifier)? Tokens(SyntaxNode node) =>
+        node switch
         {
-            return tds.Keyword.GetLocation();
-        }
+            TypeDeclarationSyntax type => (type.Keyword, type.Identifier),
+            EnumDeclarationSyntax @enum => (@enum.EnumKeyword, @enum.Identifier),
+            DelegateDeclarationSyntax @delegate => (@delegate.DelegateKeyword, @delegate.Identifier),
+            _ => null,
+        };
 
-        var first = tds.Modifiers.First();
-        var last = tds.Modifiers.Last();
-        var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(first.Span.Start, last.Span.End);
-        return Location.Create(tds.SyntaxTree, span);
-    }
+    private static Location? ModifierListLocation(MemberDeclarationSyntax declaration) =>
+        declaration.Modifiers.Count == 0
+            ? null
+            : Location.Create(
+                declaration.SyntaxTree,
+                Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(
+                    declaration.Modifiers.First().Span.Start, declaration.Modifiers.Last().Span.End));
 
     private static Location? ContainingNamespaceLocation(SyntaxNode node)
     {
@@ -70,5 +81,4 @@ internal static class SquiggleLocator
 
         return null;
     }
-
 }

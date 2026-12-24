@@ -10,4 +10,5 @@
   -->
   <Import Project="$(MSBuildThisFileDirectory)Scribe.LocalDev.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)Scribe.LocalDev.targets')" />
+  <Import Project="$(MSBuildThisFileDirectory)Scribe.Settings.targets" />
 </Project>

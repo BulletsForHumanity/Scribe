@@ -1,6 +1,5 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Scribe.Cache;
 
 namespace Scribe.Tests.Cache;
 

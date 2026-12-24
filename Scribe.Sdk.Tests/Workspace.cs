@@ -50,8 +50,36 @@ public sealed class Workspace : IDisposable
         Write($"{name}/Code.cs", code);
     }
 
+    /// <summary>Take packages with these exact names from a local folder, and from nowhere else.</summary>
+    public void AddFeed(string name, string directory, params string[] packages)
+    {
+        var path = Path.Combine(Repository, "nuget.config");
+        var mapping = string.Concat(packages.Select(static package => $"<package pattern=\"{package}\" />"));
+        File.WriteAllText(path, File.ReadAllText(path)
+            .Replace("</packageSources>", $"<add key=\"{name}\" value=\"{directory}\" /></packageSources>", StringComparison.Ordinal)
+            .Replace("</packageSourceMapping>", $"<packageSource key=\"{name}\">{mapping}</packageSource></packageSourceMapping>", StringComparison.Ordinal));
+    }
+
+    /// <summary>Copies a published package into a local folder, for a project that needs an older version.</summary>
+    public static async Task DownloadAsync(string package, string version, string directory)
+    {
+        using var client = new HttpClient();
+        var id = package.ToLowerInvariant();
+        var content = await client.GetByteArrayAsync(
+            new Uri($"https://api.nuget.org/v3-flatcontainer/{id}/{version}/{id}.{version}.nupkg"), TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(
+            Path.Combine(directory, $"{package}.{version}.nupkg"), content, TestContext.Current.CancellationToken);
+    }
+
     public Task<ToolResult> RunAsync(params string[] arguments) =>
         Tool.RunAsync(Repository, _nugetPackages, arguments);
+
+    /// <summary>Runs <c>dotnet</c> in a folder of the repository, whose <c>global.json</c> can choose another SDK.</summary>
+    public Task<ToolResult> RunInAsync(string folder, params string[] arguments) =>
+        Tool.RunDotnetAsync(Path.Combine(Repository, folder), _nugetPackages, arguments);
+
+    public async Task<bool> HasDotnetAsync(string version) =>
+        (await Tool.RunDotnetAsync(Repository, _nugetPackages, "--list-sdks")).Output.Contains(version + " ", StringComparison.Ordinal);
 
     public async Task<string[]> PackAsync(string project, params string[] arguments)
     {

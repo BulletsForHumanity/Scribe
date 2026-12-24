@@ -5,8 +5,10 @@ on:
     branches: [master]
     paths:
       - 'Scribe/**'
+      - 'Scribe.Fixes/**'
       - 'Scribe.Ink/**'
       - 'Scribe.Scriptorium/**'
+      - 'Scribe.Testing/**'
       - 'Scribe.Tests/**'
       - 'Scribe.slnx'
       - 'Directory.Build.props'
@@ -19,8 +21,10 @@ on:
   pull_request:
     paths:
       - 'Scribe/**'
+      - 'Scribe.Fixes/**'
       - 'Scribe.Ink/**'
       - 'Scribe.Scriptorium/**'
+      - 'Scribe.Testing/**'
       - 'Scribe.Tests/**'
       - 'Scribe.slnx'
       - 'Directory.Build.props'
@@ -52,7 +56,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          # 8.0.100 has the oldest compiler that Scribe supports. A test builds a small app with it.
+          dotnet-version: |
+            10.0.x
+            8.0.100
           cache: true
           cache-dependency-path: |
             **/*.csproj
@@ -88,6 +95,12 @@ jobs:
           --report-ctrf --report-ctrf-filename test-results.ctrf.json
           --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
+      # Again on the oldest Roslyn that Scribe supports. The run above uses a recent one.
+      - name: Test on the oldest Roslyn
+        run: >-
+          dotnet run --project Scribe.Tests/Scribe.Tests.csproj --configuration Release
+          -p:TestRoslynVersion=4.8.0
+
       - name: Publish test report
         if: always()
         continue-on-error: true
@@ -122,7 +135,9 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           dotnet pack Scribe/Scribe.csproj             --configuration Release --no-build --output .artifacts/packages
+          dotnet pack Scribe.Fixes/Scribe.Fixes.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Ink/Scribe.Ink.csproj     --configuration Release --no-build --output .artifacts/packages
+          dotnet pack Scribe.Testing/Scribe.Testing.csproj --configuration Release --no-build --output .artifacts/packages
           dotnet pack Scribe.Scriptorium/Scribe.Scriptorium.csproj --configuration Release --no-build --output .artifacts/packages
 
       - name: Upload packages

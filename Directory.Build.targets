@@ -1,4 +1,4 @@
-<Project>
+<Project InitialTargets="_ScribeAddVersionToAssemblyName">
   <!-- This file stops MSBuild from walking up to parent directories. -->
 
   <!-- ── Scribe LocalDev targets (direct import — Scribe can't get this from its own NuGet) ── -->
@@ -9,4 +9,73 @@
        freshest bits without cache clears, with or without NBGV in play. -->
   <Import Project="$(MSBuildThisFileDirectory)Scribe\build\Scribe.LocalDev.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)Scribe\build\Scribe.LocalDev.targets')" />
+
+  <!-- ── Full version in the DLL name: Scribe.0.6.4.dll ─────────────────────────────── -->
+  <!-- An app can install several packages that each bring their own Scribe. The .NET SDK keeps only one
+       analyzer DLL of a name, so every version needs its own. Nerdbank.GitVersioning knows the version
+       only once targets run, so this repeats what the .NET SDK derived from AssemblyName before that.
+       It is an initial target, because every target that asks for the DLL has to see the same name. -->
+  <Target Name="_ScribeAddVersionToAssemblyName"
+          Condition="'$(VersionInAssemblyName)' == 'true' and '$(NerdbankGitVersioningTasksPath)' != ''"
+          DependsOnTargets="GetBuildVersion">
+    <PropertyGroup>
+      <!-- Not NuGetPackageVersion: a local pack stamps that with the time, and then every project instance
+           that asks for the name would get another one. -->
+      <_ScribeNameVersion>$(BuildVersionSimple)$(PrereleaseVersion)</_ScribeNameVersion>
+      <_ScribeNameVersion Condition="'$(PublicRelease)' != 'true'">$(_ScribeNameVersion)-g$(GitCommitIdShort)</_ScribeNameVersion>
+      <AssemblyName>$(AssemblyName).$(_ScribeNameVersion)</AssemblyName>
+      <TargetName>$(AssemblyName)</TargetName>
+      <TargetFileName>$(TargetName)$(TargetExt)</TargetFileName>
+      <TargetPath>$(TargetDir)$(TargetFileName)</TargetPath>
+      <DocumentationFile>$(IntermediateOutputPath)$(AssemblyName).xml</DocumentationFile>
+      <ProjectDepsFileName>$(AssemblyName).deps.json</ProjectDepsFileName>
+    </PropertyGroup>
+    <ItemGroup>
+      <IntermediateAssembly Remove="@(IntermediateAssembly)" />
+      <IntermediateAssembly Include="$(IntermediateOutputPath)$(TargetFileName)" />
+      <_DebugSymbolsIntermediatePath Remove="@(_DebugSymbolsIntermediatePath)" />
+      <_DebugSymbolsIntermediatePath Include="$(IntermediateOutputPath)$(TargetName).pdb" />
+      <_DebugSymbolsOutputPath Remove="@(_DebugSymbolsOutputPath)" />
+      <_DebugSymbolsOutputPath Include="$(OutDir)$(TargetName).pdb" />
+      <DocFileItem Remove="@(DocFileItem)" />
+      <DocFileItem Include="$(DocumentationFile)" />
+      <FinalDocFile Remove="@(FinalDocFile)" />
+      <FinalDocFile Include="$(OutDir)$(TargetName).xml" />
+      <InternalsVisibleTo Include="@(VersionedInternalsVisibleTo->'%(Identity).$(_ScribeNameVersion)')" />
+      <!-- What pack takes. -->
+      <BuiltProjectOutputGroupKeyOutput Remove="@(BuiltProjectOutputGroupKeyOutput)" />
+      <BuiltProjectOutputGroupKeyOutput Include="@(IntermediateAssembly->'%(FullPath)')"
+                                        IsKeyOutput="true" FinalOutputPath="$(TargetPath)" TargetPath="$(TargetFileName)" />
+      <DebugSymbolsProjectOutputGroupOutput Remove="@(DebugSymbolsProjectOutputGroupOutput)" />
+      <DebugSymbolsProjectOutputGroupOutput Include="@(_DebugSymbolsIntermediatePath->'%(FullPath)')"
+                                            FinalOutputPath="@(_DebugSymbolsOutputPath->'%(FullPath)')" TargetPath="$(TargetName).pdb" />
+      <DocumentationProjectOutputGroupOutput Remove="@(DocumentationProjectOutputGroupOutput)" />
+      <DocumentationProjectOutputGroupOutput Include="@(DocFileItem->'%(FullPath)')"
+                                             FinalOutputPath="@(FinalDocFile->'%(FullPath)')" IsKeyOutput="true" TargetPath="$(TargetName).xml" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The name changes with every commit, but an incremental build only writes the .deps.json file again when a
+       project file changes. Without this, tests look for the DLL of the last commit. -->
+  <Target Name="_ScribeTrackVersionedReferences"
+          Condition="'$(GenerateDependencyFile)' == 'true'"
+          BeforeTargets="GenerateBuildDependencyFile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)scribe.references.cache"
+                      Lines="@(ReferencePath->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference')->'%(Filename)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <PropertyGroup>
+      <MSBuildAllProjects>$(MSBuildAllProjects);$(IntermediateOutputPath)scribe.references.cache</MSBuildAllProjects>
+    </PropertyGroup>
+  </Target>
+
+  <!-- The DLL of Scribe.Fixes refers to one exact DLL of Scribe, so its package has to ask for that version. -->
+  <Target Name="_ScribeAskForExactVersion"
+          Condition="'$(VersionInAssemblyName)' == 'true'"
+          AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
 </Project>

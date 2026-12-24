@@ -2,8 +2,6 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Scribe.Cache;
-using Scribe.Shapes;
 
 namespace Scribe.Tests.Shapes;
 
@@ -48,10 +46,9 @@ public class TypeShapeTests
         var ct = TestContext.Current.CancellationToken;
         var diags = new System.Collections.Generic.List<DiagnosticInfo>();
 
-        var focus = new TypeFocus(symbol, symbol.ToDisplayString(), origin: null);
         foreach (var check in builder.Checks)
         {
-            foreach (var finding in check.Find(focus, compilation, ct))
+            foreach (var finding in check.Find(symbol, compilation, ct))
             {
                 diags.Add(new DiagnosticInfo(
                     Id: check.Id,
@@ -82,12 +79,11 @@ public class TypeShapeTests
                 MetadataReference.CreateFromFile(typeof(System.IDisposable).Assembly.Location),
             ]);
         var reResolved = compilation.GetTypeByMetadataName(symbol.ToDisplayString())!;
-        var focus = new TypeFocus(reResolved, reResolved.ToDisplayString(), origin: null);
 
         var diags = new System.Collections.Generic.List<DiagnosticInfo>();
         foreach (var check in builder.Checks)
         {
-            foreach (var finding in check.Find(focus, compilation, ct))
+            foreach (var finding in check.Find(reResolved, compilation, ct))
             {
                 diags.Add(new DiagnosticInfo(
                     Id: check.Id,
@@ -108,7 +104,7 @@ public class TypeShapeTests
     public void MustBePartial_PassesForPartialClass()
     {
         var symbol = GetType("public partial class Foo {}", "Foo");
-        var builder = Stencil.ExposeClass().MustBePartial();
+        var builder = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial();
         RunChecks(builder, symbol).IsEmpty.ShouldBeTrue();
     }
 
@@ -116,7 +112,7 @@ public class TypeShapeTests
     public void MustBePartial_FailsForNonPartialClass()
     {
         var symbol = GetType("public class Foo {}", "Foo");
-        var builder = Stencil.ExposeClass().MustBePartial();
+        var builder = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial();
 
         var diags = RunChecks(builder, symbol);
         diags.Count.ShouldBe(1);
@@ -128,7 +124,7 @@ public class TypeShapeTests
     public void MustBePartial_UsesOverrideId()
     {
         var symbol = GetType("public class Foo {}", "Foo");
-        var builder = Stencil.ExposeClass().MustBePartial(new DiagnosticSpec(Id: "CUSTOM01"));
+        var builder = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial(new DiagnosticSpec(Id: "CUSTOM01"));
 
         RunChecks(builder, symbol)[0].Id.ShouldBe("CUSTOM01");
     }
@@ -141,14 +137,14 @@ public class TypeShapeTests
     public void MustBeSealed_PassesForSealedClass()
     {
         var symbol = GetType("public sealed class Foo {}", "Foo");
-        RunChecks(Stencil.ExposeClass().MustBeSealed(), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed(), symbol).IsEmpty.ShouldBeTrue();
     }
 
     [Fact]
     public void MustBeSealed_FailsForOpenClass()
     {
         var symbol = GetType("public class Foo {}", "Foo");
-        var diags = RunChecks(Stencil.ExposeClass().MustBeSealed(), symbol);
+        var diags = RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed(), symbol);
 
         diags.Count.ShouldBe(1);
         diags[0].Id.ShouldBe("SCRIBE005");
@@ -158,7 +154,7 @@ public class TypeShapeTests
     public void MustBeSealed_PassesForValueType()
     {
         var symbol = GetType("public struct Foo {}", "Foo");
-        RunChecks(Stencil.ExposeStruct().MustBeSealed(), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Struct).MustBeSealed(), symbol).IsEmpty.ShouldBeTrue();
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -171,14 +167,14 @@ public class TypeShapeTests
         var symbol = GetType(
             "using System; public class Foo : IDisposable { public void Dispose() {} }",
             "Foo");
-        RunChecks(Stencil.ExposeClass().MustImplement<System.IDisposable>(), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustImplement<System.IDisposable>(), symbol).IsEmpty.ShouldBeTrue();
     }
 
     [Fact]
     public void MustImplement_FailsWhenInterfaceMissing()
     {
         var symbol = GetType("public class Foo {}", "Foo");
-        var diags = RunChecks(Stencil.ExposeClass().MustImplement<System.IDisposable>(), symbol);
+        var diags = RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustImplement<System.IDisposable>(), symbol);
 
         diags.Count.ShouldBe(1);
         diags[0].Id.ShouldBe("SCRIBE007");
@@ -190,7 +186,7 @@ public class TypeShapeTests
         var symbol = GetType(
             "using System; public class Foo : IDisposable { public void Dispose() {} }",
             "Foo");
-        RunChecks(Stencil.ExposeClass().MustImplement("System.IDisposable"), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustImplement("System.IDisposable"), symbol).IsEmpty.ShouldBeTrue();
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -206,14 +202,14 @@ public class TypeShapeTests
             [Foo] public class Target {}
             """, "Target");
 
-        RunChecks(Stencil.ExposeClass().MustHaveAttribute("FooAttribute"), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustHaveAttribute("FooAttribute"), symbol).IsEmpty.ShouldBeTrue();
     }
 
     [Fact]
     public void MustHaveAttribute_FailsWhenAttributeMissing()
     {
         var symbol = GetType("public class Target {}", "Target");
-        var diags = RunChecks(Stencil.ExposeClass().MustHaveAttribute("FooAttribute"), symbol);
+        var diags = RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustHaveAttribute("FooAttribute"), symbol);
 
         diags.Count.ShouldBe(1);
         diags[0].Id.ShouldBe("SCRIBE003");
@@ -222,28 +218,28 @@ public class TypeShapeTests
     [Fact]
     public void WithAttribute_sets_the_filter_and_adds_no_check()
     {
-        var builder = Stencil.ExposeClass().WithAttribute("FooAttribute");
+        var builder = Stencil.Types().OfKind(TypeKinds.Class).WithAttribute("FooAttribute");
 
-        builder.PrimaryAttributeMetadataName.ShouldBe("FooAttribute");
+        builder.Rules.Attribute.ShouldBe("FooAttribute");
         builder.Checks.ShouldBeEmpty();
     }
 
     [Fact]
-    public void WithAttribute_keeps_the_first_filter()
+    public void The_first_attribute_drives_the_generator()
     {
-        var builder = Stencil.ExposeClass()
+        var builder = Stencil.Types().OfKind(TypeKinds.Class)
             .WithAttribute("FirstAttribute")
             .WithAttribute("SecondAttribute");
 
-        builder.PrimaryAttributeMetadataName.ShouldBe("FirstAttribute");
+        builder.Rules.Attribute.ShouldBe("FirstAttribute");
     }
 
     [Fact]
     public void MustHaveAttribute_is_a_check_and_not_a_filter()
     {
-        var builder = Stencil.ExposeClass().MustHaveAttribute("FooAttribute");
+        var builder = Stencil.Types().OfKind(TypeKinds.Class).MustHaveAttribute("FooAttribute");
 
-        builder.PrimaryAttributeMetadataName.ShouldBeNull();
+        builder.Rules.Attribute.ShouldBeNull();
         builder.Checks.Length.ShouldBe(1);
     }
 
@@ -255,14 +251,14 @@ public class TypeShapeTests
     public void MustBeNamed_PassesWhenMatches()
     {
         var symbol = GetType("public class FooHandler {}", "FooHandler");
-        RunChecks(Stencil.ExposeClass().MustBeNamed(".*Handler$"), symbol).IsEmpty.ShouldBeTrue();
+        RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustBeNamed(".*Handler$"), symbol).IsEmpty.ShouldBeTrue();
     }
 
     [Fact]
     public void MustBeNamed_FailsWhenDoesNotMatch()
     {
         var symbol = GetType("public class FooManager {}", "FooManager");
-        var diags = RunChecks(Stencil.ExposeClass().MustBeNamed(".*Handler$"), symbol);
+        var diags = RunChecks(Stencil.Types().OfKind(TypeKinds.Class).MustBeNamed(".*Handler$"), symbol);
 
         diags.Count.ShouldBe(1);
         diags[0].Id.ShouldBe("SCRIBE029");
@@ -276,7 +272,7 @@ public class TypeShapeTests
     public void MultipleChecks_AllFail_YieldsAllDiagnostics()
     {
         var symbol = GetType("public class Foo {}", "Foo");
-        var builder = Stencil.ExposeClass()
+        var builder = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
             .MustBeSealed()
             .MustBeNamed(".*Handler$");
@@ -290,9 +286,9 @@ public class TypeShapeTests
     [Fact]
     public void ProjectSealsBuilder_IntoTypedShape()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .MustBePartial()
-            .Etch<TypeNameModel>((in ShapeEtchContext ctx) => new TypeNameModel(ctx.Symbol.Name));
+            .Select<TypeNameModel>(ctx => new TypeNameModel(ctx.Symbol.Name));
 
         shape.ShouldNotBeNull();
     }

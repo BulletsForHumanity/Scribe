@@ -94,7 +94,7 @@ jobs:
 
           # Restrict log to paths that belong to Scribe core
           NOTES=$(git log $RANGE --pretty=format:"- %s" --no-merges -- \
-            Scribe Scribe.Ink Scribe.Scriptorium Scribe.Tests \
+            Scribe Scribe.Fixes Scribe.Ink Scribe.Scriptorium Scribe.Testing Scribe.Tests \
             Scribe.slnx Directory.Build.props Directory.Build.targets \
             Directory.Packages.props global.json version.json \
             ':(exclude)Scribe.Sdk' | head -50)

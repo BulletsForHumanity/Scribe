@@ -1,0 +1,30 @@
+<Project>
+  <!--
+      Scribe.Sdk — Analyzers used from the same solution
+
+      A project that uses an analyzer through
+      <ProjectReference OutputItemType="Analyzer"> passes only the analyzer's own DLL to the compiler, and
+      the compiler loads no DLL that it wasn't given. TargetPathWithTargetPlatformMoniker hands over the
+      private dependencies, such as Scribe.dll, too.
+
+      The filter matches the one for packages: only .dll files (the compiler rejects .xml docs with CS0009),
+      and no packages that the compiler provides (see HostPackages.targets). System.Collections.Immutable is
+      the critical one: it is a package on netstandard2.0 but part of net10.0, and handing it to a net10.0
+      project makes ImmutableArray<T> ambiguous (CS0433).
+  -->
+  <PropertyGroup>
+    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
+  </PropertyGroup>
+
+  <Target Name="GetDependencyTargetPaths">
+    <ItemGroup>
+      <_ScribeSdkDependencyPath Include="@(ReferenceCopyLocalPaths)"
+                                Condition="'%(Extension)' == '.dll'
+                                           and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
+      <TargetPathWithTargetPlatformMoniker Include="@(_ScribeSdkDependencyPath)"
+                                           IncludeRuntimeDependency="false" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -18,12 +18,18 @@ internal static class Tool
     ///     Runs a <c>dotnet</c> command without the settings the surrounding test run put in the
     ///     environment. Only <c>build</c>, <c>restore</c> and <c>pack -o</c> translate to MSBuild.
     /// </summary>
-    public static async Task<ToolResult> RunAsync(string directory, string? nugetPackages, params string[] arguments)
-    {
+    public static Task<ToolResult> RunAsync(string directory, string? nugetPackages, params string[] arguments) =>
         // The package under test itself (no nugetPackages) is always packed with dotnet.
-        var start = (_msbuild is null || nugetPackages is null
-            ? new ProcessStartInfo("dotnet", arguments)
-            : new ProcessStartInfo(_msbuild, ToMSBuild(directory, arguments)));
+        _msbuild is null || nugetPackages is null
+            ? RunDotnetAsync(directory, nugetPackages, arguments)
+            : RunAsync(new ProcessStartInfo(_msbuild, ToMSBuild(directory, arguments)), directory, nugetPackages);
+
+    /// <summary>The same, always with <c>dotnet</c>.</summary>
+    public static Task<ToolResult> RunDotnetAsync(string directory, string? nugetPackages, params string[] arguments) =>
+        RunAsync(new ProcessStartInfo("dotnet", arguments), directory, nugetPackages);
+
+    private static async Task<ToolResult> RunAsync(ProcessStartInfo start, string directory, string? nugetPackages)
+    {
         start.WorkingDirectory = directory;
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -50,9 +56,9 @@ internal static class Tool
         var project = Path.Combine(directory, arguments[1], arguments[1] + ".csproj");
         return arguments[0] switch
         {
-            "restore" => [project, "-t:Restore"],
-            "build" => [project, "-restore"],
-            "pack" => [project, "-restore", "-t:Pack", "-p:Configuration=Release", "-p:PackageOutputPath=" + arguments[3]],
+            "restore" => [project, "-t:Restore", .. arguments[2..]],
+            "build" => [project, "-restore", .. arguments[2..]],
+            "pack" => [project, "-restore", "-t:Pack", "-p:Configuration=Release", "-p:PackageOutputPath=" + arguments[3], .. arguments[4..]],
             _ => throw new ArgumentException($"No MSBuild equivalent for 'dotnet {arguments[0]}'.", nameof(arguments)),
         };
     }

@@ -30,6 +30,10 @@
           Condition="'$(_IsScribeAnalyzer)' == 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)Phases\Meta.targets"
           Condition="'$(_IsScribeMeta)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)Phases\ProjectProperties.targets"
+          Condition="'$(_IsScribeMeta)' != 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)Phases\ProjectReferences.targets"
+          Condition="'$(_IsScribeLibrary)' != 'true'" />
   <!-- MetaConsumer is type-agnostic: any project (Library, Companion, Analyzer)
        may declare <ScribeMeta> items to depend on a sibling Meta. -->
   <Import Project="$(MSBuildThisFileDirectory)Phases\MetaConsumer.targets" />

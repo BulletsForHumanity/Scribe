@@ -13,7 +13,7 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.13"
   }
 }
 ```
@@ -26,11 +26,13 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
     <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
+
+Keep `Microsoft.CodeAnalysis.CSharp` at `4.8.0` unless you need a newer Roslyn API. It decides the oldest compiler that can load your analyzer: with 4.8.0 that is the .NET SDK 8.0.100 or Visual Studio 2022 17.8.
 
 `ScribeSdkProjectType` is required. It says what the project ships as:
 
@@ -59,6 +61,18 @@ The SDK sets all required properties, includes `Stubs.cs` polyfills, and configu
 | `CopyLocalLockFileAssemblies` | `true` | Enables private dependency bundling |
 
 You can override all of these in your `.csproj`. To multi-target, set `TargetFrameworks`; the `TargetFramework` default then steps aside. `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies` don't apply to a `Library`.
+
+### Settings
+
+Set these in the project file of your analyzer or generator:
+
+| Setting | Does |
+| --- | --- |
+| `<ScribeRuleIds>SHOP9000</ScribeRuleIds>` | Reports the built-in rules as `SHOP9005` instead of `SCRIBE005`, and reserves `SHOP9000` to `SHOP9999` for Scribe. An ID that you give a rule yourself stays as it is. More in [Rules](dsl.md#rules) |
+| `<ScribeHeader>false</ScribeHeader>` | Leaves the decorative header and the closing line out of generated files |
+| `<ScribeProjectProperty Include="ShopHubs" />` (an item) | Lets your generator read `$(ShopHubs)` of the projects that use it. In a `Companion` it reaches the Library's package. Read it with [`Condition.ProjectProperty`](writing-generators.md#output-that-depends-on-the-project). Needs the SDK |
+
+Without the SDK the first two work the same, because the Scribe package brings them.
 
 ### Stubs.cs opt-out
 
@@ -102,8 +116,8 @@ Roslyn analyzers and source generators must target **netstandard2.0** — this i
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -149,7 +163,7 @@ Consumers reference the generator via NuGet (or a local package via [LocalDev](#
 
 ### Test projects
 
-For test projects that instantiate generators directly via `CSharpGeneratorDriver`, reference the generator as a normal compile assembly so you can `new MyGenerator()`:
+To test a generator, analyzer or code fix, use [`Scribe.Testing`](../Scribe.Testing/README.md). For test projects that create the generator directly, reference the generator as a normal compile assembly so you can `new MyGenerator()`:
 
 ```xml
 <PackageReference Include="MyGenerator" />
@@ -168,8 +182,8 @@ For a generator or analyzer that only serves its own solution, set the project t
     <PackageId>MyOrg.MyMeta</PackageId>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -210,13 +224,16 @@ If your analyzer has private dependencies (like Scribe), include them alongside 
   <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 </PropertyGroup>
 
-<Target Name="_AddAnalyzerDependencies" BeforeTargets="_GetPackageFiles">
+<Target Name="_AddAnalyzerDependencies" BeforeTargets="_GetPackageFiles" DependsOnTargets="ResolveAssemblyReferences">
   <ItemGroup>
-    <None Include="$(OutputPath)Scribe.dll"
+    <None Include="@(ReferencePath)"
+          Condition="$([System.String]::Copy('%(ReferencePath.NuGetPackageId)').StartsWith('BulletsForHumanity.Scribe'))"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 </Target>
 ```
+
+Scribe's DLLs have the full version in their name, such as `Scribe.0.6.4.dll`, so take them from the references and don't write the name down. The .NET SDK keeps only one analyzer DLL of each name. With the version in it, packages built with different versions of Scribe work in the same app. Your other dependencies don't have that protection.
 
 ---
 
@@ -231,6 +248,7 @@ Scribe ships `Stubs.cs` with internal polyfill types that enable modern C# featu
 | `[SkipLocalsInit]` | C# 9 | `SkipLocalsInitAttribute` |
 | `[CallerArgumentExpression]` | C# 10 | `CallerArgumentExpressionAttribute` |
 | Interpolated string handlers | C# 10 | `InterpolatedStringHandlerAttribute` |
+| Indices, ranges and list patterns | C# 8, C# 11 | `Index`, `Range` |
 | `required` members | C# 11 | `RequiredMemberAttribute`, `CompilerFeatureRequiredAttribute`, `SetsRequiredMembersAttribute` |
 | `scoped ref` | C# 11 | `ScopedRefAttribute` |
 | Nullable annotations | — | `NotNull`, `MaybeNull`, `AllowNull`, `NotNullWhen`, etc. |

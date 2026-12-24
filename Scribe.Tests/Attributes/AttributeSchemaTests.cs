@@ -1,8 +1,6 @@
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Scribe.Attributes;
-using Scribe.Cache;
 
 namespace Scribe.Tests.Attributes;
 

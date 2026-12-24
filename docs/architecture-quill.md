@@ -154,6 +154,8 @@ using Alias = Namespace3.Type;
 namespace MyApp.Generated;
 
 // body content...
+
+// I HAVE SPOKEN
 ```
 
-The banner is always emitted. Usings are sorted ordinally. The namespace is emitted as a file-scoped declaration. `#nullable enable` is always present.
+The banner and the closing line `// I HAVE SPOKEN` are left out when the assembly sets `<ScribeHeader>false</ScribeHeader>`. Usings are sorted ordinally. The namespace is emitted as a file-scoped declaration. `#nullable enable` is always present.

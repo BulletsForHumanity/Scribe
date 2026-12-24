@@ -20,7 +20,7 @@ public class GeneratedCodePerformanceAnalyzerTests
     [InlineData("""q.LinesFor(new[] { 1 }, i => $"var r = new Regex(\"{i}\");");""")]
     [InlineData("""using (q.Block("foreach (var m in typeof(X).GetMethods())")) { }""")]
     public async Task Reports_a_slow_pattern(string statement) =>
-        (await RunAsync(statement)).ShouldBe(["SCRIBE402"]);
+        (await RunAsync(statement)).ShouldBe(["SCRIBE903"]);
 
     [Theory]
     [InlineData("""q.Line("private static readonly Regex Pattern = new Regex(\"a\");");""")]

@@ -1,13 +1,13 @@
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
-///     A declarative hint — picked up by Phase-4 code-fix generation — describing
+///     A declarative hint — describing
 ///     how a violation of a <see cref="TypeShape"/> check should be auto-repaired.
 /// </summary>
 public readonly record struct FixSpec(FixKind Kind, string? EquivalenceKey = null);
 
 /// <summary>
-///     Catalog of built-in fix shapes recognised by <c>Scribe.Fixes</c>.
+///     Catalog of built-in fix shapes that <c>Scribe.Fixes</c> knows.
 /// </summary>
 public enum FixKind
 {
@@ -29,11 +29,23 @@ public enum FixKind
     /// <summary>Add an attribute to the declaration.</summary>
     AddAttribute,
 
-    /// <summary>Rename the type to match a specified pattern.</summary>
+    /// <summary>Rename the symbol everywhere (fix property <c>name</c>).</summary>
     RenameTo,
 
-    /// <summary>Generate a stub method matching a specified signature.</summary>
-    AddStubMethod,
+    /// <summary>Add an attribute, a base type or a member that a rule misses. Only the rule itself can say which.</summary>
+    AddMissing,
+
+    /// <summary>Move a type into the one it belongs to. Only the rule itself can say which.</summary>
+    NestInside,
+
+    /// <summary>Create a type that a rule misses. Only the rule itself can say which.</summary>
+    CreateType,
+
+    /// <summary>Turn the type into another kind (fix property <c>keyword</c>, such as <c>record</c>).</summary>
+    ChangeKind,
+
+    /// <summary>Add the <c>required</c> modifier.</summary>
+    AddRequiredModifier,
 
     /// <summary>Add the <c>abstract</c> modifier to the type declaration.</summary>
     AddAbstractModifier,
@@ -72,11 +84,7 @@ public enum FixKind
     RemoveReadOnlyModifier,
 
     /// <summary>
-    ///     User-supplied fix. The diagnostic carries a <c>customFixTag</c> property
-    ///     that <see cref="TypeShape"/> consumers register a handler for via the
-    ///     Ink extension <c>WithCustomFix</c>. The fix provider looks up the tag
-    ///     and dispatches to the user delegate instead of the built-in
-    ///     <see cref="FixKind"/> catalog.
+    ///     Your own fix. The rule names a tag, and <c>ToCodeFixes</c> gets the fix for that tag.
     /// </summary>
     Custom,
 }

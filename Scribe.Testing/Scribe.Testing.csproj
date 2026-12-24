@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+      Scribe.Testing: helpers to test analyzers, generators and code fixes.
+      Used from test projects, so it targets .NET and not netstandard2.0. It doesn't
+      depend on Scribe or on a test framework.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageId>BulletsForHumanity.Scribe.Testing</PackageId>
+    <Description>Test helpers for Roslyn analyzers, incremental generators and code fixes. Works with any test framework, and with components that don't use Scribe.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scribe.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\LICENSE" Pack="true" PackagePath="" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+  </ItemGroup>
+</Project>

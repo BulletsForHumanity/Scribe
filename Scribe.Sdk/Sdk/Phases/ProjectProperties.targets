@@ -1,0 +1,41 @@
+<Project>
+  <!--
+      Scribe.Sdk: project properties the generator reads
+
+      <ScribeProjectProperty Include="ShopHubs" /> lets the compiler see $(ShopHubs) of every project that
+      installs this package. The compiler hides MSBuild properties from generators unless an item names
+      them. Packs build/<PackageId>.props, so don't use it together with a props file of your own.
+
+      The generator of a Library is a Companion, which has no package. Its items reach the Library's.
+  -->
+  <Target Name="GetScribeProjectProperties" Returns="@(ScribeProjectProperty)" />
+
+  <Target Name="_ScribeSdkAddProjectProperties"
+          BeforeTargets="_GetPackageFiles"
+          Condition="'$(_IsScribeCompanion)' != 'true'">
+    <MSBuild Projects="@(ScribeCompanion)"
+             Targets="GetScribeProjectProperties"
+             Properties="TargetFramework=netstandard2.0;Configuration=$(Configuration)"
+             SkipNonexistentTargets="true"
+             Condition="'@(ScribeCompanion)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_ScribeSdkCompanionProperty" />
+    </MSBuild>
+    <PropertyGroup>
+      <_ScribeSdkPropertiesFile>$(IntermediateOutputPath)scribe.properties.props</_ScribeSdkPropertiesFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ScribeSdkAnyProperty Include="@(ScribeProjectProperty);@(_ScribeSdkCompanionProperty)" />
+      <_ScribeSdkProperty Include="@(_ScribeSdkAnyProperty->Distinct())" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_ScribeSdkProperty)' != ''">
+      <_ScribeSdkPropertyLine Include="&lt;Project&gt;" />
+      <_ScribeSdkPropertyLine Include="  &lt;ItemGroup&gt;" />
+      <_ScribeSdkPropertyLine Include="@(_ScribeSdkProperty->'    &lt;CompilerVisibleProperty Include=&quot;%(Identity)&quot; /&gt;')" />
+      <_ScribeSdkPropertyLine Include="  &lt;/ItemGroup&gt;" />
+      <_ScribeSdkPropertyLine Include="&lt;/Project&gt;" />
+      <None Include="$(_ScribeSdkPropertiesFile)" Pack="true" PackagePath="build/$(PackageId).props" Visible="false" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_ScribeSdkPropertiesFile)" Lines="@(_ScribeSdkPropertyLine)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Condition="'@(_ScribeSdkProperty)' != ''" />
+  </Target>
+</Project>

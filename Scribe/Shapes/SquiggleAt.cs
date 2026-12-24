@@ -1,16 +1,15 @@
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
-///     Closed enumeration of squiggle anchor points on a type declaration.
-///     Each <see cref="TypeShape"/> primitive picks an opinionated default
-///     so the diagnostic lands in the most editorially-useful place.
+///     Which part of a declaration a diagnostic underlines. Every rule has a default. A part that a
+///     declaration doesn't have, such as the base list of a method, falls back to the name.
 /// </summary>
 public enum SquiggleAt
 {
     /// <summary>The <c>class</c> / <c>struct</c> / <c>record</c> keyword token.</summary>
     TypeKeyword,
 
-    /// <summary>The type's identifier (name) token.</summary>
+    /// <summary>The name.</summary>
     Identifier,
 
     /// <summary>The modifier list (e.g., <c>public sealed</c>).</summary>
@@ -25,9 +24,12 @@ public enum SquiggleAt
     /// <summary>The containing namespace declaration.</summary>
     ContainingNamespace,
 
-    /// <summary>The entire type declaration span.</summary>
+    /// <summary>The entire declaration.</summary>
     EntireDeclaration,
 
     /// <summary>The first member of the offending kind.</summary>
     FirstMemberOfKind,
+
+    /// <summary>The type of a property, field, event or parameter, or a method's return type.</summary>
+    TypeAnnotation,
 }

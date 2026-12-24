@@ -1,4 +1,3 @@
-using Scribe.Cache;
 
 namespace Scribe.Tests.Cache;
 

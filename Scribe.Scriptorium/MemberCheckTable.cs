@@ -1,0 +1,231 @@
+namespace Scribe.Scriptorium;
+
+/// <summary>
+///     Every <c>Must*</c> check on members and parameters that takes no more than a name. <c>On</c> says
+///     which classes get it. A title or message that starts with "Member" names the actual kind at run
+///     time.
+/// </summary>
+internal static class MemberCheckTable
+{
+    private static readonly string[] s_all = ["SymbolShape<TSymbol, TSelf>"];
+    private static readonly string[] s_members = ["MemberShape<TSymbol, TSelf>"];
+    private static readonly string[] s_methods = ["MethodShape"];
+    private static readonly string[] s_properties = ["PropertyShape"];
+    private static readonly string[] s_fields = ["FieldShape"];
+    private static readonly string[] s_parameters = ["ParameterShape"];
+    private static readonly string[] s_typeParameters = ["TypeParameterShape"];
+    private static readonly string[] s_typed = ["PropertyShape", "FieldShape", "EventShape", "ParameterShape"];
+
+    public static readonly TypeCheck[] Rows =
+    [
+        new("MustHaveAttribute", "SCRIBE101", "Member must have required attribute",
+            "Member '{0}' must be annotated with '[{1}]'",
+            Squiggle: "Identifier", Fix: "AddAttribute",
+            Predicate: "MetadataName.HasAttribute(sym, name)",
+            Argument: CheckArgument.Attribute,
+            Doc: """
+            <summary>
+                Require the attribute named by <paramref name="metadataName"/>. To look only at symbols that
+                already carry it, use <see cref="WithAttribute(string)"/>.
+            </summary>
+            """,
+            GenericDoc: "<summary>Require attribute <typeparamref name=\"T\"/>.</summary>") { On = s_all },
+        new("MustNotHaveAttribute", "SCRIBE102", "Member must not have forbidden attribute",
+            "Member '{0}' must not be annotated with '[{1}]'",
+            Squiggle: "AttributeList", Fix: "RemoveAttribute",
+            Predicate: "!MetadataName.HasAttribute(sym, name)",
+            Argument: CheckArgument.Attribute,
+            Doc: "<summary>Forbid the attribute named by <paramref name=\"metadataName\"/>.</summary>",
+            GenericDoc: "<summary>Forbid attribute <typeparamref name=\"T\"/>.</summary>") { On = s_all },
+        new("MustBeNamed", "SCRIBE103", "Member name must match required pattern",
+            "Member '{0}' must have a name that matches '{1}'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "regex.IsMatch(sym.Name)",
+            Argument: CheckArgument.NamePattern,
+            Doc: """
+            <summary>
+                Require the name to match <paramref name="pattern"/>, a regular expression such as <c>Async$</c>.
+            </summary>
+            """) { On = s_all },
+        new("MustNotBeNamed", "SCRIBE104", "Member name must not match forbidden pattern",
+            "Member '{0}' must not have a name that matches '{1}'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "!regex.IsMatch(sym.Name)",
+            Argument: CheckArgument.NamePattern,
+            Doc: "<summary>Forbid names that match <paramref name=\"pattern\"/>, a regular expression.</summary>")
+            { On = s_all },
+
+        new("MustBePublic", "SCRIBE105", "Member must be public",
+            "Member '{0}' must be declared 'public'",
+            Squiggle: "ModifierList", Fix: "SetVisibility", Visibility: "public",
+            Predicate: "sym.DeclaredAccessibility == Accessibility.Public",
+            Doc: "<summary>Require the member to be <c>public</c>.</summary>") { On = s_members },
+        new("MustNotBePublic", "SCRIBE106", "Member must not be public",
+            "Member '{0}' must not be declared 'public'",
+            Squiggle: "ModifierList", Fix: "None",
+            Predicate: "sym.DeclaredAccessibility != Accessibility.Public",
+            Doc: "<summary>Forbid <c>public</c>.</summary>") { On = s_members },
+        new("MustBeInternal", "SCRIBE107", "Member must be internal",
+            "Member '{0}' must be declared 'internal'",
+            Squiggle: "ModifierList", Fix: "SetVisibility", Visibility: "internal",
+            Predicate: "sym.DeclaredAccessibility == Accessibility.Internal",
+            Doc: "<summary>Require the member to be <c>internal</c>.</summary>") { On = s_members },
+        new("MustBePrivate", "SCRIBE108", "Member must be private",
+            "Member '{0}' must be declared 'private'",
+            Squiggle: "ModifierList", Fix: "SetVisibility", Visibility: "private",
+            Predicate: "sym.DeclaredAccessibility == Accessibility.Private",
+            Doc: "<summary>Require the member to be <c>private</c>.</summary>") { On = s_members },
+        new("MustBeStatic", "SCRIBE109", "Member must be static",
+            "Member '{0}' must be declared 'static'",
+            Squiggle: "Identifier", Fix: "AddStaticModifier",
+            Predicate: "sym.IsStatic",
+            Doc: "<summary>Require the member to be <c>static</c>. A constant counts as static.</summary>")
+            { On = s_members },
+        new("MustNotBeStatic", "SCRIBE110", "Member must not be static",
+            "Member '{0}' must not be declared 'static'",
+            Squiggle: "ModifierList", Fix: "RemoveStaticModifier",
+            Predicate: "!sym.IsStatic",
+            Doc: "<summary>Forbid <c>static</c>.</summary>") { On = s_members },
+        new("MustBeAbstract", "SCRIBE111", "Member must be abstract",
+            "Member '{0}' must be declared 'abstract'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.IsAbstract",
+            Doc: "<summary>Require the member to be <c>abstract</c>.</summary>") { On = s_members },
+        new("MustNotBeAbstract", "SCRIBE112", "Member must not be abstract",
+            "Member '{0}' must not be declared 'abstract'",
+            Squiggle: "ModifierList", Fix: "None",
+            Predicate: "!sym.IsAbstract",
+            Doc: "<summary>Forbid <c>abstract</c>.</summary>") { On = s_members },
+
+        new("MustBeOfType", "SCRIBE113", "Member must have the right type",
+            "Member '{0}' must be of type '{1}'",
+            Squiggle: "TypeAnnotation", Fix: "None",
+            Predicate: "MetadataName.MatchesType(sym.Type, name)",
+            Argument: CheckArgument.Type,
+            Doc: "<summary>Require exactly this type. A type derived from it is reported.</summary>") { On = s_typed },
+        new("MustNotBeOfType", "SCRIBE114", "Member must not have a forbidden type",
+            "Member '{0}' must not be of type '{1}'",
+            Squiggle: "TypeAnnotation", Fix: "None",
+            Predicate: "!MetadataName.MatchesType(sym.Type, name)",
+            Argument: CheckArgument.Type,
+            Doc: "<summary>Forbid this type.</summary>") { On = s_typed },
+
+        new("MustBePartial", "SCRIBE121", "Member must be partial",
+            "Member '{0}' must be declared 'partial'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "IsPartial(sym)",
+            Doc: "<summary>Require the method to be <c>partial</c>.</summary>") { On = s_methods },
+        new("MustNotBePartial", "SCRIBE122", "Member must not be partial",
+            "Member '{0}' must not be declared 'partial'",
+            Squiggle: "ModifierList", Fix: "None",
+            Predicate: "!IsPartial(sym)",
+            Doc: "<summary>Forbid <c>partial</c>.</summary>") { On = s_methods },
+        new("MustBeAsync", "SCRIBE123", "Member must be async",
+            "Member '{0}' must be declared 'async'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.IsAsync",
+            Doc: """
+            <summary>
+                Require the <c>async</c> modifier. To accept any method that returns a task, use
+                <see cref="MustReturn"/>.
+            </summary>
+            """) { On = s_methods },
+        new("MustNotBeAsync", "SCRIBE124", "Member must not be async",
+            "Member '{0}' must not be declared 'async'",
+            Squiggle: "ModifierList", Fix: "None",
+            Predicate: "!sym.IsAsync",
+            Doc: "<summary>Forbid the <c>async</c> modifier.</summary>") { On = s_methods },
+        new("MustBeGeneric", "SCRIBE125", "Member must be generic",
+            "Member '{0}' must have a type parameter",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.IsGenericMethod",
+            Doc: "<summary>Require at least one type parameter on the method itself.</summary>") { On = s_methods },
+        new("MustNotBeGeneric", "SCRIBE126", "Member must not be generic",
+            "Member '{0}' must not have type parameters",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "!sym.IsGenericMethod",
+            Doc: "<summary>Forbid type parameters on the method itself.</summary>") { On = s_methods },
+        new("MustHaveNoParameters", "SCRIBE127", "Member must not have parameters",
+            "Member '{0}' must not have parameters",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.Parameters.IsEmpty",
+            Doc: "<summary>Forbid parameters.</summary>") { On = s_methods },
+        new("MustReturn", "SCRIBE128", "Member must return the right type",
+            "Member '{0}' must return '{1}'",
+            Squiggle: "TypeAnnotation", Fix: "None",
+            Predicate: "MetadataName.MatchesType(sym.ReturnType, name)",
+            Argument: CheckArgument.Type,
+            Doc: "<summary>Require exactly this return type. Use <c>void</c> for none.</summary>") { On = s_methods },
+        new("MustNotReturn", "SCRIBE129", "Member must not return a forbidden type",
+            "Member '{0}' must not return '{1}'",
+            Squiggle: "TypeAnnotation", Fix: "None",
+            Predicate: "!MetadataName.MatchesType(sym.ReturnType, name)",
+            Argument: CheckArgument.Type,
+            Doc: "<summary>Forbid this return type.</summary>") { On = s_methods },
+
+        new("MustHaveGetter", "SCRIBE141", "Member must have a getter",
+            "Member '{0}' must have a getter",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.GetMethod is not null",
+            Doc: "<summary>Require a <c>get</c> accessor.</summary>") { On = s_properties },
+        new("MustHaveSetter", "SCRIBE142", "Member must have a setter",
+            "Member '{0}' must have a setter",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.SetMethod is { IsInitOnly: false }",
+            Doc: "<summary>Require a <c>set</c> accessor. <c>init</c> isn't enough.</summary>") { On = s_properties },
+        new("MustBeReadOnly", "SCRIBE143", "Member must be read-only",
+            "Member '{0}' must not have a setter",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.SetMethod is null or { IsInitOnly: true }",
+            Doc: "<summary>Forbid a <c>set</c> accessor. <c>init</c> is allowed.</summary>") { On = s_properties },
+        new("MustBeRequired", "SCRIBE144", "Member must be required",
+            "Member '{0}' must be declared 'required'",
+            Squiggle: "Identifier", Fix: "AddRequiredModifier",
+            Predicate: "sym.IsRequired",
+            Doc: "<summary>Require the <c>required</c> modifier.</summary>") { On = s_properties },
+        new("MustBePartial", "SCRIBE145", "Member must be partial",
+            "Member '{0}' must be declared 'partial'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "PartialMembers.IsPartial(sym)",
+            Doc: "<summary>Require the property to be <c>partial</c>.</summary>") { On = s_properties },
+
+        new("MustBeReadOnly", "SCRIBE151", "Member must be read-only",
+            "Member '{0}' must be declared 'readonly'",
+            Squiggle: "Identifier", Fix: "AddReadOnlyModifier",
+            Predicate: "sym.IsReadOnly || sym.IsConst",
+            Doc: "<summary>Require <c>readonly</c> or <c>const</c>.</summary>") { On = s_fields },
+        new("MustBeConst", "SCRIBE152", "Member must be constant",
+            "Member '{0}' must be declared 'const'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.IsConst",
+            Doc: "<summary>Require <c>const</c>.</summary>") { On = s_fields },
+
+        new("MustHaveDefaultValue", "SCRIBE161", "Member must have a default value",
+            "Member '{0}' must have a default value",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.HasExplicitDefaultValue",
+            Doc: "<summary>Require a default value.</summary>") { On = s_parameters },
+        new("MustNotHaveDefaultValue", "SCRIBE162", "Member must not have a default value",
+            "Member '{0}' must not have a default value",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "!sym.HasExplicitDefaultValue",
+            Doc: "<summary>Forbid a default value.</summary>") { On = s_parameters },
+
+        new("MustBeConstrainedTo", "SCRIBE171", "Member must have the right constraint",
+            "Member '{0}' must be constrained to '{1}'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.ConstraintTypes.Any(type => MetadataName.MatchesType(type, name))",
+            Argument: CheckArgument.Type,
+            Doc: "<summary>Require a <c>where</c> constraint that names this type.</summary>") { On = s_typeParameters },
+        new("MustBeReferenceType", "SCRIBE172", "Member must be constrained to reference types",
+            "Member '{0}' must have the constraint 'class'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.HasReferenceTypeConstraint",
+            Doc: "<summary>Require the constraint <c>class</c>.</summary>") { On = s_typeParameters },
+        new("MustBeValueType", "SCRIBE173", "Member must be constrained to value types",
+            "Member '{0}' must have the constraint 'struct'",
+            Squiggle: "Identifier", Fix: "None",
+            Predicate: "sym.HasValueTypeConstraint",
+            Doc: "<summary>Require the constraint <c>struct</c>.</summary>") { On = s_typeParameters },
+    ];
+}

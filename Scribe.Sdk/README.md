@@ -9,7 +9,7 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.7"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.13"
   }
 }
 ```
@@ -22,8 +22,8 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
     <ScribeSdkProjectType>Analyzer</ScribeSdkProjectType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -64,6 +64,10 @@ The SDK handles everything else:
 
 You can override all of these in your `.csproj`. To multi-target, set `TargetFrameworks`; the `TargetFramework` default then steps aside. `IncludeBuildOutput`, `PackageType` and `CopyLocalLockFileAssemblies` don't apply to a `Library`.
 
+## Project Properties for Your Generator
+
+`<ScribeProjectProperty Include="ShopHubs" />` lets your generator read `$(ShopHubs)` of the projects that use it. The package brings the build file that the compiler needs for that, also when a Companion of a Library declares the item.
+
 ## Stubs.cs Polyfills
 
 The SDK auto-includes `Stubs.cs` with polyfill types for modern C# features on netstandard2.0:
@@ -72,6 +76,7 @@ The SDK auto-includes `Stubs.cs` with polyfill types for modern C# features on n
 - `[ModuleInitializer]`, `[SkipLocalsInit]` (C# 9)
 - `[CallerArgumentExpression]` (C# 10)
 - Interpolated string handlers (C# 10)
+- `Index` and `Range`, for `x[^1]` and list patterns (C# 8, C# 11)
 - `required` members (C# 11)
 - `scoped ref` parameters (C# 11)
 - Nullable flow analysis attributes
@@ -103,8 +108,8 @@ For a generator or analyzer that only serves its own solution, set the project t
     <PackageId>MyOrg.MyMeta</PackageId>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.6.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     Treats two compilations as equal when they have the same name and the same references. Use it

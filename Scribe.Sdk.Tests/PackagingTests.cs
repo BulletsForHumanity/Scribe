@@ -3,18 +3,21 @@ namespace Scribe.Sdk.Tests;
 public sealed class PackagingTests(SdkPackage sdk)
 {
     private const string Roslyn = """
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
         """;
 
     private const string PrivateDependency = """
         <PackageReference Include="System.IO.Hashing" Version="9.0.0" PrivateAssets="all" />
         """;
 
-    [Fact]
-    public async Task Analyzer_bundles_only_what_the_compiler_lacks()
+    [Theory]
+    [InlineData("4.8.0")]
+    [InlineData("4.14.0")]
+    [InlineData("5.3.0")]
+    public async Task Analyzer_bundles_only_what_the_compiler_lacks(string roslyn)
     {
         using var workspace = sdk.CreateWorkspace();
-        workspace.Project("Ana", "Analyzer", items: Roslyn + PrivateDependency);
+        workspace.Project("Ana", "Analyzer", items: Roslyn.Replace("4.8.0", roslyn, StringComparison.Ordinal) + PrivateDependency);
 
         var files = await workspace.PackAsync("Ana");
 
@@ -50,6 +53,23 @@ public sealed class PackagingTests(SdkPackage sdk)
     }
 
     [Fact]
+    public async Task Project_properties_of_a_library_and_its_companions_reach_the_package()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Lib", "Library",
+            items: """<ScribeCompanion Include="../Gen/Gen.csproj" /><ScribeProjectProperty Include="ShopHubs" />""");
+        workspace.Project(
+            "Gen", "Companion",
+            items: Roslyn + """<ScribeProjectProperty Include="ShopHubs" /><ScribeProjectProperty Include="ShopCarts" />""");
+
+        (await workspace.PackAsync("Lib")).ShouldContain("build/Lib.props");
+        File.ReadAllLines(Directory.GetFiles(workspace.Root, "scribe.properties.props", SearchOption.AllDirectories).Single())
+            .Select(static line => line.Trim()).Where(static line => line.StartsWith("<Compiler", StringComparison.Ordinal))
+            .ShouldBe(["<CompilerVisibleProperty Include=\"ShopHubs\" />", "<CompilerVisibleProperty Include=\"ShopCarts\" />"]);
+    }
+
+    [Fact]
     public async Task Companions_of_a_referenced_library_are_restored_too()
     {
         using var workspace = sdk.CreateWorkspace();
@@ -59,6 +79,17 @@ public sealed class PackagingTests(SdkPackage sdk)
         workspace.Project("Gen", "Companion", items: Roslyn);
 
         (await workspace.RunAsync("build", "Top")).ShouldSucceed();
+    }
+
+    [Fact]
+    public async Task List_patterns_and_ranges_compile()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.Project(
+            "Ana", "Analyzer", items: Roslyn,
+            code: "public static class Ends { public static string Trim(string text) => text is ['(', .., ')'] ? text[1..^1] : text; }");
+
+        (await workspace.RunAsync("build", "Ana")).ShouldSucceed();
     }
 
     [Fact]

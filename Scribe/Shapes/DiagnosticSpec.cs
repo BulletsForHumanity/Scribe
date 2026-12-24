@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Selective override for a <see cref="TypeShape"/> check's default diagnostic
@@ -18,4 +18,11 @@ public readonly record struct DiagnosticSpec(
     string? Message = null,
     DiagnosticSeverity? Severity = null,
     SquiggleAt? Target = null,
-    FixSpec? Fix = null);
+    FixSpec? Fix = null)
+{
+    /// <summary>Change only the ID, so a rule reads <c>.MustBeSealed("SHOP001")</c>.</summary>
+    public static implicit operator DiagnosticSpec(string id) => FromId(id);
+
+    /// <summary>Change only the ID.</summary>
+    public static DiagnosticSpec FromId(string id) => new(Id: id);
+}

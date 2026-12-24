@@ -1,0 +1,227 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Scribe.Fixes;
+using Scribe.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Scribe.Tests.Shapes;
+
+/// <summary>What the code fixes write, character for character.</summary>
+public class CodeFixTests
+{
+    private static readonly TypeShape s_type = Stencil.Types().Named("^Widget$");
+
+    public static TheoryData<TypeShape, string, string> TypeFixes => new()
+    {
+        { s_type.MustBeSealed(), "/// <summary>Doc.</summary>\npublic partial class Widget { }", "/// <summary>Doc.</summary>\npublic sealed partial class Widget { }" },
+        { s_type.MustBePartial(), "// Why.\nclass Widget;", "// Why.\npartial class Widget;" },
+        { s_type.MustNotBePartial(), "// Why.\npartial class Widget;", "// Why.\nclass Widget;" },
+        { s_type.MustBePublic(), "[System.Obsolete]\ninternal class Widget;", "[System.Obsolete]\npublic class Widget;" },
+        { s_type.MustHaveAttribute("System.SerializableAttribute"), "/// <summary>Doc.</summary>\nclass Widget;", "/// <summary>Doc.</summary>\n[System.Serializable]\nclass Widget;" },
+        { s_type.MustHaveAttribute("System.SerializableAttribute"), "[System.Obsolete]\nclass Widget;", "[System.Obsolete]\n[System.Serializable]\nclass Widget;" },
+        { s_type.MustNotHaveAttribute("System.ObsoleteAttribute"), "// Why.\n[System.Obsolete, System.Serializable]\nclass Widget;", "// Why.\n[System.Serializable]\nclass Widget;" },
+        { s_type.MustNotHaveAttribute("System.ObsoleteAttribute"), "// Why.\n[System.Obsolete]\nclass Widget;", "// Why.\nclass Widget;" },
+        { s_type.MustImplement("System.IDisposable"), "abstract class Widget\n{\n}", "abstract class Widget : System.IDisposable\n{\n}" },
+        { s_type.MustImplement("System.IDisposable"), "abstract class Widget : System.ICloneable\n{\n}", "abstract class Widget : System.ICloneable, System.IDisposable\n{\n}" },
+        { s_type.MustExtend("System.Exception"), "class Widget : System.ICloneable { }", "class Widget : System.Exception, System.ICloneable { }" },
+        { s_type.MustBeRecord(), "/// <summary>Doc.</summary>\nsealed class Widget(int Size) { }", "/// <summary>Doc.</summary>\nsealed record Widget(int Size) { }" },
+        { s_type.MustBeRecord(), "readonly struct Widget { }", "readonly record struct Widget { }" },
+        { s_type.MustBeValueType(), "public sealed class Widget { }", "public struct Widget { }" },
+        { s_type.MustBeValueType(), "sealed record Widget(int Size);", "record struct Widget(int Size);" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypeFixes))]
+    public async Task A_type_is_brought_in_line(TypeShape shape, string before, string after)
+    {
+        var changed = await new TestProject(before).AllowingCompilerErrors().FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+
+        changed.Source.ShouldBe(after);
+        (await changed.AllowingCompilerErrors().AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_member_is_brought_in_line()
+    {
+        var shape = Stencil.Methods().Named("^Run$").MustBeStatic();
+
+        var changed = await new TestProject("class C\n{\n    // Why.\n    public void Run() { }\n}")
+            .FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+
+        changed.Source.ShouldBe("class C\n{\n    // Why.\n    public static void Run() { }\n}");
+    }
+
+    [Fact]
+    public async Task A_missing_member_is_written()
+    {
+        var shape = s_type.MustHaveExactly(
+            1, Stencil.Methods().Named("^Validate$").FixByAdding(static type => $"public void Validate({type.Name} other) {{ }}"));
+
+        await Fixes("class Widget;", "class Widget\n{\n    public void Validate(Widget other) { }\n}");
+        await Fixes(
+            "class Widget\n{\n    int _size;\n}",
+            "class Widget\n{\n    int _size;\n\n    public void Validate(Widget other) { }\n}");
+
+        async Task Fixes(string before, string after) =>
+            (await new TestProject(before).FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer())).Source.ShouldBe(after);
+    }
+
+    [Fact]
+    public async Task Fix_all_reaches_every_file()
+    {
+        var shape = Stencil.Types().OfKind(TypeKinds.Class).MustBeSealed().MustBePartial();
+
+        var changed = await new TestProject("class A { class B { } }").WithFile("Other.cs", "class C { }")
+            .FixAllAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+
+        changed.Source.ShouldBe("sealed partial class A { sealed partial class B { } }");
+        changed["Other.cs"].ShouldBe("sealed partial class C { }");
+    }
+
+    [Fact]
+    public async Task A_custom_fix_is_found_by_its_tag()
+    {
+        var shape = s_type.Check(
+            static (_, _, _) => false, "SHOP1", "Title", "Message", customFixTag: "comment");
+
+        var changed = await new TestProject("class Widget { }")
+            .FixAsync(shape.ToCodeFixes(("comment", new CommentFix())), shape.ToAnalyzer());
+
+        changed.Source.ShouldBe("// Fixed.\nclass Widget { }");
+    }
+
+    private sealed class CommentFix : IShapeCustomFix
+    {
+        public string Title(Diagnostic diagnostic) => "Comment";
+
+        public async Task<Solution> FixAsync(
+            Document document, SyntaxNode diagnosticNode, Diagnostic diagnostic, CancellationToken ct) =>
+            document.WithSyntaxRoot(Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseCompilationUnit(
+                "// Fixed.\n" + await document.GetTextAsync(ct))).Project.Solution;
+    }
+}
+
+/// <summary>Fixes for rules about how types point at each other.</summary>
+public class RelationFixTests
+{
+    private const string Contracts = """
+        using System;
+        namespace Shop;
+
+        public interface ICommand { }
+        public interface IEvent { }
+        public interface IAggregate { }
+        public abstract class Handler<T> { }
+        [AttributeUsage(AttributeTargets.All, AllowMultiple = true)] public class AppliedByAttribute<T> : Attribute { }
+        [AttributeUsage(AttributeTargets.All, AllowMultiple = true)] public class AppliesAttribute<T> : Attribute { }
+        public class UsesAttribute(Type type) : Attribute { public Type Type => type; }
+
+        """;
+
+    private static readonly TypeShape s_command =
+        Stencil.Types().Implementing("Shop.ICommand").CalledA("command");
+
+    private static readonly TypeShape s_event = Stencil.Types().Implementing("Shop.IEvent").CalledA("event");
+
+    private static readonly TypeShape s_aggregate = Stencil.Types().Implementing("Shop.IAggregate").CalledA("aggregate")
+        .MustBeRecord().MustBeSealed().MustBePartial()
+        .MustHaveExactly(1, Stencil.Methods().Named("^Reset$").FixByAdding(static _ => "public void Reset() { }"));
+
+    private static readonly TypeShape s_handler =
+        Stencil.Types().DerivedFrom("Shop.Handler`1").Concrete().CalledA("handler").MustBeSealed();
+
+    private static readonly Relation s_handles = s_handler.RelatedTo(
+        s_command, via => via.BaseType("Shop.Handler`1").TypeArgument(0));
+
+    private static readonly Relation s_appliedBy = s_event.RelatedTo(
+        s_aggregate,
+        via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0),
+        via => via.Attribute("Shop.UsesAttribute").Argument(0));
+
+    private static readonly Relation s_applies = s_aggregate
+        .Through(Stencil.Methods().WithAttribute("Shop.AppliesAttribute`1"))
+        .RelatedTo(s_event, via => via.Attribute("Shop.AppliesAttribute`1").TypeArgument(0))
+        .FixByAdding(static (_, target) => $"[Applies<{target.Name}>] public void Apply({target.Name} e) {{ }}");
+
+    [Theory]
+    [InlineData("[AppliedBy<Order>] public class Placed : IEvent { }")]
+    [InlineData("[Uses(typeof(Order))] public class Placed : IEvent { }")]
+    public async Task A_type_that_does_not_exist_is_created_in_the_expected_shape(string source)
+    {
+        var rules = new ShapeSet(s_appliedBy.TargetMustMatch(), s_aggregate);
+
+        var changed = await Project(source).AllowingCompilerErrors().FixAsync(rules.ToCodeFixes());
+
+        changed["Shop.cs"].ShouldBe($$"""
+            namespace Shop;
+
+            {{source}}
+
+            public sealed partial record Order : IAggregate
+            {
+                public void Reset() { }
+            }
+            """, StringCompareShould.IgnoreLineEndings);
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_missing_name_elsewhere_offers_nothing() =>
+        (await Should.ThrowAsync<TestFailedException>(
+            Project("public class Placed : IEvent { Order x; }").AllowingCompilerErrors()
+                .FixAsync(s_appliedBy.TargetMustMatch().ToCodeFixes()))).Message.ShouldContain("there are 0");
+
+    [Fact]
+    public async Task A_missing_handler_is_created()
+    {
+        var rules = new ShapeSet(s_command.MustHaveExactly(1, s_handles), s_handler);
+
+        var changed = await Project("public class Pay : ICommand { }").FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        changed["Shop.cs"].ShouldBe("""
+            namespace Shop;
+
+            public class Pay : ICommand { }
+
+            public sealed class PayHandler : Handler<Pay>
+            {
+            }
+            """, StringCompareShould.IgnoreLineEndings);
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_other_side_of_a_relation_is_added_in_its_own_file()
+    {
+        var rules = s_appliedBy.MustBeReturnedBy(s_applies);
+
+        var changed = await Project("[AppliedBy<Order>] public class Placed : IEvent { }")
+            .WithFile("Order.cs", "namespace Shop;\n\npublic record Order : IAggregate;\n")
+            .FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        changed["Order.cs"].ShouldBe(
+            "namespace Shop;\n\npublic record Order : IAggregate\n{\n    [Applies<Placed>] public void Apply(Placed e) { }\n}\n");
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_handler_moves_into_its_command()
+    {
+        var rules = s_handles.SourceMustBeNestedInTarget();
+
+        var sameFile = await Project("public class Pay : ICommand { }\n\npublic class PayHandler : Handler<Pay> { }")
+            .FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+        var otherFile = await Project("public class Pay : ICommand { }")
+            .WithFile("PayHandler.cs", "namespace Shop;\n\npublic class PayHandler : Handler<Pay> { }\n")
+            .FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        (await sameFile.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+        (await otherFile.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+        otherFile["Shop.cs"].ShouldContain("public partial class Pay : ICommand");
+        otherFile["PayHandler.cs"].ShouldStartWith("namespace Shop;\n\npartial class Pay\n{\n");
+    }
+
+    private static TestProject Project(string source) =>
+        new TestProject(Contracts).WithFile("Shop.cs", "namespace Shop;\n\n" + source);
+}

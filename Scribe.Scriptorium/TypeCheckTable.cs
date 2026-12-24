@@ -9,9 +9,10 @@ internal enum CheckArgument
     BaseClass,
     NamePattern,
     NamespacePattern,
+    Type,
 }
 
-/// <summary>One row of the <c>Must*</c> catalogue on <c>TypeShape</c>.</summary>
+/// <summary>One <c>Must*</c> check, as a row of <see cref="TypeCheckTable"/> or <see cref="MemberCheckTable"/>.</summary>
 /// <param name="Name">Method name. <c>Must</c> or <c>MustNot</c> prefix required.</param>
 /// <param name="Id">Default diagnostic ID.</param>
 /// <param name="Title">Default diagnostic title.</param>
@@ -29,6 +30,7 @@ internal enum CheckArgument
 /// <param name="Argument">Kind of argument the check takes.</param>
 /// <param name="Severity">Default <c>DiagnosticSeverity</c> member.</param>
 /// <param name="Visibility">Keyword passed to the <c>SetVisibility</c> fix.</param>
+/// <param name="Keyword">Kind of type for the <c>ChangeKind</c> fix. <c>value</c> keeps a record a record.</param>
 internal sealed record TypeCheck(
     string Name,
     string Id,
@@ -41,7 +43,12 @@ internal sealed record TypeCheck(
     string? GenericDoc = null,
     CheckArgument Argument = CheckArgument.None,
     string Severity = "Error",
-    string? Visibility = null);
+    string? Visibility = null,
+    string? Keyword = null)
+{
+    /// <summary>The classes that get the check.</summary>
+    public string[] On { get; init; } = ["TypeShape"];
+}
 
 /// <summary>
 ///     Every <c>Must*</c> check on <c>TypeShape</c>. Add a row here to add a check: its
@@ -89,12 +96,12 @@ internal static class TypeCheckTable
         new("MustBeSealed", "SCRIBE005", "Type must be sealed",
             "Type '{0}' must be declared 'sealed'",
             Squiggle: "TypeKeyword", Fix: "AddSealedModifier",
-            Predicate: "sym.IsSealed || sym.IsValueType || sym.IsStatic",
-            Doc: "<summary>Require the type to be declared <c>sealed</c>.</summary>"),
+            Predicate: "sym.IsSealed || sym.IsAbstract || sym.IsValueType || sym.IsStatic",
+            Doc: "<summary>Require the type to be declared <c>sealed</c>. Interfaces, abstract classes, static classes and structs pass, because they can't be.</summary>"),
         new("MustNotBeSealed", "SCRIBE006", "Type must not be sealed",
             "Type '{0}' must not be declared 'sealed'",
             Squiggle: "ModifierList", Fix: "RemoveSealedModifier",
-            Predicate: "!sym.IsSealed || sym.IsValueType || sym.IsStatic",
+            Predicate: "!sym.IsSealed || sym.IsValueType || sym.IsStatic || sym.TypeKind == TypeKind.Delegate",
             Doc: "<summary>Forbid the <c>sealed</c> modifier on the type.</summary>"),
         new("MustImplement", "SCRIBE007", "Type must implement required interface",
             "Type '{0}' must implement '{1}'",
@@ -186,7 +193,7 @@ internal static class TypeCheckTable
             Doc: "<summary>Forbid the <c>static</c> modifier on the type.</summary>"),
         new("MustBeRecord", "SCRIBE019", "Type must be a record",
             "Type '{0}' must be declared as a 'record'",
-            Squiggle: "TypeKeyword", Fix: "None",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "record",
             Predicate: "sym.IsRecord",
             Doc: "<summary>Require the type to be a <c>record</c> (class-record or record-struct).</summary>"),
         new("MustNotBeRecord", "SCRIBE020", "Type must not be a record",
@@ -196,7 +203,7 @@ internal static class TypeCheckTable
             Doc: "<summary>Forbid the <c>record</c> keyword on the type.</summary>"),
         new("MustBeValueType", "SCRIBE021", "Type must be a value type",
             "Type '{0}' must be a value type",
-            Squiggle: "TypeKeyword", Fix: "None",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "value",
             Predicate: "sym.IsValueType",
             Doc: "<summary>Require the type to be a value type (<c>struct</c> or <c>record struct</c>).</summary>"),
         new("MustNotBeValueType", "SCRIBE022", "Type must not be a value type",
@@ -291,14 +298,12 @@ internal static class TypeCheckTable
             """),
         new("MustBeRecordStruct", "SCRIBE032", "Type must be a record struct",
             "Type '{0}' must be declared as 'record struct'",
-            Squiggle: "TypeKeyword", Fix: "None",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "record struct",
             Predicate: "sym.IsRecord && sym.IsValueType",
             Doc: """
             <summary>
                 Require the type to be a <c>record struct</c>. Fires a single diagnostic
                 when the declaration is any other kind (class, record class, plain struct).
-                No auto-fix — rewriting to a record struct changes the type's identity and
-                semantics enough that the repair is left to the user.
             </summary>
             """),
         new("MustBeReadOnly", "SCRIBE033", "Type must be readonly",
@@ -326,5 +331,20 @@ internal static class TypeCheckTable
                 automate.
             </summary>
             """),
+        new("MustBeClass", "SCRIBE035", "Type must be a class",
+            "Type '{0}' must be a class",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "class",
+            Predicate: "TypeKindFacts.KindOf(sym) == TypeKinds.Class",
+            Doc: "<summary>Require the type to be a <c>class</c>. A record is reported.</summary>"),
+        new("MustBeStruct", "SCRIBE036", "Type must be a struct",
+            "Type '{0}' must be a struct",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "struct",
+            Predicate: "TypeKindFacts.KindOf(sym) == TypeKinds.Struct",
+            Doc: "<summary>Require the type to be a <c>struct</c>. A record struct is reported.</summary>"),
+        new("MustBeInterface", "SCRIBE037", "Type must be an interface",
+            "Type '{0}' must be an interface",
+            Squiggle: "TypeKeyword", Fix: "ChangeKind", Keyword: "interface",
+            Predicate: "TypeKindFacts.KindOf(sym) == TypeKinds.Interface",
+            Doc: "<summary>Require the type to be an <c>interface</c>.</summary>"),
     ];
 }

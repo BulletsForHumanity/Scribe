@@ -8,12 +8,13 @@
     -->
     <IncludeSourceGeneratorAttributes>false</IncludeSourceGeneratorAttributes>
     <ImplicitUsings>enable</ImplicitUsings>
+    <VersionInAssemblyName>true</VersionInAssemblyName>
     <PackageId>BulletsForHumanity.Scribe</PackageId>
-    <Description>Fluent source-generation utilities for Roslyn incremental generators. Provides Quill (fluent source builder), naming helpers, XML doc extraction, and well-known BCL type constants.</Description>
+    <Description>Toolkit for Roslyn analyzers and incremental generators. Shapes describe what code must look like and drive the analyzer, the code fixes and the generator. Quill writes the generated source.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Scribe.Ink" />
+    <VersionedInternalsVisibleTo Include="Scribe.Fixes" />
     <InternalsVisibleTo Include="Scribe.Tests" />
   </ItemGroup>
 
@@ -26,6 +27,7 @@
          entry points NuGet auto-imports; they chain into Scribe.LocalDev.*. -->
     <None Include="build\BulletsForHumanity.Scribe.props" Pack="true" PackagePath="build\" />
     <None Include="build\BulletsForHumanity.Scribe.targets" Pack="true" PackagePath="build\" />
+    <None Include="build\Scribe.Settings.targets" Pack="true" PackagePath="build\" />
     <None Include="build\Scribe.LocalDev.props" Pack="true" PackagePath="build\" />
     <None Include="build\Scribe.LocalDev.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>

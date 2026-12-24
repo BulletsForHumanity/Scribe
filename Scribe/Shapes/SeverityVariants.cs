@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace Scribe.Shapes;
+namespace Scribe;
 
 /// <summary>
 ///     Helpers used by the generated <c>Should*</c> / <c>Could*</c> /

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Scribe.Cache;
+namespace Scribe;
 
 /// <summary>
 ///     Process-wide string intern pool for the fixed vocabulary of a generator or analyzer:

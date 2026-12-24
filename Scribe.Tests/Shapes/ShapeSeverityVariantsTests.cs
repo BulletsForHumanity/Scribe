@@ -5,7 +5,6 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Scribe.Shapes;
 using Shouldly;
 using Xunit;
 
@@ -26,9 +25,9 @@ public class ShapeSeverityVariantsTests
     [Fact]
     public void ShouldBePartial_reports_SCRIBE001_at_Warning_severity()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -40,9 +39,9 @@ public class ShapeSeverityVariantsTests
     [Fact]
     public void CouldBePartial_reports_SCRIBE001_at_Info_severity()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .CouldBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -54,12 +53,12 @@ public class ShapeSeverityVariantsTests
     [Fact]
     public void MustBePartial_ShouldBePartial_and_CouldBePartial_all_share_SCRIBE001()
     {
-        var must = Stencil.ExposeClass().MustBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
-        var should = Stencil.ExposeClass().ShouldBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
-        var could = Stencil.ExposeClass().CouldBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+        var must = Stencil.Types().OfKind(TypeKinds.Class).MustBePartial()
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
+        var should = Stencil.Types().OfKind(TypeKinds.Class).ShouldBePartial()
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
+        var could = Stencil.Types().OfKind(TypeKinds.Class).CouldBePartial()
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         const string source = "public class Widget { }";
 
@@ -71,9 +70,9 @@ public class ShapeSeverityVariantsTests
     [Fact]
     public void Pragma_warning_disable_SCRIBE001_silences_the_ShouldBe_variant()
     {
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         const string source = @"
 #pragma warning disable SCRIBE001
@@ -89,9 +88,9 @@ public class Widget { }
     public void Caller_supplied_severity_wins_over_variant_default()
     {
         // ShouldBePartial defaults to Warning, but the caller pins Hidden.
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldBePartial(new DiagnosticSpec(Severity: DiagnosticSeverity.Hidden))
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
@@ -104,9 +103,9 @@ public class Widget { }
     {
         // Exercises the Scriptorium-generated generic overload with its
         // `where T : class` constraint, plus severity demotion.
-        var shape = Stencil.ExposeClass()
+        var shape = Stencil.Types().OfKind(TypeKinds.Class)
             .ShouldImplement<System.IDisposable>()
-            .Etch<Collected>((in ShapeEtchContext ctx) => new Collected(ctx.Fqn));
+            .Select<Collected>(ctx => new Collected(ctx.FileName));
 
         var diagnostics = RunAnalyzer(shape, "public class Widget { }");
 
