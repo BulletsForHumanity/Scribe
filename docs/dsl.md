@@ -348,6 +348,13 @@ public static readonly CreationShape OnlySometimes =
     Stencil.Creations().Of(Event).Sometimes().ShouldNotBeDeclaredThrough([Handles, Raises], "SHOP1020");
 ```
 
+Where a declaration is missing, the code fix adds the attribute. If that attribute needs more than the type, say what to write:
+
+```csharp
+public static readonly Relation MayRaise = Command.RelatedTo(
+    Event, via => via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \""));
+```
+
 They look at the code around each use and don't follow the flow: a loop isn't a branch, and neither is an early `return` before it.
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.

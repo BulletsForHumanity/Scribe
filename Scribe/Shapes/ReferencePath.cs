@@ -81,6 +81,18 @@ public sealed class ReferencePath
 
     /// <summary>Writes a reference to a type, or <see langword="null"/> when that takes more than its name.</summary>
     internal Func<string, Addition>? Write { get; }
+
+    /// <summary>
+    ///     What a code fix puts in the parentheses when it adds this attribute. Needed when the attribute has a
+    ///     required argument besides the type.
+    /// </summary>
+    /// <example><code>via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \"")</code></example>
+    /// <param name="arguments">The arguments as C#, without the parentheses.</param>
+    public ReferencePath FixWithArguments(string arguments) =>
+        string.IsNullOrWhiteSpace(arguments) ? throw new ArgumentException("The arguments can't be empty.", nameof(arguments))
+        : Write is not { } write || write("") is not { Kind: AdditionKind.Attribute } sample || sample.Text.EndsWith(")", StringComparison.Ordinal)
+            ? throw new InvalidOperationException("Only a path through the type argument of an attribute can take arguments.")
+            : new ReferencePath(Find, target => write(target).WithArguments(arguments, arguments));
 }
 
 /// <summary>A type that a symbol names, and where. Without a location, the symbol itself is underlined.</summary>
