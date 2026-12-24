@@ -269,6 +269,38 @@ public class RelationFixTests
         .RelatedTo(s_event, via => via.Attribute("Shop.AppliesAttribute`1").TypeArgument(0))
         .FixByAdding(static (_, target) => $"[Applies<{target.Name}>] public void Apply({target.Name} e) {{ }}");
 
+    [Fact]
+    public async Task An_attribute_is_added_with_its_other_arguments()
+    {
+        var mayRaise = s_command.RelatedTo(
+            s_event, via => via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \""));
+        var rules = Stencil.Creations().Of(s_event).MustBeDeclaredThrough([s_handles, mayRaise]);
+        const string declarations = """
+            public class MayRaiseAttribute<T>(string when) : System.Attribute { }
+            public class Placed : IEvent { }
+
+            """;
+
+        var changed = await Project(declarations + """
+            public class Place : ICommand { }
+            public class PlaceHandler : Handler<Place> { object M() => new Placed(); }
+            """).FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        changed["Shop.cs"].ShouldContain("[MayRaise<Placed>(\"when \")]");
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Only_an_attribute_that_names_a_type_argument_takes_other_arguments()
+    {
+        Should.Throw<InvalidOperationException>(() => s_handler.RelatedTo(
+            s_command, via => via.BaseType("Shop.Handler`1").TypeArgument(0).FixWithArguments("1")));
+        Should.Throw<InvalidOperationException>(() => s_event.RelatedTo(
+            s_aggregate, via => via.Attribute("Shop.UsesAttribute").Argument(0).FixWithArguments("1")));
+        Should.Throw<ArgumentException>(() => s_event.RelatedTo(
+            s_aggregate, via => via.Attribute("Shop.AppliedByAttribute`1").TypeArgument(0).FixWithArguments(" ")));
+    }
+
     [Theory]
     [InlineData("[AppliedBy<Order>] public class Placed : IEvent { }")]
     [InlineData("[Uses(typeof(Order))] public class Placed : IEvent { }")]

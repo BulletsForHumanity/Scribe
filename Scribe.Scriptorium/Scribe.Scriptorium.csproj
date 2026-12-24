@@ -6,8 +6,6 @@
 <Project Sdk="BulletsForHumanity.Scribe.Sdk">
   <PropertyGroup>
     <ScribeSdkProjectType>Meta</ScribeSdkProjectType>
-    <!-- Scribe references the project directly, so nothing needs it as a package. -->
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

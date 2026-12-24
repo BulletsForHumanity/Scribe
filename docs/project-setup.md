@@ -15,7 +15,7 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.16"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.17"
   }
 }
 ```
