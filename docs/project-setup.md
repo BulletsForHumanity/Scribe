@@ -15,7 +15,7 @@ The simplest way to set up a generator or analyzer project is with the **Scribe 
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.15"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.16"
   }
 }
 ```
@@ -202,7 +202,7 @@ This is a project reference, so the generator is always built from the source in
 
 A `Meta` project is never published by accident: `dotnet pack` leaves it out, unless you set `IsPackable` to `true`.
 
-If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in the consuming project. It then uses the package that each local Debug build of the generator writes to `$(ScribeRoot)/.artifacts/packages`. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
+If Visual Studio keeps running an old version of the generator, set `<ScribeMetaAsPackage>true</ScribeMetaAsPackage>` in `Directory.Build.props`, so that the generator and the projects that use it both see it. Each local Debug build of the generator then writes a package to `$(ScribeRoot)/.artifacts/packages`, and the other projects use that. Build the generator once before the first restore. The newest version from any package source wins, so don't use this for a generator that you also publish.
 
 ---
 

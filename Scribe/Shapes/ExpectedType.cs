@@ -11,13 +11,14 @@ namespace Scribe;
 ///     from this what to create.
 /// </summary>
 /// <param name="Carrier">What the place is in, or <see langword="null"/> for anything with that place.</param>
-/// <param name="Path">Where the type is named.</param>
+/// <param name="Path">Where the type is named, or <see langword="null"/> when nothing names it.</param>
 /// <param name="Target">What the type has to look like.</param>
-internal sealed record ExpectedType(Shape? Carrier, ReferencePath Path, TypeShape Target)
+internal sealed record ExpectedType(Shape? Carrier, ReferencePath? Path, TypeShape Target)
 {
     /// <summary>Whether <paramref name="symbol"/> names the missing type <paramref name="name"/> here.</summary>
     public bool Names(ISymbol symbol, string name, Compilation compilation, CancellationToken ct) =>
-        Carrier?.Definition.AppliesTo(symbol, compilation) != false
+        Path is not null
+        && Carrier?.Definition.AppliesTo(symbol, compilation) != false
         && Path.Find(symbol, ct).Any(reference =>
             reference.Type is INamedTypeSymbol { TypeKind: TypeKind.Error, Arity: 0 } type && type.Name == name);
 }

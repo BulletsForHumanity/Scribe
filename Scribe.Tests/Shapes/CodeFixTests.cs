@@ -120,6 +120,78 @@ public class CodeFixTests
             (await new TestProject(before).FixAsync(shape.ToCodeFixes(), shape.ToAnalyzer())).Source.ShouldBe(after);
     }
 
+    private static readonly TypeShape s_marker =
+        Stencil.Types().OfKind(TypeKinds.Interface).Implementing("Shop.ICommand").MustBePartial().CalledA("command marker");
+
+    private static readonly TypeShape s_marked =
+        Stencil.Types().WithAttribute("System.SerializableAttribute")
+            .MustBeAccompaniedBy(s_marker, named: static type => "I" + type.Name + "Command")
+            .CalledA("aggregate");
+
+    [Fact]
+    public async Task A_companion_is_created_in_its_shape()
+    {
+        const string before = """
+            namespace Shop
+            {
+                public interface ICommand { }
+
+                [System.Serializable]
+                public class Order { }
+            }
+            """;
+
+        var changed = await new TestProject(before).FixAsync(s_marked.ToCodeFixes(), s_marked.ToAnalyzer());
+
+        changed.Source.ShouldBe("""
+            namespace Shop
+            {
+                public interface ICommand { }
+
+                [System.Serializable]
+                public class Order { }
+
+                public partial interface IOrderCommand : ICommand
+                {
+                }
+            }
+            """);
+        (await changed.AnalyzeAsync(s_marked.ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("interface IOrderCommand : Shop.ICommand { } [System.Serializable] class Order { }")]
+    [InlineData("interface IOrderCommand { } [System.Serializable] class {|SCRIBE304:Order|} { }")]
+    [InlineData("interface IOrderCommand<T> : Shop.ICommand { } [System.Serializable] class {|SCRIBE304:Order|} { }")]
+    [InlineData("namespace Other { interface IOrderCommand : Shop.ICommand { } } [System.Serializable] class {|SCRIBE304:Order|} { }")]
+    [InlineData("class C { interface IOrderCommand : Shop.ICommand { } } [System.Serializable] class {|SCRIBE304:Order|} { }")]
+    public Task A_companion_has_a_name_a_place_and_a_shape(string source) =>
+        new TestProject("namespace Shop { interface ICommand { } } " + source).AssertDiagnosticsAsync(s_marked.ToAnalyzer());
+
+    [Fact]
+    public async Task A_companion_that_does_not_fit_is_not_replaced()
+    {
+        const string source = "namespace Shop { interface ICommand { } } interface IOrderCommand { } [System.Serializable] class Order { }";
+
+        (await new TestProject(source).AnalyzeAsync(s_marked.ToAnalyzer())).ShouldHaveSingleItem()
+            .GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBe("Aggregate 'Order' needs 'IOrderCommand', a command marker, in the same namespace");
+        (await Should.ThrowAsync<TestFailedException>(() =>
+            new TestProject(source).FixAsync(s_marked.ToCodeFixes(), s_marked.ToAnalyzer()))).Message.ShouldContain("there are 0");
+    }
+
+    [Fact]
+    public async Task Fix_all_creates_every_companion()
+    {
+        var shape = s_marked.MustBeAccompaniedBy(Stencil.Types().OfKind(TypeKinds.Record), named: static type => type.Name == "Order" ? "OrderList" : null);
+
+        var changed = await new TestProject("namespace Shop { interface ICommand { } } [System.Serializable] class Order;")
+            .WithFile("Other.cs", "[System.Serializable] class Item;")
+            .FixAllAsync(shape.ToCodeFixes(), shape.ToAnalyzer());
+
+        (await changed.AnalyzeAsync(shape.ToAnalyzer())).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Fix_all_reaches_every_file()
     {

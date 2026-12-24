@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -117,6 +118,54 @@ public sealed partial class TypeShape : Shape
                 ? []
                 : [new CheckFinding(messageArgs((INamedTypeSymbol)symbol), properties)],
             RequiredType: requiredType));
+    }
+
+    private TypeShape Accompanied(
+        DiagnosticSpec? spec, DiagnosticSeverity severity, TypeShape companion, Func<INamedTypeSymbol, string?> named)
+    {
+        if (named is null)
+        {
+            throw new ArgumentNullException(nameof(named));
+        }
+
+        var definition = (companion ?? throw new ArgumentNullException(nameof(companion))).Definition;
+        var diagnostic = RuleIds.Resolve(
+            spec,
+            new DiagnosticSpec("SCRIBE304", "Missing companion type", "Type '{0}' needs '{1}', {2}, in the same namespace"),
+            severity);
+        return WithCheck(new ShapeCheck(
+            Id: diagnostic.Id!,
+            Title: diagnostic.Title!,
+            MessageFormat: diagnostic.Message!,
+            Severity: diagnostic.Severity!.Value,
+            SquiggleAt: diagnostic.Target ?? SquiggleAt.Identifier,
+            FixKind: spec?.Fix?.Kind ?? FixKind.CreateType,
+            Find: (symbol, compilation, _) => Missing((INamedTypeSymbol)symbol, compilation))
+        {
+            Expects = ImmutableArray.Create(new ExpectedType(null, null, companion)),
+        });
+
+        IEnumerable<CheckFinding> Missing(INamedTypeSymbol type, Compilation compilation)
+        {
+            if (named(type) is not { Length: > 0 } wanted)
+            {
+                yield break;
+            }
+
+            // The namespace of a type in source holds the types of this project only.
+            var found = type.ContainingNamespace.GetTypeMembers(wanted, 0);
+            if (found.Any(candidate => definition.AppliesTo(candidate, compilation)))
+            {
+                yield break;
+            }
+
+            yield return new CheckFinding(
+                EquatableArray.Create(type.Name, wanted, definition.DescribeOne()),
+                // A type that is there and doesn't fit is for the developer to decide about.
+                found.IsEmpty && TypeDraft.Write(companion.Rules, wanted) is { } text
+                    ? FixData.For(FixKind.CreateType, type, $"Create '{wanted}'", ("name", wanted), ("text", text))
+                    : null);
+        }
     }
 
     // ───────────────────────────────────────────────────────────────
