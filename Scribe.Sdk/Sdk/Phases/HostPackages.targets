@@ -6,9 +6,11 @@
       out when they collect the private dependencies to ship next to the analyzer. Everything
       named Microsoft.CodeAnalysis* is left out as well, by prefix.
 
-      The list holds packages that reach a project only through Roslyn in practice. Smaller ones
-      such as System.Memory or Microsoft.Bcl.AsyncInterfaces aren't on it: a private dependency
-      may need a newer version than the host has.
+      ScribeSdkHostPackage holds packages that reach a project only through Roslyn in practice.
+
+      _ScribeSdkHostPackageVersion holds the general-purpose ones, such as System.Memory, with
+      the exact versions Roslyn 5 ships. Those are left out only at that version. When something
+      raises one above it, the compiler in Visual Studio can't provide it, so it's bundled.
 
       A package the project references directly is bundled. The exceptions are
       System.Collections.Immutable and System.Reflection.Metadata: they are part of
@@ -34,5 +36,14 @@
 
     <!-- The metadata the collecting targets match on. -->
     <_ScribeSdkHostPackage Include="@(ScribeSdkHostPackage)" NuGetPackageId="%(Identity)" />
+
+    <_ScribeSdkHostPackageVersion Include="Microsoft.Bcl.AsyncInterfaces" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Buffers" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.IO.Pipelines" NuGetPackageVersion="9.0.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Memory" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Numerics.Vectors" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Runtime.CompilerServices.Unsafe" NuGetPackageVersion="6.1.0" />
+    <_ScribeSdkHostPackageVersion Include="System.Threading.Tasks.Extensions" NuGetPackageVersion="4.6.0" />
+    <_ScribeSdkHostPackageVersion Update="@(_ScribeSdkHostPackageVersion)" NuGetPackageId="%(Identity)" />
   </ItemGroup>
 </Project>

@@ -44,6 +44,7 @@
                                 and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))
                                 and '%(Extension)' == '.dll'" />
       <_ScribeSdkDep Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkDep Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
       <None Include="@(_ScribeSdkDep)"
             Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     </ItemGroup>

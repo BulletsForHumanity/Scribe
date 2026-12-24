@@ -57,6 +57,7 @@
                                          and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))
                                          and '%(Extension)' == '.dll'" />
       <_ScribeSdkCompanionDep Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkCompanionDep Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
       <_AnalyzerFile Include="$(TargetPath);@(_ScribeSdkCompanionDep)" />
     </ItemGroup>
   </Target>
@@ -82,6 +83,7 @@
                                 Condition="'%(Extension)' == '.dll'
                                            and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.NuGetPackageId)').StartsWith('Microsoft.CodeAnalysis'))" />
       <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackage)" MatchOnMetadata="NuGetPackageId" MatchOnMetadataOptions="CaseInsensitive" />
+      <_ScribeSdkDependencyPath Remove="@(_ScribeSdkHostPackageVersion)" MatchOnMetadata="NuGetPackageId;NuGetPackageVersion" MatchOnMetadataOptions="CaseInsensitive" />
       <TargetPathWithTargetPlatformMoniker Include="@(_ScribeSdkDependencyPath)"
                                            IncludeRuntimeDependency="false" />
     </ItemGroup>

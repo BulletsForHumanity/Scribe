@@ -80,7 +80,8 @@
     <RepositoryUrl>https://github.com/BulletsForHumanity/Scribe</RepositoryUrl>
     <PackageProjectUrl>https://github.com/BulletsForHumanity/Scribe</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- SourceLink: embed a pointer to the exact commit on GitHub so debuggers can fetch source. -->
+    <!-- SourceLink: embed a pointer to the exact commit on GitHub so debuggers can fetch source.
+         The .NET SDK has it built in. Don't add the package: its dependencies end up in analyzer packages. -->
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
