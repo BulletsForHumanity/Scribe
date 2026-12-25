@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace Scribe;
 
 /// <summary>Shared naming utilities for source generation.</summary>
@@ -108,4 +110,13 @@ public static class Naming
             .Replace("\n", "\\n")
             .Replace("\r", "\\n");
     }
+
+    /// <summary>
+    ///     Puts an <c>@</c> before a name that is a C# keyword, so that it can be written as an identifier.
+    ///     Roslyn does this for types, but not for members: a field <c>@event</c> has the name <c>event</c>.
+    /// </summary>
+    /// <param name="name">The name, such as <c>event</c>.</param>
+    /// <returns><c>@event</c>, or the name as it is.</returns>
+    public static string EscapeIdentifier(string name) =>
+        SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 }

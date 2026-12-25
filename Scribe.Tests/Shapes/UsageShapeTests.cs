@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.CodeAnalysis.CSharp;
 using Scribe.Testing;
 using Shouldly;
 using Xunit;
@@ -306,7 +307,30 @@ public class UsageShapeTests
     [InlineData("if (yes) { } else { new {|T2:Added|}(); }")]
     [InlineData("if (new {|T1:Added|}() is null) { }")]
     [InlineData("if (yes) { new {|T1:Added|}(); } new {|T1:Added|}();")]
-    [InlineData("if (yes) { new {|T2:Added|}(); } else { new {|T2:Added|}(); }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); } else { new {|T1:Added|}(); }")]
+    [InlineData("if (yes) { new {|T2:Added|}(); } else if (other is null) { new {|T2:Added|}(); }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); } else { throw new System.Exception(); }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); } else { if (other is null) { new {|T1:Added|}(); } else { new {|T1:Added|}(); } }")]
+    [InlineData("switch (yes) { case true: new {|T1:Added|}(); break; default: new {|T1:Added|}(); break; }")]
+    [InlineData("switch (yes) { case true: new {|T1:Added|}(); break; default: throw new System.Exception(); }")]
+    [InlineData("_ = yes switch { true => new {|T1:Added|}(), false => new {|T1:Added|}() };")]
+    [InlineData("_ = yes switch { true => new {|T1:Added|}(), _ => throw new System.Exception() };")]
+    [InlineData("_ = yes ? new {|T1:Added|}() : new {|T1:Added|}();")]
+    [InlineData("_ = yes ? new {|T1:Added|}() : throw new System.Exception();")]
+    [InlineData("Add(); void Add() { new {|T1:Added|}(); }")]
+    [InlineData("if (yes) { Add(); } void Add() { new {|T2:Added|}(); }")]
+    [InlineData("if (yes) { Add(); } else { Add(); } void Add() { new {|T1:Added|}(); }")]
+    [InlineData("Add(); void Add() { if (yes) { new {|T2:Added|}(); Add(); } }")]
+    [InlineData("void Add() { new {|T2:Added|}(); }")]
+    [InlineData("Run(Add); void Add() { new {|T1:Added|}(); } void Run(System.Action run) { }")]
+    [InlineData("System.Action add = Add; void Add() { new {|T1:Added|}(); }")]
+    [InlineData("if (yes) { System.Action add = Add; } void Add() { new {|T2:Added|}(); }")]
+    [InlineData("switch (yes) { case true: new {|T1:Added|}(); break; case false: new {|T1:Added|}(); break; }")]
+    [InlineData("bool? maybe = yes; switch (maybe) { case true: new {|T2:Added|}(); break; case false: new {|T2:Added|}(); break; }")]
+    [InlineData("switch (yes) { case true: goto default; default: new {|T1:Added|}(); break; }")]
+    [InlineData("switch (yes) { case true: goto case false; case false: goto case true; default: new {|T2:Added|}(); break; }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); } else { if (other is null) { throw new System.Exception(); } else { throw new System.Exception(); } }")]
+    [InlineData("System.Action add = () => new {|T1:Added|}();")]
     [InlineData("if (yes) { new {|T2:Added|}(); } new {|T1:Gone|}();")]
     [InlineData("switch (yes) { case true: new {|T2:Added|}(); break; }")]
     [InlineData("_ = yes switch { true => new {|T2:Added|}(), _ => null };")]
@@ -338,6 +362,42 @@ public class UsageShapeTests
                 void N(IStore s, bool yes) { s.Append(DateTime.UtcNow); if (yes) { s.Append(DateTime.{|T2:Now|}); } }
             }
             """);
+
+    [Fact]
+    public async Task Members_of_extension_blocks_belong_to_what_they_extend()
+    {
+        Assert.SkipUnless(Enum.IsDefined(typeof(LanguageVersion), 1400), "Needs a compiler with C# 14");
+
+        await Check(
+            new ShapeSet(
+                Stencil.Calls().On("Shop.IStore").Named("^Extra").MustNotExist("T1"),
+                Stencil.Reads().On("Shop.IStore").Named("^Extra").MustNotExist("T2")),
+            """
+            static class More
+            {
+                extension(IStore store)
+                {
+                    public void ExtraCall() { }
+                    public int ExtraSize => 1;
+                    public static void ExtraStatic() { }
+                }
+
+                extension(string text) { public void ExtraText() { } }
+            }
+
+            class C
+            {
+                void M(IStore s, string text)
+                {
+                    s.{|T1:ExtraCall|}();
+                    s?.{|T1:ExtraCall|}();
+                    _ = s!.{|T2:ExtraSize|};
+                    IStore.{|T1:ExtraStatic|}();
+                    text.ExtraText();
+                }
+            }
+            """);
+    }
 
     [Fact]
     public async Task A_declaration_can_be_the_wrong_one()

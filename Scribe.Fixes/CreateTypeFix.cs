@@ -80,7 +80,7 @@ internal sealed class CreateTypeFix(RuleSource rules, ShapeFixes fixes) : IShape
         if (after is null || root is null || compilation is null
             || DeclarationEditing.ParseMember(text) is not { } created
             || compilation.GetSemanticModel(root.SyntaxTree).GetDeclaredSymbol(after, ct)?.ContainingNamespace is not { } space
-            || space.GetTypeMembers(name).Any(type => type.ContainingAssembly.Equals(compilation.Assembly, SymbolEqualityComparer.Default)))
+            || space.GetTypeMembers(name, 0).Any(type => type.ContainingAssembly.Equals(compilation.Assembly, SymbolEqualityComparer.Default)))
         {
             return solution;
         }

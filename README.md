@@ -260,7 +260,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | **ScribeHeader** | Assembly-level attribute for branding generated files with a decorative page header |
 | **Template** | Minimal `{{key}}` placeholder substitution for structural shells |
 | **WellKnownFqns** | Full names of common BCL types, for comparing with symbols |
-| **Naming** | PascalCase/kebab-case conversion, string escaping, XML summary extraction |
+| **Naming** | PascalCase/kebab-case conversion, escaping of strings and of names such as `@event`, XML summary extraction |
 | **XmlDoc** | XML documentation extraction and normalisation from Roslyn doc comments |
 | **SyntaxPredicates** | Ready-made predicates for `CreateSyntaxProvider` (`IsPartialRecord`, `IsPartialClass`, etc.) |
 | **NamespaceWalker** | Recursive type visitor across compilation and referenced assemblies |

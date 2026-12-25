@@ -65,7 +65,7 @@ Count with `MustHaveExactly`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustHaveBetw
 
 `MustBeAccompaniedBy(Key, named: static type => type.Name + "Key", "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
 
-For code inside methods, `Always()` and `Sometimes()` separate what is in a branch, such as an `if` or `switch`, from the rest.
+For code inside methods, `Always()` and `Sometimes()` separate what an `if`, `switch` or other branch can leave out from the rest.
 
 If you do need an analyzer of your own, for example for cycles, let it find its types with `Command.FindIn(compilation)`, `Command.IsMatch(symbol, compilation)` and `Handles.TargetsOf(handler, compilation)`.
 
@@ -120,7 +120,7 @@ With `BulletsForHumanity.Scribe.Testing`:
 ## When something goes wrong
 
 - **`SCRIBE9xx` in your own build** is about your rules or generator: a model that breaks caching (901, 902), slow generated code (903), a reserved or invalid ID (905, 906), or a broken pattern, name or count (907). Fix it, because your users would only see that rules are missing.
-- **CS8032 in a user's build:** the rules class failed to load, so none of its rules run.
+- **CS8032 in a user's build:** the rules class failed to load, so none of its rules run. The library's own build normally stops first, with `SCRIBE908` and the reason.
 - **CS8785 in a user's build:** the generator failed and wrote nothing. Two files with the same name are the usual cause, so use `found.FileName`.
 - **A rule reports nothing:** check the metadata name first, then whether a filter skips the type.
 

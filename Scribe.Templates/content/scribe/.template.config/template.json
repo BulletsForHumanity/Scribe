@@ -15,7 +15,7 @@
     "prefix": {
       "type": "parameter",
       "datatype": "string",
-      "description": "The letters that your rule IDs start with, such as SHOP for SHOP001. Taken from the first word of the name if you leave it out."
+      "description": "The letters that your rule IDs start with, such as SHOP for SHOP001. Only letters, digits and _ are kept. Taken from the first word of the name if you leave it out."
     },
     "no-generator": {
       "type": "parameter",
@@ -30,6 +30,11 @@
       "description": "Only one project, for rules of the solution you are in. It isn't published, and is added to the solution."
     },
     "generator": { "type": "computed", "value": "(!no-generator)" },
+    "givenPrefix": {
+      "type": "derived",
+      "valueSource": "prefix",
+      "valueTransform": "idCharacters"
+    },
     "derivedPrefix": {
       "type": "derived",
       "valueSource": "name",
@@ -38,7 +43,7 @@
     "rulePrefix": {
       "type": "generated",
       "generator": "coalesce",
-      "parameters": { "sourceVariableName": "prefix", "fallbackVariableName": "derivedPrefix" },
+      "parameters": { "sourceVariableName": "givenPrefix", "fallbackVariableName": "derivedPrefix" },
       "replaces": "TMPL"
     },
     "scribeVersion": {
@@ -55,6 +60,7 @@
     }
   },
   "forms": {
+    "idCharacters": { "identifier": "replace", "pattern": "^[^A-Za-z]+|[^A-Za-z0-9_]+", "replacement": "" },
     "firstWord": { "identifier": "replace", "pattern": "[^A-Za-z].*$", "replacement": "" },
     "upper": { "identifier": "upperCaseInvariant" },
     "orRule": { "identifier": "replace", "pattern": "^$", "replacement": "RULE" },

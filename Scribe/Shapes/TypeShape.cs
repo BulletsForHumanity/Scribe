@@ -162,7 +162,7 @@ public sealed partial class TypeShape : Shape
             yield return new CheckFinding(
                 EquatableArray.Create(type.Name, wanted, definition.DescribeOne()),
                 // A type that is there and doesn't fit is for the developer to decide about.
-                found.IsEmpty && TypeDraft.Write(companion.Rules, wanted) is { } text
+                found.IsEmpty && SyntaxFacts.IsValidIdentifier(wanted) && TypeDraft.Write(companion.Rules, wanted) is { } text
                     ? FixData.For(FixKind.CreateType, type, $"Create '{wanted}'", ("name", wanted), ("text", text))
                     : null);
         }

@@ -81,7 +81,7 @@ Scribe/build/
   BulletsForHumanity.Scribe.targets  <- NuGet auto-import entry point (late)
   Scribe.LocalDev.props              <- Actual logic (early phase)
   Scribe.LocalDev.targets            <- Actual logic (late phase)
-  Scribe.Settings.targets            <- ScribeRuleIds and ScribeHeader. Ships in Scribe and Scribe.Fixes, not in the SDK
+  Scribe.Settings.targets            <- ScribeRuleIds, ScribeHeader and the check that rules load (ScribeCheckRules). Ships in Scribe and Scribe.Fixes, not in the SDK
 ```
 
 ### NuGet Auto-Import Convention

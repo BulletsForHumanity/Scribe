@@ -25,6 +25,9 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
 
     private readonly UsageRules[] _usages;
 
+    // What went wrong when the rules were created, if anything.
+    private readonly Diagnostic? _failure;
+
     /// <summary>Create an analyzer.</summary>
     /// <param name="rules">Shapes, relations, rules about calls, or sets of them.</param>
     public ShapeAnalyzer(params RuleSource[] rules)
@@ -34,14 +37,61 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
             throw new ArgumentException("At least one rule source is needed, and none may be null.", nameof(rules));
         }
 
-        var shapes = ShapeDefinition.WithoutRepeatedChecks(rules.SelectMany(static source => source.Definitions));
-        var usages = rules.SelectMany(static source => source.Usages).ToArray();
-        _shapes = shapes;
-        _usages = usages;
-        SupportedDiagnostics = shapes.SelectMany(static shape => shape.Descriptors)
+        (_shapes, _usages) = Read(rules);
+        SupportedDiagnostics = DescriptorsOf(_shapes, _usages);
+    }
+
+    /// <summary>
+    ///     Create an analyzer that says so when its rules can't be created. The other constructor gets them too
+    ///     late for that: the compiler would leave out the whole analyzer with a warning that doesn't say why.
+    /// </summary>
+    /// <param name="rules">Returns the rules. Generated analyzers for <c>[ScribeRules]</c> use this.</param>
+    public ShapeAnalyzer(Func<RuleSource> rules)
+    {
+        if (rules is null)
+        {
+            throw new ArgumentNullException(nameof(rules));
+        }
+
+        try
+        {
+            (_shapes, _usages) = Read([rules()]);
+            SupportedDiagnostics = DescriptorsOf(_shapes, _usages);
+        }
+#pragma warning disable CA1031 // Any mistake in the author's rules can end up here.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            (_shapes, _usages) = ([], []);
+            var descriptor = ShapeDescriptors.RulesNotCreated(GetType().Assembly);
+            _failure = Diagnostic.Create(descriptor, Location.None, GetType().FullName, ReasonOf(e));
+            SupportedDiagnostics = ImmutableArray.Create(descriptor);
+        }
+    }
+
+    private static (ShapeDefinition[] Shapes, UsageRules[] Usages) Read(RuleSource[] rules) =>
+        (ShapeDefinition.WithoutRepeatedChecks(rules.SelectMany(static source => source.Definitions)),
+            rules.SelectMany(static source => source.Usages).ToArray());
+
+    private static ImmutableArray<DiagnosticDescriptor> DescriptorsOf(ShapeDefinition[] shapes, UsageRules[] usages) =>
+        shapes.SelectMany(static shape => shape.Descriptors)
             .Concat(usages.SelectMany(static usage => usage.Checks).Select(static check => check.Descriptor))
             .Distinct()
             .ToImmutableArray();
+
+    private static string ReasonOf(Exception e)
+    {
+        var isField = false;
+        while (e is TypeInitializationException { InnerException: { } inner })
+        {
+            (e, isField) = (inner, true);
+        }
+
+        // Static fields are set from top to bottom.
+        var hint = isField && (e is NullReferenceException || (e is ArgumentException && e.Message.Contains("null")))
+            ? " Does a rule use a field that is declared further down?"
+            : "";
+        return e.Message.Replace("\r", "").Replace('\n', ' ') + hint;
     }
 
     /// <inheritdoc/>
@@ -62,6 +112,11 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
+        if (_failure is { } failure)
+        {
+            context.RegisterCompilationAction(ctx => ctx.ReportDiagnostic(failure));
+        }
+
         foreach (var usage in _usages)
         {
             context.RegisterOperationAction(usage.Analyze, usage.Kinds);

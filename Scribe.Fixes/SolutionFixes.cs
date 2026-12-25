@@ -113,6 +113,7 @@ internal sealed class NestInsideFix : IShapeFix
         outerDocument = solution.GetDocument(outerDocument.Id)!;
         var root = (await innerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
         type = (TypeDeclarationSyntax)root.GetAnnotatedNodes(s_inner).Single();
+        var moved = KeepAccessible(type);
         var ownerRoot = (await outerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
         owner = (TypeDeclarationSyntax)ownerRoot.GetAnnotatedNodes(s_outer).Single();
         if (innerDocument.Id == outerDocument.Id)
@@ -121,12 +122,12 @@ internal sealed class NestInsideFix : IShapeFix
             var tracked = root.ReplaceNode(owner, owner.WithAdditionalAnnotations(mark));
             tracked = tracked.RemoveNode(tracked.FindNode(type.Span), SyntaxRemoveOptions.KeepNoTrivia)!;
             owner = (TypeDeclarationSyntax)tracked.GetAnnotatedNodes(mark).Single();
-            return innerDocument.WithSyntaxRoot(tracked.ReplaceNode(owner, owner.AddMember(type))).Project.Solution;
+            return innerDocument.WithSyntaxRoot(tracked.ReplaceNode(owner, owner.AddMember(moved))).Project.Solution;
         }
 
         var part = ((TypeDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(
                 "partial " + Keyword(owner) + " " + owner.Identifier.Text + " { }")!)
-            .AddMember(type)
+            .AddMember(moved)
             .WithLeadingTrivia(type.GetLeadingTrivia().TakeWhile(static trivia =>
                 trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia)))
             .WithTrailingTrivia(type.GetTrailingTrivia());
@@ -134,6 +135,13 @@ internal sealed class NestInsideFix : IShapeFix
         return solution.WithDocumentSyntaxRoot(
             outerDocument.Id, ownerRoot.ReplaceNode(owner, owner.AddModifier(SyntaxKind.PartialKeyword)));
     }
+
+    // A type without an accessibility is internal, but private inside of another one.
+    private static MemberDeclarationSyntax KeepAccessible(TypeDeclarationSyntax type) =>
+        type.Parent is TypeDeclarationSyntax || type.Modifiers.Any(static modifier => modifier.Kind()
+            is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.FileKeyword)
+            ? type
+            : type.AddModifier(SyntaxKind.InternalKeyword);
 
     // Whoever used Handler has to say Order.Handler afterwards. Marks both types, because positions change.
     private static async Task<Solution> QualifyAsync(

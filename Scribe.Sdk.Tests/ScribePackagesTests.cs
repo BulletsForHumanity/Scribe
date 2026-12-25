@@ -175,6 +175,96 @@ public sealed class ScribePackagesTests(SdkPackage sdk)
         (await workspace.RunAsync("build", "Rules")).Output.ShouldContain("error SCRIBE906");
     }
 
+    /// <summary>The compiler leaves out what it can't create, so the author has to hear about it, not the user.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("<ScribeCheckRules>false</ScribeCheckRules>")]
+    public async Task Rules_that_fail_to_load_stop_the_build_of_the_library(string property)
+    {
+        using var workspace = sdk.CreateWorkspace();
+        var version = await sdk.AddScribeAsync(workspace);
+        workspace.Project(
+            "Rules", "Analyzer", property,
+            $"""
+            <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
+            <PackageReference Include="BulletsForHumanity.Scribe" Version="{version}" PrivateAssets="all" />
+            """,
+            """
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Scribe;
+
+            [ScribeRules]
+            public static class WrongOrder
+            {
+                public static readonly TypeShape Handled = Stencil.Types().Implementing("Shop.IWidget").MustHaveAtLeast(1, Handles!);
+                public static readonly Relation Handles = Stencil.Types().Implementing("Shop.IHandler`1").RelatedTo(
+                    Stencil.Types().Implementing("Shop.IWidget"), static via => via.Interface("Shop.IHandler`1").TypeArgument(0));
+            }
+
+            public static class Own
+            {
+                public static readonly TypeShape Bad = Stencil.Types().Named(string.Concat("(", "Widget")).MustBeSealed();
+            }
+
+            [DiagnosticAnalyzer(LanguageNames.CSharp)]
+            public sealed class OwnAnalyzer() : ShapeAnalyzer(Own.Bad);
+
+            [Generator]
+            public sealed class NoPartial : IIncrementalGenerator
+            {
+                public void Initialize(IncrementalGeneratorInitializationContext context) =>
+                    Stencil.Types().Select<string>(static found => found.FileName).ReportMissingPartial(context);
+            }
+            """);
+
+        var result = await workspace.RunAsync("build", "Rules");
+
+        if (property.Length > 0)
+        {
+            result.ShouldSucceed();
+            return;
+        }
+
+        result.Output.ShouldContain("error SCRIBE908: None of the rules in 'WrongOrderAnalyzer'", customMessage: result.Output);
+        result.Output.ShouldContain("Does a rule use a field that is declared further down?");
+        result.Output.ShouldContain("analyzer OwnAnalyzer cannot be created");
+        result.Output.ShouldContain("The shape has no MustBePartial");
+        // It stays an error until it is fixed.
+        (await workspace.RunAsync("build", "Rules")).Output.ShouldContain("error SCRIBE908");
+    }
+
+    /// <summary>The compiler has many System assemblies, but not this one, and the package compiles against a reference assembly.</summary>
+    [Fact]
+    public async Task Rules_can_use_a_System_package_that_the_compiler_lacks()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        var version = await sdk.AddScribeAsync(workspace);
+        workspace.Project(
+            "Rules", "Analyzer", "",
+            $"""
+            <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.8.0" PrivateAssets="all" />
+            <PackageReference Include="BulletsForHumanity.Scribe" Version="{version}" PrivateAssets="all" />
+            <PackageReference Include="System.Linq.Async" Version="6.0.1" PrivateAssets="all" />
+            """,
+            """
+            using System.Linq;
+            using Scribe;
+
+            [ScribeRules]
+            public static class Rules
+            {
+                public static readonly TypeShape Sealed =
+                    Stencil.Types().Named(AsyncEnumerable.Empty<int>() is null ? "^A" : "^B").MustBeSealed();
+            }
+            """);
+
+        var result = await workspace.RunAsync("build", "Rules");
+
+        result.ShouldSucceed();
+        result.Output.ShouldNotContain("SCRIBE908");
+    }
+
     [Fact]
     public async Task A_rule_library_ships_its_rules_and_fixes_under_its_own_IDs()
     {
