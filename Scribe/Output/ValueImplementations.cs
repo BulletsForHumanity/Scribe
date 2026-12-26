@@ -25,17 +25,24 @@ public static class ValueImplementations
     ///     <para>The values are the type's fields and automatic properties.</para>
     ///     <para>What the user writes stays: a member that exists isn't written again.</para>
     ///     <para>
-    ///         A <c>static bool IsValid(value)</c> in the type decides what parsing and JSON accept. Without one,
-    ///         a constructor that throws makes <c>TryParse</c> throw too.
+    ///         With <paramref name="checks"/>, <c>new</c>, <c>with</c>, parsing and JSON all check the value. The type also
+    ///         gets <c>Create</c>, <c>TryCreate</c> and a method such as <c>CheckValue</c> for each value, which says what
+    ///         is wrong. It has to be a record with its values in parentheses.
+    ///     </para>
+    ///     <para>
+    ///         Without checks, a <c>static bool IsValid(value)</c> in the type decides what parsing and JSON
+    ///         accept. When there is none, a constructor that throws makes <c>TryParse</c> throw too.
     ///     </para>
     ///     <para>When something can't be written, the type gets an error that says why.</para>
     /// </remarks>
     /// <param name="context">The generator's context.</param>
     /// <param name="shape">Which types. Its rules don't matter here.</param>
     /// <param name="features">What to write.</param>
+    /// <param name="checks">Your attributes that say what a value has to look like, or nothing to leave values unchecked.</param>
+    /// <returns>The types that got code, for code of your own in another file. You can ignore it.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Implement(
-        this IncrementalGeneratorInitializationContext context, TypeShape shape, ValueFeatures features)
+    public static IncrementalValuesProvider<ImplementedType> Implement(
+        this IncrementalGeneratorInitializationContext context, TypeShape shape, ValueFeatures features, ValueChecks? checks = null)
     {
         if (shape is null)
         {
@@ -44,10 +51,12 @@ public static class ValueImplementations
 
         // The header settings of the author's assembly, not of Scribe.
         var author = Assembly.GetCallingAssembly();
-        var found = shape.Select(match => ValueType.From(match, features)).ToProvider(context);
+        var found = shape.Select(match => ValueType.From(match, shape, features, checks)).ToProvider(context);
+        var written = found.Where(static type => type.Features != 0 || type.Checks is not null)
+            .Select(static (type, _) => type with { Location = null, Problems = default });
         context.RegisterSourceOutput(
-            found.Where(static type => type.Features != 0).Select(static (type, _) => type with { Location = null, Problems = default }),
-            (output, type) => output.AddSource(type.HintName, new ValueRenderer(type).Render(new Quill().For(author))));
+            written,
+            (output, type) => output.AddSource(type.HintName, new ValueRenderer(type, new Quill().For(author)).Render()));
 
         var descriptor = ShapeDescriptors.Create(
             RuleIds.Apply(shape.Definition.FirstRuleId, "SCRIBE494"),
@@ -61,8 +70,19 @@ public static class ValueImplementations
                 foreach (var problem in type.Problems)
                 {
                     output.ReportDiagnostic(Diagnostic.Create(
-                        descriptor, type.Location?.ToLocation(), type.Name, problem.Feature, problem.Reason));
+                        descriptor, (problem.Location ?? type.Location)?.ToLocation(), type.Name, problem.Feature, problem.Reason));
                 }
             });
+
+        return written.Select(static (type, _) => new ImplementedType(
+            type.Name, type.Namespace, type.Types, type.FileName, type.IsStruct,
+            EquatableArray.From(Enumerable.Range(0, type.Values.Count).Select(i => Describe(type, i))),
+            type.Checks is not null, type.Features, type.Written));
+
+        static ImplementedValue Describe(ValueType type, int i) =>
+            new(type.Values[i].Name, type.Values[i].Type,
+                type.Checks?.Values[i].Parameter ?? type.Values[i].Name,
+                type.Checks is { } checks ? ValueRenderer.InputOf(type.Values[i], checks.Values[i]) : type.Values[i].Type,
+                type.Values[i].IsText && type.Checks?.Values[i] is null or { AllowsEmpty: true });
     }
 }

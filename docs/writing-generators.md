@@ -388,14 +388,131 @@ Your user writes one line:
 | `Formatting` | `IFormattable`, `ISpanFormattable`, `IUtf8SpanFormattable`, and a `ToString()` that is the same in every culture |
 | `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary. Needs System.Text.Json 7 |
 
-The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. The other three need exactly one.
+The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. `Parsing` and `Formatting` need exactly one. So does `Json`, unless the values are [checked](#checked-values).
 
 A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
-- **Validation:** add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
+- **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
 - **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and JSON source generation.
 - **When something can't be written,** the type gets the error `SCRIBE494`, which says why. For example, it isn't partial, or has two values and should be parsed.
+
+### Checked values
+
+Pass `ValueChecks` with the names of your attributes, and a value can't get into the type without being cleaned up and checked:
+
+```csharp
+context.Implement(Stencil.Types().WithAttribute("Shop.KeyAttribute"), ValueFeatures.All, new ValueChecks
+{
+    Rule = "Shop.RuleAttribute",
+    Normalize = "Shop.NormalizeAttribute",
+    Length = "Shop.LengthAttribute",
+});
+```
+
+Your user writes what is special about the value:
+
+```csharp
+[Key, Length(Max = 8)]
+public readonly partial record struct OrderCode(string Value)
+{
+    [Normalize] static string Upper(string value) => value.ToUpperInvariant();
+    [Rule] static string? NoSpaces(string value) => value.Contains(' ') ? "Must not contain spaces." : null;
+}
+```
+
+| The type gets | A bad value |
+| --- | --- |
+| `new OrderCode(…)`, `code with { Value = … }`, `OrderCode.Create(…)` | Throws an `ArgumentException` that says what is wrong |
+| `OrderCode.TryCreate(value, out var code)` | `false` |
+| `OrderCode.CheckValue(input, out var value, out var issues)` | `false`, and `issues` has everything that is wrong. A good `value` comes back cleaned up |
+| `Parse`, JSON | A `FormatException` or `JsonException` that says what is wrong |
+
+Each value gets a method like `CheckValue`, named after its property, and everything else goes through it. It works in this order, and stops after a step that found something:
+
+1. `null` is refused, and text is trimmed.
+2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
+3. The methods marked with `Normalize` change the value, in the order they are declared.
+4. The attributes for the length, range, characters and pattern.
+5. The methods marked with `Rule`.
+
+| Name in `ValueChecks` | What the attribute does | Arguments it needs |
+| --- | --- | --- |
+| `Rule` | Marks a static method that returns what is wrong, or `null` | |
+| `Normalize` | Marks a static method that returns the cleaned-up value | |
+| `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
+| `Invariant` | Marks a method that checks several values together, see below | |
+| `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
+| `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule` | The first text |
+| `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
+| `Format` | Sets the default format of `ToString`, with one value | The first text |
+| `DisableTrim` | Keeps white space around text | |
+| `AllowEmpty` | Allows empty text | |
+| `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
+| `AllowDefault` | Allows the default of the value, such as 0. JSON `null` becomes the default of the type | |
+
+- **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too.
+- **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
+- **What the user writes stays,** also a `Create` or `TryCreate`. Only `CheckValue` can't be replaced, because rules can say the same.
+- **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
+- **It needs a record with all its values in parentheses.**
+- **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.
+
+#### Several values
+
+A record with several values gets the same members, with one `Check…` method for each value:
+
+```csharp
+[Key]
+public readonly partial record struct Rental([Order(1, Descending = true)] DateTime Start, DateTime End, [Length(Max = 80)] string Customer)
+{
+    [Rule] static string? FullName(string customer) => customer.Contains(' ') ? null : "Must have a first and a last name.";
+    [Invariant] string? EndsAfterStart() => End > Start ? null : "Must end after it starts.";
+
+    public Rental ExtendTo(DateTime end) => new(Start, end, Customer);
+}
+```
+
+- **An `Invariant` runs last,** on the whole object, when each value is fine.
+- **It turns off `with`,** which sets one value after the other and would check a half-changed object. The setters become private, so the type changes only through methods like `ExtendTo`.
+- **`Create`, `new` and JSON report everything that is wrong,** with the name of each value.
+- **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
+  If a value can't be compared, the user gets `SCRIBE494`. When another `Implement` makes types comparable, put its shape into `ValueChecks.Comparable`, because generators don't see generated code.
+- **JSON is an object** with a property for each value. It follows the naming policy and `[JsonPropertyName]`.
+- **`Parsing` and `Formatting`** can't be written for several values. Add `WherePossible`, or the user gets an error.
+
+#### Adding members of your own
+
+`Implement` returns the types it wrote code for. For example, add a method in another file that returns the issues in a type of your library. The private `TryCreate(…, out result, ref issues)` collects them in a `List<(string Member, string Message)>`:
+
+```csharp
+var keys = context.Implement(shape, ValueFeatures.All, checks);
+context.RegisterSourceOutput(keys.Where(static key => key.IsChecked), static (output, key) =>
+    output.AddSource(key.FileName + ".Checked.g.cs", RenderChecked(key)));
+```
+
+#### Catching what generated code can't
+
+C# creates `default(OrderCode)` without running any code. `RulesFor` reports that and two more mistakes. Put it into a class with [`[ScribeRules]`](dsl.md#shipping-the-rules):
+
+```csharp
+[ScribeRules]
+public static class KeyRules
+{
+    public static readonly ShapeSet Checked = Checks.RulesFor(Stencil.Types().WithAttribute("Shop.KeyAttribute"));
+}
+```
+
+| ID | Reports |
+| --- | --- |
+| `SCRIBE407` | An error for `default` and `new OrderCode()` of a struct. A type passes when its only value can be the default, or when it has the `AllowDefault` attribute itself. Comparing with `default` and setting an `out` parameter to it are fine |
+| `SCRIBE408` | An error for `with` inside a type with an `Invariant`, because it skips that check |
+| `SCRIBE409` | A warning for `code.Next();`, when `Next` returns a new `OrderCode` and nobody uses it |
+
+An array of structs and a field that is never set also hold defaults. No rule finds those.
+
+### Requirements
 
 The matched types have to be in the project itself, and can't have a base class. The project needs C# 10, and C# 11 for parsing.
 

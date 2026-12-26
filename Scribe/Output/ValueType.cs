@@ -7,7 +7,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Scribe;
 
 /// <summary>Why a feature can't be written.</summary>
-internal sealed record ValueProblem(string Feature, string Reason);
+// Location: where, if not at the name of the type.
+internal sealed record ValueProblem(string Feature, string Reason, LocationInfo? Location = null);
 
 /// <summary>What the runtime and the value's type offer, which decides what can be written.</summary>
 [Flags]
@@ -29,7 +30,7 @@ internal enum ValueAbilities
 // Json: the suffix of the reader's method, such as Int32, or null.
 // JsonType: Type, without the ? of a class, which typeof doesn't accept.
 internal sealed record ValueMember(
-    string Name, string Type, bool IsText, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
+    string Name, string Type, bool IsText, bool IsReference, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
 {
     /// <summary>Whether the default format would lose something, as it does with fractions of a second.</summary>
     public bool IsTime => Type is "global::System.DateTime" or "global::System.DateTimeOffset"
@@ -46,11 +47,12 @@ internal sealed record ValueMember(
 // Types: headers of the types around it and its own, from the outside in.
 // PathInNamespace: the name with the types around it.
 // Written: members that the user wrote, such as CompareTo(object).
+// Checks: null when the values aren't checked.
 // Taken: names that mean something else where the type is, so they can't be shortened.
 internal sealed record ValueType(
     string Name,
     string Namespace,
-    string HintName,
+    string FileName,
     EquatableArray<string> Types,
     string PathInNamespace,
     bool IsStruct,
@@ -59,25 +61,28 @@ internal sealed record ValueType(
     EquatableArray<ValueMember> Values,
     bool HasConstructor,
     bool HasIsValid,
+    TypeCheck? Checks,
     EquatableArray<string> Written,
     EquatableArray<string> Taken,
     EquatableArray<ValueProblem> Problems,
     LocationInfo? Location)
 {
+    public string HintName => FileName + ".Values.g.cs";
+
     /// <summary>Every name that <see cref="ValueRenderer"/> marks for Quill to shorten.</summary>
     private static readonly HashSet<string> s_shortened = new(StringComparer.Ordinal)
     {
         "ArgumentException", "ArgumentNullException", "ArrayPool", "Comparer", "CultureInfo", "DateTimeStyles", "Encoding",
         "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
-        "IParsable", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
-        "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "MaybeNullWhen",
-        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
+        "IParsable", "IReadOnlyList", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
+        "JsonException", "JsonIgnoreCondition", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "List", "MaybeNullWhen",
+        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Regex", "RegexOptions", "Span", "StringComparison", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
     };
 
     private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, ValueFeatures features)
+    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, TypeShape shape, ValueFeatures features, ValueChecks? checks)
     {
         var type = match.Symbol;
         var compilation = match.Compilation;
@@ -88,6 +93,8 @@ internal sealed record ValueType(
         var values = members.Select(member => Describe(member, compilation)).ToArray();
         var constructor = members.Length == 1 && TakesValue(type, TypeOf(members[0]));
 
+        TypeCheck? check = null;
+
         if (type.IsRecord)
         {
             features &= ~ValueFeatures.Equality;
@@ -96,18 +103,31 @@ internal sealed record ValueType(
         if (WhyNever(type, compilation) is { } never)
         {
             lenient = false;
-            Refuse(features, "generated code", never);
+            Refuse(features, "generated code", never, always: checks is not null);
         }
         else if (values.Length == 0)
         {
             lenient = false;
-            Refuse(features, "generated code", "it has no field or automatic property");
+            Refuse(features, "generated code", "it has no field or automatic property", always: checks is not null);
         }
         else
         {
-            if (members.FirstOrDefault(member => !CanCompare(TypeOf(member))) is { } incomparable)
+            if (checks is not null)
             {
-                Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
+                check = TypeCheck.From(type, members, values, checks, problems);
+            }
+
+            if (check is not null && values.Length > 1 && !HasOrder(type, checks))
+            {
+                // The declared order would silently change when somebody moves a value.
+                features &= ~ValueFeatures.Comparison;
+            }
+            else if (members.FirstOrDefault(member => !WillCompare(TypeOf(member))) is { } incomparable)
+            {
+                // Whoever wrote an order asked for a comparison.
+                Refuse(
+                    ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared",
+                    always: (features & ValueFeatures.Comparison) != 0 && values.Length > 1 && HasOrder(type, checks));
             }
 
             var single = values[0];
@@ -126,7 +146,7 @@ internal sealed record ValueType(
                 Refuse(ValueFeatures.Formatting, "formatting", noFormatting);
             }
 
-            if ((create
+            if (((check is { Values.Count: > 1 } ? null : create)
                 ?? (Exists(compilation, "System.Text.Json.Serialization.Metadata.JsonTypeInfo`1") ? null : "it needs System.Text.Json 7 or later")
                 ?? (IsGeneric(type) ? "generic types aren't supported" : null)) is { } noJson)
             {
@@ -143,7 +163,7 @@ internal sealed record ValueType(
         return new ValueType(
             type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
-            match.FileName + ".Values.g.cs",
+            match.FileName,
             EquatableArray.From(MarkedMethod.TypesAround(type)),
             PathOf(type),
             type.IsValueType,
@@ -152,14 +172,27 @@ internal sealed record ValueType(
             EquatableArray.From(values),
             constructor,
             members.Length == 1 && ValidatesValue(type, TypeOf(members[0])),
-            EquatableArray.From(type.GetMembers().OfType<IMethodSymbol>().Where(static method => !method.IsImplicitlyDeclared).Select(Signature)),
+            check,
+            EquatableArray.From(type.GetMembers().Where(static member => !member.IsImplicitlyDeclared).Select(Signature)),
             EquatableArray.From(TakenNames(type)),
             EquatableArray.From(problems),
             LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
 
-        void Refuse(ValueFeatures refused, string what, string reason)
+        // What the same generator writes for another type isn't there yet.
+        bool WillCompare(ITypeSymbol value) =>
+            CanCompare(value)
+            || (checks is not null && (features & ValueFeatures.Comparison) != 0
+                && WithoutNullable(value) is INamedTypeSymbol { TypeKind: not TypeKind.Error } named
+                && SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly)
+                && !SymbolEqualityComparer.Default.Equals(named, type)
+                && (checks.Comparable?.IsMatch(named, compilation) == true
+                    || (shape.IsMatch(named, compilation)
+                        && ValuesOf(named) is { Length: > 0 } inner
+                        && (inner.Length == 1 ? CanCompare(TypeOf(inner[0])) : HasOrder(named, checks)))));
+
+        void Refuse(ValueFeatures refused, string what, string reason, bool always = false)
         {
-            if ((features & refused) != 0 && !lenient)
+            if (always || ((features & refused) != 0 && !lenient))
             {
                 problems.Add(new ValueProblem(what, reason));
             }
@@ -241,7 +274,7 @@ internal sealed record ValueType(
 
         var name2 = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
         return new ValueMember(
-            name2, type.ToDisplayString(s_type), isText,
+            name2, type.ToDisplayString(s_type), isText, type.IsReferenceType,
             type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
             abilities, JsonMethod(type),
             type.WithNullableAnnotation(type.IsReferenceType ? NullableAnnotation.None : type.NullableAnnotation).ToDisplayString(s_type));
@@ -268,17 +301,22 @@ internal sealed record ValueType(
             _ => null,
         };
 
+    private static bool HasOrder(INamedTypeSymbol type, ValueChecks? checks) =>
+        checks?.Order is { } order && type.InstanceConstructors.Any(constructor =>
+            constructor.Parameters.Any(parameter => AttributeSchema.Has(parameter, order)));
+
     private static bool CanCompare(ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-        {
-            type = nullable.TypeArguments[0];
-        }
-
+        type = WithoutNullable(type);
         return type.TypeKind == TypeKind.Enum
             || (type is ITypeParameterSymbol parameter ? parameter.ConstraintTypes.SelectMany(static found => found.AllInterfaces.Concat([(INamedTypeSymbol)found])) : type.AllInterfaces)
                 .Any(static candidate => MetadataName.Matches(candidate, "System.IComparable`1") || MetadataName.Matches(candidate, "System.IComparable"));
     }
+
+    private static ITypeSymbol WithoutNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
 
     private static bool TakesValue(INamedTypeSymbol type, ITypeSymbol value) =>
         !type.IsAbstract && type.InstanceConstructors.Any(constructor =>
@@ -305,9 +343,14 @@ internal sealed record ValueType(
     private static bool Exists(Compilation compilation, string metadataName) =>
         !compilation.GetTypesByMetadataName(metadataName).IsEmpty;
 
-    private static string Signature(IMethodSymbol method) =>
-        method.Name + "(" + string.Join(", ", method.Parameters.Select(static parameter =>
-            parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", ""))) + ")";
+    // Only conversions can differ in nothing but what they return.
+    private static string Signature(ISymbol member) =>
+        member is not IMethodSymbol method ? member.Name
+        : method.Name + "(" + string.Join(", ", method.Parameters.Select(static parameter => InSignature(parameter.Type))) + ")"
+            + (method.MethodKind == MethodKind.Conversion ? "~" + InSignature(method.ReturnType) : "");
+
+    private static string InSignature(ITypeSymbol type) =>
+        type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
 
     // A type in the same namespace, or in one around it, wins over a using.
     private static IEnumerable<string> TakenNames(INamedTypeSymbol type)

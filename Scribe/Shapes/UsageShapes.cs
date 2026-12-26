@@ -238,6 +238,10 @@ public abstract partial class UsageShape<TUse, TSelf> : RuleSource
             Finding(usage.Name, Wording.NameOf(start), usage.Owner, Wording.NameOf(declaring.FirstOrDefault() ?? start)));
     }
 
+    /// <summary>Reports every match with a message of its own.</summary>
+    internal TSelf Report(DiagnosticSpec spec, DiagnosticSeverity severity) =>
+        Add(null, severity, spec, static usage => Finding(usage.Name, usage.Owner));
+
     private protected TSelf Add(
         DiagnosticSpec? spec,
         DiagnosticSeverity severity,
@@ -432,6 +436,15 @@ public sealed class CallShape : MemberUsageShape<IInvocationOperation, CallShape
     public CallModels<TModel> Select<TModel>(CallSelector<TModel> selector)
         where TModel : IEquatable<TModel> =>
         new(Rules, selector ?? throw new ArgumentNullException(nameof(selector)));
+
+    /// <summary>
+    ///     Look only at calls whose result nobody uses. <c>_ = Save();</c> uses it, because it says so. A
+    ///     <c>void</c> call has no result.
+    /// </summary>
+    public CallShape Ignored() => With(static usage =>
+        !((IInvocationOperation)usage.Operation).TargetMethod.ReturnsVoid
+        && usage.Operation.Parent is IExpressionStatementOperation
+            or IConditionalAccessOperation { Parent: IExpressionStatementOperation });
 }
 
 /// <summary>Describes code that passes a method on without calling it, such as <c>Action save = store.Save</c>.</summary>
@@ -509,6 +522,60 @@ public sealed class CreationShape : TypeUsageShape<IObjectCreationOperation, Cre
     private protected override string Verb => "created";
 
     private protected override CreationShape Create(UsageRules rules) => new(rules);
+}
+
+/// <summary>Describes code that creates the default of a type instead of a real object.</summary>
+/// <remarks>
+///     Two uses don't count, because the default goes nowhere: comparing with it, as in <c>id == default</c>, and
+///     filling an <c>out</c> parameter, as a method such as <c>TryParse</c> does when it fails.
+/// </remarks>
+public sealed class DefaultShape : TypeUsageShape<IOperation, DefaultShape>
+{
+    internal DefaultShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "created as a default";
+
+    private protected override DefaultShape Create(UsageRules rules) => new(rules);
+
+    internal static UsageRules RulesOf(Assembly author) =>
+        UsageRules.For([OperationKind.DefaultValue, OperationKind.ObjectCreation], static usage => IsDefault(usage.Operation) && !GoesNowhere(usage.Operation), author);
+
+    private static bool IsDefault(IOperation operation) =>
+        operation is IDefaultValueOperation
+            or IObjectCreationOperation { Type.IsValueType: true, Arguments.IsEmpty: true, Initializer: null, Constructor: null or { IsImplicitlyDeclared: true } };
+
+    private static bool GoesNowhere(IOperation operation)
+    {
+        var used = operation.Parent;
+        while (used is IConversionOperation)
+        {
+            used = used.Parent;
+        }
+
+        return used switch
+        {
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } => true,
+            IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: nameof(Equals) } } => true,
+            ISimpleAssignmentOperation { Target: IParameterReferenceOperation { Parameter.RefKind: RefKind.Out } } => true,
+            _ => false,
+        };
+    }
+}
+
+/// <summary>Describes <c>with { }</c>.</summary>
+public sealed class WithShape : TypeUsageShape<IWithOperation, WithShape>
+{
+    internal WithShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    private protected override string Verb => "copied with 'with'";
+
+    private protected override WithShape Create(UsageRules rules) => new(rules);
 }
 
 /// <summary>Describes code that throws an exception. <c>throw;</c>, which passes one on, doesn't count.</summary>

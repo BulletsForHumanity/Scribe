@@ -4,12 +4,19 @@ using System.Linq;
 namespace Scribe;
 
 /// <summary>Writes the features of one <see cref="ValueType"/>.</summary>
-internal sealed class ValueRenderer(ValueType type)
+internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 {
     private const string Invariant = "global::System.Globalization.@CultureInfo.InvariantCulture";
     private const string Provider = "global::System.@IFormatProvider?";
+    private const string JsonOptions = "global::System.Text.Json.@JsonSerializerOptions options";
+    private const string JsonException = "global::System.Text.Json.@JsonException";
+    private const string FormatException = "global::System.@FormatException";
 
     private readonly ValueMember _value = type.Values[0];
+    private readonly TypeCheck? _checks = type.Checks;
+
+    // The checks of the value, when there is only one.
+    private readonly ValueCheck? _check = type.Checks is { Values.Count: 1 } ? type.Checks.Values[0] : null;
     private readonly HashSet<string> _helpers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _written = new(type.Written, StringComparer.Ordinal);
 
@@ -17,17 +24,19 @@ internal sealed class ValueRenderer(ValueType type)
 
     private string Other => type.IsStruct ? Self : Self + "?";
 
-    private string Create => type.HasConstructor ? $"new {Self}(value)" : $"new {Self} {{ {_value.Name} = value }}";
+    private string Create => _check is not null ? CreateUnchecked("value")
+        : type.HasConstructor ? $"new {Self}(value)" : $"new {Self} {{ {_value.Name} = value }}";
 
-    private string AndIsValid => type.HasIsValid ? " && IsValid(value)" : "";
+    private string AndIsValid => _check is not null ? $" && {_check.MethodName}(value, out value, out _)"
+        : type.HasIsValid ? " && IsValid(value)" : "";
 
-    private string DefaultFormat => _value.IsTime ? "\"O\"" : "null";
+    private string DefaultFormat => _check?.Format ?? (_value.IsTime ? "\"O\"" : "null");
 
     private bool Has(ValueFeatures feature) => (type.Features & feature) != 0;
 
     private string Helpers => type.Taken.Contains("ValueText") ? "GeneratedValueText" : "ValueText";
 
-    public string Render(Quill quill)
+    public string Render()
     {
         quill.InUserCode(type.Taken);
         if (type.Namespace.Length > 0)
@@ -48,11 +57,7 @@ internal sealed class ValueRenderer(ValueType type)
             blocks.Push(quill.Block(type.Types[i] + (interfaces.Length > 0 ? " : " + interfaces : "")));
         }
 
-        foreach (var member in Members())
-        {
-            quill.Lines(member).Padded();
-        }
-
+        WriteMembers();
         while (blocks.Count > 0)
         {
             blocks.Pop().Dispose();
@@ -60,7 +65,7 @@ internal sealed class ValueRenderer(ValueType type)
 
         if (_helpers.Count > 0)
         {
-            using (quill.Block($"file static class {Helpers}"))
+            using (Member($"file static class {Helpers}"))
             {
                 foreach (var helper in _helpers.OrderBy(static helper => helper, StringComparer.Ordinal))
                 {
@@ -105,124 +110,144 @@ internal sealed class ValueRenderer(ValueType type)
     // Any value that reads characters can read UTF-8 too, by way of characters.
     private bool ParsesUtf8 => _value.Can(ValueAbilities.SpanParsable) && type.HasUtf8;
 
-    private IEnumerable<string> Members()
+    private void WriteMembers()
     {
-        var members = Enumerable.Empty<(string Signature, string Code)>();
+        if (_checks is not null)
+        {
+            WriteChecking(_checks);
+        }
+
         if (Has(ValueFeatures.Equality))
         {
-            members = members.Concat(Equality());
+            WriteEquality();
         }
 
         if (Has(ValueFeatures.Comparison))
         {
-            members = members.Concat(Comparison());
+            WriteComparison();
         }
 
         if (Has(ValueFeatures.Parsing))
         {
-            members = members.Concat(Parsing());
+            WriteParsing();
         }
 
         if (Has(ValueFeatures.Formatting))
         {
-            members = members.Concat(Formatting());
-        }
-
-        foreach (var (signature, code) in members)
-        {
-            if (!_written.Contains(signature))
-            {
-                yield return code;
-            }
+            WriteFormatting();
         }
 
         if (Has(ValueFeatures.Json))
         {
-            yield return Json();
+            if (_checks is { Values.Count: > 1 })
+            {
+                WriteJsonOfObject(_checks);
+            }
+            else
+            {
+                WriteJsonOfValue();
+            }
         }
     }
 
-    private IEnumerable<(string, string)> Equality()
+    // A member that the user wrote is left out.
+    private bool IsMissing(string signature) => !_written.Contains(signature);
+
+    // A block of its own, with a blank line before it even when it has no documentation.
+    private Quill.BlockScope Member(string header)
     {
-        var same = string.Join("\n    && ", type.Values.Select(static value =>
-            $"global::System.Collections.Generic.@EqualityComparer<{value.Type}>.Default.Equals({value.Name}, other.{value.Name})"));
-        yield return ($"Equals({FullName})", $"""
-            /// <inheritdoc/>
-            public bool Equals({Other} other) =>
-                {(type.IsStruct ? "" : "other is not null\n    && ")}{same};
-            """);
-        yield return ("Equals(object)", $"""
-            /// <inheritdoc/>
-            public override bool Equals(object? obj) => obj is {Self} other && Equals(other);
-            """);
-        yield return ("GetHashCode()", type.Values.Count == 1
-            ? $"""
-              /// <inheritdoc/>
-              public override int GetHashCode() => {(_value.IsNullable ? _value.Name + "?.GetHashCode() ?? 0" : _value.Name + ".GetHashCode()")};
-              """
-            : $$"""
-              /// <inheritdoc/>
-              public override int GetHashCode()
-              {
-                  unchecked
-                  {
-                      var hash = 17;
-              {{string.Join("\n", type.Values.Select(static value =>
-                  $"        hash = (hash * 31) + {(value.IsNullable ? $"({value.Name}?.GetHashCode() ?? 0)" : value.Name + ".GetHashCode()")};"))}}
-                      return hash;
-                  }
-              }
-              """);
+        quill.EnsureBlankLineSeparation();
+        return quill.Block(header);
+    }
+
+    // One parameter per line.
+    private static string Signature(string name, params string[] parameters) =>
+        $"{name}(\n    {string.Join(",\n    ", parameters)})";
+
+    private void WriteEquality()
+    {
+        if (IsMissing($"Equals({FullName})"))
+        {
+            quill.EnsureBlankLineSeparation();
+            quill.InheritDoc().Line($"public bool Equals({Other} other) =>");
+            using (quill.Indent())
+            {
+                var same = type.Values.Select(static value =>
+                    $"global::System.Collections.Generic.@EqualityComparer<{value.Type}>.Default.Equals({value.Name}, other.{value.Name})");
+                quill.Lines(string.Join("\n&& ", type.IsStruct ? same : same.Prepend("other is not null")) + ";");
+            }
+        }
+
+        if (IsMissing("Equals(object)"))
+        {
+            quill.Lines($"""
+                /// <inheritdoc />
+                public override bool Equals(object? obj) => obj is {Self} other && Equals(other);
+                """).Padded();
+        }
+
+        if (IsMissing("GetHashCode()"))
+        {
+            WriteGetHashCode();
+        }
+
         if (!_written.Any(static written => written.StartsWith("op_Equality(", StringComparison.Ordinal)))
         {
-            yield return ("", $"""
+            quill.Lines($"""
                 /// <summary>Whether both have the same value.</summary>
                 public static bool operator ==({Other} left, {Other} right) => {(type.IsStruct ? "left.Equals(right)" : "left is null ? right is null : left.Equals(right)")};
 
                 /// <summary>Whether the values differ.</summary>
                 public static bool operator !=({Other} left, {Other} right) => !(left == right);
-                """);
+                """).Padded();
+        }
+    }
+
+    private void WriteGetHashCode()
+    {
+        if (type.Values.Count == 1)
+        {
+            quill.Lines($"""
+                /// <inheritdoc />
+                public override int GetHashCode() => {(_value.IsNullable ? _value.Name + "?.GetHashCode() ?? 0" : _value.Name + ".GetHashCode()")};
+                """).Padded();
+            return;
+        }
+
+        using (quill.Block("public override int GetHashCode()").InheritDoc())
+        using (quill.Block("unchecked"))
+        {
+            quill.Line("var hash = 17;");
+            quill.LinesFor(type.Values, static value =>
+                $"hash = (hash * 31) + {(value.IsNullable ? $"({value.Name}?.GetHashCode() ?? 0)" : value.Name + ".GetHashCode()")};");
+            quill.Line("return hash;");
         }
     }
 
     private string FullName => (type.Namespace.Length > 0 ? type.Namespace + "." : "") + type.PathInNamespace;
 
-    private IEnumerable<(string, string)> Comparison()
+    private void WriteComparison()
     {
-        var steps = type.Values.Select(static value => value.IsText
-            ? $"string.CompareOrdinal({value.Name}, other.{value.Name})"
-            : $"global::System.Collections.Generic.@Comparer<{value.Type}>.Default.Compare({value.Name}, other.{value.Name})").ToArray();
-        var body = new List<string>();
-        if (!type.IsStruct)
+        if (IsMissing($"CompareTo({FullName})"))
         {
-            body.Add("if (other is null)\n    {\n        return 1;\n    }\n");
+            WriteCompareTo();
         }
 
-        for (var i = 0; i < steps.Length; i++)
+        if (IsMissing("CompareTo(object)"))
         {
-            body.Add(i == steps.Length - 1
-                ? $"return {steps[i]};"
-                : $"{(i == 0 ? "var " : "")}order = {steps[i]};\n    if (order != 0)\n    {{\n        return order;\n    }}\n");
+            quill.Lines($$"""
+                /// <inheritdoc />
+                public int CompareTo(object? obj) =>
+                    obj is null ? 1
+                    : obj is {{Self}} other ? CompareTo(other)
+                    : throw new global::System.@ArgumentException("Expected a value of type '{{Self}}'.", nameof(obj));
+                """).Padded();
         }
 
-        yield return ($"CompareTo({FullName})", $$"""
-            /// <inheritdoc/>
-            public int CompareTo({{Other}} other)
-            {
-                {{string.Join("\n    ", body)}}
-            }
-            """);
-        yield return ("CompareTo(object)", $$"""
-            /// <inheritdoc/>
-            public int CompareTo(object? obj) =>
-                obj is null ? 1
-                : obj is {{Self}} other ? CompareTo(other)
-                : throw new global::System.@ArgumentException("Expected a value of type '{{Self}}'.", nameof(obj));
-            """);
         if (!_written.Any(static written => written.StartsWith("op_LessThan", StringComparison.Ordinal)
             || written.StartsWith("op_GreaterThan", StringComparison.Ordinal)))
         {
-            yield return ("", $"""
+            quill.Lines($"""
                 /// <summary>Whether <paramref name="left"/> comes first.</summary>
                 public static bool operator <({Other} left, {Other} right) => {(type.IsStruct ? "left.CompareTo(right) < 0" : "left is null ? right is not null : left.CompareTo(right) < 0")};
 
@@ -234,89 +259,185 @@ internal sealed class ValueRenderer(ValueType type)
 
                 /// <summary>Whether <paramref name="right"/> comes first or both are equal.</summary>
                 public static bool operator >=({Other} left, {Other} right) => !(left < right);
-                """);
+                """).Padded();
         }
     }
 
-    private IEnumerable<(string, string)> Parsing()
+    private void WriteCompareTo()
     {
-        yield return ("Parse(string, System.IFormatProvider)", $$"""
-            /// <inheritdoc/>
-            public static {{Self}} Parse(string s, {{Provider}} provider)
+        var steps = Enumerable.Range(0, type.Values.Count)
+            .OrderBy(i => _checks?.Values[i].Order is null)
+            .ThenBy(i => _checks?.Values[i].Order)
+            .Select(i =>
             {
-                if (s is null)
-                {
-                    throw new global::System.@ArgumentNullException(nameof(s));
-                }
+                var value = type.Values[i];
+                var values = _checks?.Values[i].IsDescending == true
+                    ? $"other.{value.Name}, {value.Name}"
+                    : $"{value.Name}, other.{value.Name}";
+                return value.IsText
+                    ? $"string.CompareOrdinal({values})"
+                    : $"global::System.Collections.Generic.@Comparer<{value.Type}>.Default.Compare({values})";
+            }).ToArray();
+        using (quill.Block($"public int CompareTo({Other} other)").InheritDoc())
+        {
+            if (!type.IsStruct)
+            {
+                WriteIf("other is null", "return 1;");
+            }
 
-                return TryParse(s, provider, out var result)
-                    ? result
-                    : throw new global::System.@FormatException($"'{s}' is not a valid {{Self}}.");
-            }
-            """);
-        yield return ($"TryParse(string, System.IFormatProvider, {FullName})", $$"""
-            /// <inheritdoc/>
-            public static bool TryParse(
-                [global::System.Diagnostics.CodeAnalysis.@NotNullWhen(true)] string? s,
-                {{Provider}} provider,
-                [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out {{Self}} result)
+            for (var i = 0; i < steps.Length - 1; i++)
             {
-            {{(_value.IsText ? CreateIf("s is { } value") : CreateIf(TryParseValue("s", "TryParse")))}}
+                quill.Line($"{(i == 0 ? "var " : "")}order = {steps[i]};");
+                WriteIf("order != 0", "return order;");
             }
-            """);
+
+            quill.Line($"return {steps[steps.Length - 1]};");
+        }
+    }
+
+    private void WriteIf(string condition, string then)
+    {
+        using (quill.Block($"if ({condition})"))
+        {
+            quill.Lines(then);
+        }
+
+        quill.Line();
+    }
+
+    private void WriteParsing()
+    {
+        if (IsMissing("Parse(string, System.IFormatProvider)"))
+        {
+            WriteParse();
+        }
+
+        if (IsMissing($"TryParse(string, System.IFormatProvider, {FullName})"))
+        {
+            using (quill.Block(Signature(
+                "public static bool TryParse",
+                $"[{NotNullWhen}(true)] string? s",
+                $"{Provider} provider",
+                $"[{MaybeNullWhen}(false)] out {Self} result")).InheritDoc())
+            {
+                WriteCreateIf(!_value.IsText ? TryParseValue("s", "TryParse") + AndIsValid
+                    : _check is not null ? $"{_check.MethodName}(s, out var value, out _)"
+                    : "s is { } value" + AndIsValid);
+            }
+        }
+
         if (_value.Can(ValueAbilities.SpanParsable))
         {
-            foreach (var found in SpanParsing("char", "s", _value.IsText
-                ? "    var value = s.ToString();\n" + (type.HasIsValid ? CreateIf("IsValid(value)", complete: true) : $"    result = {Create};\n    return true;")
-                : CreateIf(TryParseValue("s", "TryParseSpan"))))
+            WriteSpanParsing("char", "s", () =>
             {
-                yield return found;
-            }
+                if (!_value.IsText)
+                {
+                    WriteCreateIf(TryParseValue("s", "TryParseSpan") + AndIsValid);
+                    return;
+                }
+
+                quill.Line("var value = s.ToString();");
+                if (AndIsValid.Length > 0)
+                {
+                    WriteCreateIf(AndIsValid.Substring(4));
+                }
+                else
+                {
+                    quill.Line($"result = {Create};").Line("return true;");
+                }
+            });
         }
 
         if (ParsesUtf8)
         {
-            var direct = _value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText;
-            foreach (var found in SpanParsing("byte", "utf8Text", direct
-                ? CreateIf(Helper("TryParseUtf8", $"{_value.Type}", "utf8Text"))
-                : "    return " + Helper("TryParseUtf8AsText", Self, "utf8Text", "result") + ";"))
+            WriteSpanParsing("byte", "utf8Text", () =>
             {
-                yield return found;
+                if (_value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText)
+                {
+                    WriteCreateIf(Helper("TryParseUtf8", _value.Type, "utf8Text") + AndIsValid);
+                }
+                else
+                {
+                    quill.Line($"return {Helper("TryParseUtf8AsText", Self, "utf8Text", "result")};");
+                }
+            });
+        }
+    }
+
+    private void WriteParse()
+    {
+        using (quill.Block($"public static {Self} Parse(string s, {Provider} provider)").InheritDoc())
+        {
+            WriteIf("s is null", "throw new global::System.@ArgumentNullException(nameof(s));");
+            var invalid = $"'{{s}}' is not a valid {Self}.";
+            if (_check is null)
+            {
+                quill.Lines($"""
+                    return TryParse(s, provider, out var result)
+                        ? result
+                        : throw new {FormatException}($"{invalid}");
+                    """);
+                return;
+            }
+
+            if (!_value.IsText)
+            {
+                WriteIf($"!{TryParseValue("s", "TryParse")}", $"throw new {FormatException}($\"{invalid}\");");
+            }
+
+            quill.Lines($$"""
+                return {{_check.MethodName}}({{(_value.IsText ? "s, out var value" : "value, out value")}}, out var issues)
+                    ? {{Create}}
+                    : throw new {{FormatException}}($"{{invalid}} {string.Join(" ", issues)}");
+                """);
+        }
+    }
+
+    private void WriteSpanParsing(string element, string parameter, Action writeTryParse)
+    {
+        var span = $"global::System.@ReadOnlySpan<{element}> {parameter}";
+        if (IsMissing($"Parse(System.ReadOnlySpan<{element}>, System.IFormatProvider)"))
+        {
+            if (_check is null)
+            {
+                quill.Lines($"""
+                    /// <inheritdoc />
+                    public static {Self} Parse({span}, {Provider} provider) =>
+                        TryParse({parameter}, provider, out var result)
+                            ? result
+                            : throw new {FormatException}("The text is not a valid {Self}.");
+                    """).Padded();
+            }
+            else
+            {
+                using (quill.Block($"public static {Self} Parse({span}, {Provider} provider)").InheritDoc())
+                {
+                    WriteIf($"TryParse({parameter}, provider, out var result)", "return result;");
+                    quill.Comment("Fails again, and says what is wrong.");
+                    quill.Line($"_ = Parse({(element == "char" ? $"{parameter}.ToString()" : $"global::System.Text.@Encoding.UTF8.GetString({parameter})")}, provider);");
+                    quill.Line($"throw new {FormatException}(\"The text is not a valid {Self}.\");");
+                }
+            }
+        }
+
+        if (IsMissing($"TryParse(System.ReadOnlySpan<{element}>, System.IFormatProvider, {FullName})"))
+        {
+            using (quill.Block(Signature(
+                "public static bool TryParse", span, $"{Provider} provider", $"[{MaybeNullWhen}(false)] out {Self} result")).InheritDoc())
+            {
+                writeTryParse();
             }
         }
     }
 
-    private IEnumerable<(string, string)> SpanParsing(string element, string parameter, string body)
+    private void WriteCreateIf(string condition)
     {
-        yield return ($"Parse(System.ReadOnlySpan<{element}>, System.IFormatProvider)", $$"""
-            /// <inheritdoc/>
-            public static {{Self}} Parse(global::System.@ReadOnlySpan<{{element}}> {{parameter}}, {{Provider}} provider) =>
-                TryParse({{parameter}}, provider, out var result)
-                    ? result
-                    : throw new global::System.@FormatException("The text is not a valid {{Self}}.");
+        WriteIf(condition, $"""
+            result = {Create};
+            return true;
             """);
-        yield return ($"TryParse(System.ReadOnlySpan<{element}>, System.IFormatProvider, {FullName})", $$"""
-            /// <inheritdoc/>
-            public static bool TryParse(
-                global::System.@ReadOnlySpan<{{element}}> {{parameter}},
-                {{Provider}} provider,
-                [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out {{Self}} result)
-            {
-            {{body}}
-            }
-            """);
+        quill.Line("result = default;").Line("return false;");
     }
-
-    private string CreateIf(string condition, bool complete = false) => $$"""
-            if ({{condition}}{{(complete ? "" : AndIsValid)}})
-            {
-                result = {{Create}};
-                return true;
-            }
-
-            result = default;
-            return false;
-        """;
 
     // The usual parsing turns a UTC time into a local one.
     private string TryParseValue(string text, string helper, string provider = "provider") =>
@@ -331,138 +452,191 @@ internal sealed class ValueRenderer(ValueType type)
         return $"{Helpers}.{name}{(result == "result" ? "" : $"<{typeName}>")}({text}, {provider}, out {result})";
     }
 
-    private IEnumerable<(string, string)> Formatting()
+    private void WriteFormatting()
     {
-        yield return ("ToString()", $"""
-            /// <summary>The value as text, the same in every culture.</summary>
-            public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : $"{_value.Name}{(_value.IsNullable ? "?" : "")}.ToString({DefaultFormat}, {Invariant}){(_value.IsNullable ? " ?? \"\"" : "")}")};
-            """);
-        yield return ("ToString(string, System.IFormatProvider)", $"""
-            /// <inheritdoc/>
-            public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()"
-                : $"{_value.Name}{(_value.IsNullable ? "?" : "")}.ToString({(_value.IsTime ? "string.IsNullOrEmpty(format) ? \"O\" : format" : "format")}, formatProvider){(_value.IsNullable ? " ?? \"\"" : "")}")};
-            """);
-        var format = _value.IsTime ? "format.IsEmpty ? \"O\" : format" : "format";
-        if (_value.Can(ValueAbilities.SpanFormattable))
+        // "" when the value can't be null.
+        var orNull = _value.IsNullable ? "?" : "";
+        var orEmpty = _value.IsNullable ? " ?? \"\"" : "";
+        if (IsMissing("ToString()"))
         {
-            yield return ("TryFormat(System.Span<char>, int, System.ReadOnlySpan<char>, System.IFormatProvider)",
-                TryFormat("char", "destination", "charsWritten", _value.IsText
-                    ? $$"""
-
-                      {
-                          var text = {{_value.Name}} ?? "";
-                          var fits = text.Length <= destination.Length;
-                          charsWritten = fits ? text.Length : 0;
-                          if (fits)
-                          {
-                              text.CopyTo(destination);
-                          }
-
-                          return fits;
-                      }
-                      """
-                    : FormatWith("TryFormat", "destination", "charsWritten")));
+            quill.Lines($"""
+                /// <summary>The value as text, the same in every culture.</summary>
+                public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : $"{_value.Name}{orNull}.ToString({DefaultFormat}, {Invariant}){orEmpty}")};
+                """).Padded();
         }
 
-        if (_value.Can(ValueAbilities.Utf8SpanFormattable))
+        if (IsMissing("ToString(string, System.IFormatProvider)"))
         {
-            yield return ("TryFormat(System.Span<byte>, int, System.ReadOnlySpan<char>, System.IFormatProvider)",
-                TryFormat("byte", "utf8Destination", "bytesWritten", _value.IsText
-                    ? $" =>\n    global::System.Text.@Encoding.UTF8.TryGetBytes({_value.Name} ?? \"\", utf8Destination, out bytesWritten);"
-                    : FormatWith("TryFormatUtf8", "utf8Destination", "bytesWritten")));
+            var format = DefaultFormat != "null" ? $"string.IsNullOrEmpty(format) ? {DefaultFormat} : format" : "format";
+            quill.Lines($"""
+                /// <inheritdoc />
+                public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()" : $"{_value.Name}{orNull}.ToString({format}, formatProvider){orEmpty}")};
+                """).Padded();
         }
 
-        string FormatWith(string helper, string destination, string written)
+        if (_value.Can(ValueAbilities.SpanFormattable)
+            && IsMissing("TryFormat(System.Span<char>, int, System.ReadOnlySpan<char>, System.IFormatProvider)"))
         {
-            _helpers.Add(helper);
-            return $" =>\n    {Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);";
+            WriteTryFormat("char", "destination", "charsWritten");
         }
 
-        static string TryFormat(string element, string destination, string written, string body) => $"""
-            /// <inheritdoc/>
-            public bool TryFormat(
-                global::System.@Span<{element}> {destination},
-                out int {written},
-                global::System.@ReadOnlySpan<char> format,
-                {Provider} provider){body}
-            """;
+        if (_value.Can(ValueAbilities.Utf8SpanFormattable)
+            && IsMissing("TryFormat(System.Span<byte>, int, System.ReadOnlySpan<char>, System.IFormatProvider)"))
+        {
+            WriteTryFormat("byte", "utf8Destination", "bytesWritten");
+        }
     }
 
-    private string Json()
+    private void WriteTryFormat(string element, string destination, string written)
     {
-        const string options = "global::System.Text.Json.@JsonSerializerOptions options";
-        const string typeInfo = "(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{0}>)options.GetTypeInfo(typeof({0}))";
-        var info = string.Format(System.Globalization.CultureInfo.InvariantCulture, typeInfo, _value.JsonType);
-        var bare = "value." + _value.Name;
-        var read = _value.Json is { } method
-            ? $"reader.Get{method}()"
-            : $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {info})";
-        var write = _value.Json switch
+        var signature = Signature(
+            "public bool TryFormat",
+            $"global::System.@Span<{element}> {destination}",
+            $"out int {written}",
+            "global::System.@ReadOnlySpan<char> format",
+            $"{Provider} provider");
+        if (_value.IsText && element == "char")
         {
-            null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, {bare}, {info});",
-            "Boolean" => $"writer.WriteBooleanValue({bare});",
-            "String" or "Guid" or "DateTime" or "DateTimeOffset" => $"writer.WriteStringValue({bare});",
-            _ => $"writer.WriteNumberValue({bare});",
-        };
-        var fail = $"throw new global::System.Text.Json.@JsonException(\"The value is not a valid {Self}.\");";
-        var valid = type.HasIsValid
-            ? $$"""
-
-                    if (!IsValid(value))
-                    {
-                        {{fail}}
-                    }
-
-              """
-            : "";
-        // The default of a struct has no text, and has to survive being written and read.
-        var nothing = _value.IsNullable
-            ? $$"""
-
-                    if (reader.TokenType == global::System.Text.Json.@JsonTokenType.Null)
-                    {
-                        return {{(type.IsStruct ? "default" : "null")}};
-                    }
-
-              """
-            : "";
-        var name = !_value.CanBeText
-            ? ""
-            : $$"""
-
-
-                  /// <inheritdoc/>
-                  public override {{Self}} ReadAsPropertyName(
-                      ref global::System.Text.Json.@Utf8JsonReader reader, global::System.@Type typeToConvert, {{options}})
-                  {
-              {{(_value.IsText
-                  ? $"        var value = reader.GetString()!;\n{valid.TrimStart('\n')}        return {Create};"
-                  : $"        return {TryParseValue("reader.GetString()", "TryParse", Invariant)}{AndIsValid}\n            ? {Create}\n            : {fail}")}}
-                  }
-
-                  /// <inheritdoc/>
-                  public override void WriteAsPropertyName(
-                      global::System.Text.Json.@Utf8JsonWriter writer, {{Self}} value, {{options}}) =>
-                      writer.WritePropertyName({{(_value.IsText ? bare : $"{bare}.ToString({DefaultFormat}, {Invariant})")}});
-              """;
-        return $$"""
-            /// <summary>Reads and writes the value alone.</summary>
-            public sealed class ValueJsonConverter : global::System.Text.Json.Serialization.@JsonConverter<{{Self}}>
+            using (quill.Block(signature).InheritDoc())
             {
-                /// <inheritdoc/>
-                public override {{Other}} Read(
-                    ref global::System.Text.Json.@Utf8JsonReader reader, global::System.@Type typeToConvert, {{options}})
+                quill.Lines($$"""
+                    var text = {{_value.Name}} ?? "";
+                    var fits = text.Length <= destination.Length;
+                    charsWritten = fits ? text.Length : 0;
+                    if (fits)
+                    {
+                        text.CopyTo(destination);
+                    }
+
+                    return fits;
+                    """);
+            }
+
+            return;
+        }
+
+        quill.EnsureBlankLineSeparation();
+        quill.InheritDoc().Lines(signature + " =>");
+        using (quill.Indent())
+        {
+            if (_value.IsText)
+            {
+                quill.Line($"global::System.Text.@Encoding.UTF8.TryGetBytes({_value.Name} ?? \"\", {destination}, out {written});");
+                return;
+            }
+
+            var helper = element == "char" ? "TryFormat" : "TryFormatUtf8";
+            _helpers.Add(helper);
+            var format = DefaultFormat != "null" ? $"format.IsEmpty ? {DefaultFormat} : format" : "format";
+            quill.Line($"{Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);");
+        }
+    }
+
+    private static string TypeInfoOf(ValueMember value) =>
+        $"(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{value.JsonType}>)options.GetTypeInfo(typeof({value.JsonType}))";
+
+    private static string ReadJson(ValueMember value) => value.Json is { } method
+        ? $"reader.Get{method}()"
+        : $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {TypeInfoOf(value)})";
+
+    private static string WriteJson(ValueMember value, string mayBeNull = "") => value.Json switch
+    {
+        null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, value.{value.Name}{mayBeNull}, {TypeInfoOf(value)});",
+        "Boolean" => $"writer.WriteBooleanValue(value.{value.Name});",
+        "String" or "Guid" or "DateTime" or "DateTimeOffset" => $"writer.WriteStringValue(value.{value.Name});",
+        _ => $"writer.WriteNumberValue(value.{value.Name});",
+    };
+
+    private Quill.BlockScope JsonConverter(string summary) =>
+        quill.Block($"public sealed class ValueJsonConverter : global::System.Text.Json.Serialization.@JsonConverter<{Self}>").Summary(summary);
+
+    // Both a value and a property name are read like this.
+    private Quill.BlockScope JsonReader(string returns, string name) =>
+        quill.Block(Signature(
+            $"public override {returns} {name}",
+            $"ref global::System.Text.Json.@Utf8JsonReader reader, global::System.@Type typeToConvert, {JsonOptions}")).InheritDoc();
+
+    private string JsonWriter(string name) => Signature(
+        $"public override void {name}", $"global::System.Text.Json.@Utf8JsonWriter writer, {Self} value, {JsonOptions}");
+
+    private void WriteJsonOfValue()
+    {
+        var fail = $"throw new {JsonException}(\"The value is not a valid {Self}.\");";
+        using (JsonConverter("Reads and writes the value alone."))
+        {
+            using (JsonReader(Other, "Read"))
+            {
+                // The default of a struct has no text, and has to survive being written and read.
+                if (_value.IsNullable && (_check is null || _check.AllowsDefault || _check.AllowsNull || !type.IsStruct))
                 {
-            {{nothing.TrimStart('\n')}}        var value = {{read}}{{(_value.IsNullable ? "!" : "")}};
-            {{valid.TrimStart('\n')}}        return {{Create}};
+                    WriteIf("reader.TokenType == global::System.Text.Json.@JsonTokenType.Null", $"return {(type.IsStruct ? "default" : "null")};");
                 }
 
-                /// <inheritdoc/>
-                public override void Write(
-                    global::System.Text.Json.@Utf8JsonWriter writer, {{Self}} value, {{options}}) =>
-                    {{write}}{{name}}
+                quill.Line($"var value = {ReadJson(_value)}{(_value.IsNullable ? "!" : "")};");
+                WriteCheck();
+                quill.Line($"return {Create};");
             }
-            """;
+
+            quill.Lines($"""
+                /// <inheritdoc />
+                {JsonWriter("Write")} =>
+                    {WriteJson(_value)}
+                """).Padded();
+            if (_value.CanBeText)
+            {
+                WriteJsonPropertyName();
+            }
+        }
+
+        void WriteJsonPropertyName()
+        {
+            using (JsonReader(Self, "ReadAsPropertyName"))
+            {
+                if (_value.IsText)
+                {
+                    quill.Line("var value = reader.GetString()!;");
+                    WriteCheck();
+                    quill.Line($"return {Create};");
+                }
+                else if (_check is not null)
+                {
+                    WriteIf($"!{TryParseValue("reader.GetString()", "TryParse", Invariant)}", fail);
+                    WriteCheck();
+                    quill.Line($"return {Create};");
+                }
+                else
+                {
+                    quill.Lines($"""
+                        return {TryParseValue("reader.GetString()", "TryParse", Invariant)}{AndIsValid}
+                            ? {Create}
+                            : {fail}
+                        """);
+                }
+            }
+
+            var name = _value.IsText ? $"value.{_value.Name}" : $"value.{_value.Name}.ToString({DefaultFormat}, {Invariant})";
+            quill.Lines($"""
+                /// <inheritdoc />
+                {JsonWriter("WriteAsPropertyName")} =>
+                    writer.WritePropertyName({name});
+                """).Padded();
+        }
+
+        void WriteCheck()
+        {
+            if (_check is not null)
+            {
+                quill.Line();
+                WriteIf(
+                    $"!{_check.MethodName}(value, out value, out var issues)",
+                    $"throw new {JsonException}(\"The value is not a valid {Self}. \" + string.Join(\" \", issues));");
+            }
+            else if (type.HasIsValid)
+            {
+                quill.Line();
+                WriteIf("!IsValid(value)", fail);
+            }
+        }
     }
 
     private static readonly Dictionary<string, string> s_helperCode = new(StringComparer.Ordinal)

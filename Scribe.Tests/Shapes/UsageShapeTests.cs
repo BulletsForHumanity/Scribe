@@ -89,6 +89,44 @@ public class UsageShapeTests
             class A { void M(IStore i, ICache c) { i.{|T1:Load|}(); c.{|T1:Clear|}(); Clear(); } void Clear() { } }
             """);
 
+    [Fact]
+    public Task Calls_can_have_an_ignored_result() =>
+        Check(
+            Stencil.Calls().Named("^Next$").Ignored().MustNotExist("T1"),
+            """
+            class A
+            {
+                int Next() => 1; void Next(int x) { }
+                void M(A? a) { {|T1:Next|}(); a?.{|T1:Next|}(); Next(1); _ = Next(); Next(Next()); Action b = () => {|T1:Next|}(); }
+                int N() => Next();
+                void O() => {|T1:Next|}();
+            }
+            """);
+
+    [Fact]
+    public Task Defaults_can_be_forbidden() =>
+        Check(
+            Stencil.Defaults().Of("Shop.Money").MustNotExist("T1"),
+            """
+            namespace Shop { struct Money { public int Value; } struct Price { public Price() { } } }
+            class A
+            {
+                Shop.Money _a = {|T1:default|}, _b = {|T1:default(Shop.Money)|}, _c = new {|T1:Shop.Money|}(), _d = new() { Value = 1 };
+                Shop.Price _e = default, _f = new();
+                bool M(out Shop.Money money) { money = default; return money.Equals(default(Shop.Money)); }
+                void N(Shop.Money x = {|T1:default|}) { }
+            }
+            """);
+
+    [Fact]
+    public Task With_can_be_forbidden() =>
+        Check(
+            Stencil.Withs().Of("Shop.Money").MustNotExist("T1"),
+            """
+            namespace Shop { record Money(int Value); record Other(int Value); }
+            class A { object M(Shop.Money a, Shop.Other b) => ({|T1:a with { Value = 1 }|}, b with { Value = 2 }); }
+            """);
+
     [Theory]
     [InlineData("void M(Store s) => s.Append(1);", "Append on Store")]
     [InlineData("void M(IStore s) => s.AppendAll();", "AppendAll on IStore")]
