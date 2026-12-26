@@ -56,7 +56,7 @@ public static class ValueImplementations
             .Select(static (type, _) => type with { Location = null, Problems = default });
         context.RegisterSourceOutput(
             written,
-            (output, type) => output.AddSource(type.HintName, new ValueRenderer(type).Render(new Quill().For(author))));
+            (output, type) => output.AddSource(type.HintName, new ValueRenderer(type, new Quill().For(author)).Render()));
 
         var descriptor = ShapeDescriptors.Create(
             RuleIds.Apply(shape.Definition.FirstRuleId, "SCRIBE494"),
