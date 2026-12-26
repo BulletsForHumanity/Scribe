@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Scribe.Testing;
 using Xunit;
 
@@ -18,6 +20,8 @@ public class ValueRulesTests
         [Thing] readonly partial record struct Flag(bool Value);
         [Thing] readonly partial record struct Tint(Color Value);
         [Thing] readonly partial record struct Percent([Range(0, 100)] int Value);
+        [Thing] readonly partial record struct Part([Range(0, 100)] int Value) { public Part(string text) : this(int.Parse(text)) { } }
+        [Thing] readonly partial record struct Pair2([Range(0, 100)] int Value, int Other) { public Pair2(int value) : this(value, 1) { } }
         [Thing] readonly partial record struct Grade([Range(1, 6)] int Value);
         [Thing] sealed partial record Name(string Value) { public Name Longer() => new(Value + "x"); }
         readonly record struct Other(int Value) { public Other Next() => new(Value + 1); }
@@ -30,7 +34,8 @@ public class ValueRulesTests
     [InlineData("Code M() => new {|SCRIBE407:Code|}();")]
     [InlineData("Code M() => {|SCRIBE407:new|}();")]
     [InlineData("Grade M() => {|SCRIBE407:default|};")]
-    [InlineData("Note M() => default; Flag F() => default; Tint T() => new(); Percent P() => default; Other O() => default; Name? N() => default; Code? C() => default;")]
+    [InlineData("Pair2 M() => {|SCRIBE407:default|};")]
+    [InlineData("Note M() => default; Flag F() => default; Tint T() => new(); Percent P() => default; Part Q() => default; Other O() => default; Name? N() => default; Code? C() => default;")]
     [InlineData("bool M(Code code) => code == default || code.Equals(default) || default != code;")]
     [InlineData("bool M(out Code code) { code = default; return false; }")]
     [InlineData("void M(Code code) { code.{|SCRIBE409:Next|}(); _ = code.Next(); var next = code.Next(); code.Text(); code.Print(); Code.Of(\"a\"); }")]
@@ -51,6 +56,18 @@ public class ValueRulesTests
             }
             [Thing] readonly partial record struct Pair(int A, int B) { public Pair Fine(int b) => this with { B = b }; }
             """).AssertDiagnosticsAsync(s_rules.ToAnalyzer());
+
+    // The rule in docs/writing-generators.md.
+    [Fact]
+    public Task A_json_context_in_the_same_project_can_be_reported() =>
+        new TestProject(Declarations + """
+            [System.Text.Json.Serialization.JsonSerializable(typeof({|SHOP1001:Code|})), System.Text.Json.Serialization.JsonSerializable(typeof(Other))]
+            partial class Context { Type M() => typeof(Code); }
+            """).AssertDiagnosticsAsync(Stencil.TypeOfs().Of(Stencil.Types().WithAttribute("ThingAttribute"))
+            .Matching(static use =>
+                use.Syntax.FirstAncestorOrSelf<AttributeSyntax>()?.Name.ToString().EndsWith("JsonSerializable", StringComparison.Ordinal) == true
+                && SymbolEqualityComparer.Default.Equals(use.TypeOperand.ContainingAssembly, use.SemanticModel!.Compilation.Assembly))
+            .ShouldNotExist("SHOP1001", "Pass the converter of '{0}' to this context, which can't see it").ToAnalyzer());
 
     private static readonly ShapeSet s_rules =
         new ValueChecks { Invariant = "InvariantAttribute", AllowDefault = "AllowDefaultAttribute", Range = "RangeAttribute" }

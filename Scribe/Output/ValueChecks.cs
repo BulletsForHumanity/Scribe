@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -6,7 +7,8 @@ namespace Scribe;
 
 /// <summary>
 ///     Which of your attributes say what a value has to look like. Give each as <c>Shop.RuleAttribute</c>, and leave
-///     out what your library doesn't have. Pass it to <see cref="ValueImplementations.Implement"/>.
+///     out what your library doesn't have: a name that doesn't exist is an error on every type. Pass it to
+///     <see cref="ValueImplementations.Implement"/>.
 /// </summary>
 /// <example>
 ///     <code>
@@ -157,8 +159,19 @@ public sealed record ValueChecks
             return true;
         }
 
-        var constructors = type.InstanceConstructors.Where(static constructor => !constructor.Parameters.IsEmpty).ToArray();
-        return constructors.Length == 1 && constructors[0].Parameters.Length == 1
-            && ValueCheckReader.AcceptsDefault(type, constructors[0].Parameters[0], this);
+        // The user may have added constructors. The one of the record has a property for each parameter.
+        var values = type.InstanceConstructors
+            .Where(constructor => constructor.Parameters.All(parameter => type.GetMembers(parameter.Name).OfType<IPropertySymbol>()
+                .Any(property => SymbolEqualityComparer.Default.Equals(property.Type, parameter.Type))))
+            .OrderByDescending(static constructor => constructor.Parameters.Length)
+            .First().Parameters;
+        return values.Length == 1 && ValueCheckReader.AcceptsDefault(type, values[0], this);
     }
+
+    /// <summary>The names of attributes that the project doesn't have.</summary>
+    internal IEnumerable<string> Unknown(Compilation compilation) =>
+        new[]
+        {
+            Rule, Normalize, Invariant, Order, Length, Range, Pattern, Characters, DisableTrim, Format, AllowEmpty, AllowWhiteSpace, AllowDefault,
+        }.OfType<string>().Where(name => compilation.GetTypesByMetadataName(name).IsEmpty);
 }

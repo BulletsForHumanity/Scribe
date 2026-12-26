@@ -20,7 +20,7 @@ public class ValueChecksTests
         class OrderAttribute(int position = 0) : Attribute { public int Position => position; public bool Descending { get; set; } }
         class NormalizeAttribute : Attribute;
         class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
-        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } public RangeAttribute(string unit, int min, int maxExclusive) { } }
+        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } public RangeAttribute(double minimum, double maximum) { } public RangeAttribute(string unit, int min, int maxExclusive) { } }
         class PatternAttribute(string pattern) : Attribute { public string Pattern => pattern; }
         class CharactersAttribute : Attribute { public bool Lower { get; set; } public bool Upper { get; set; } public bool Digits { get; set; } public string? Extra { get; set; } }
         class DisableTrimAttribute : Attribute;
@@ -86,6 +86,20 @@ public class ValueChecksTests
     [InlineData("Address.TryCreate(\"a\", \" b\", new(1, \"a\"), out var address) && address.Line2 == \"b\" && (address with { }) == address && Read<Address?>(\"null\") is null")]
     [InlineData("new Zip(1, \"b\").CompareTo(new Zip(2, \"a\")) > 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"b\")) < 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"a\")) == 0 && new Zip(2, \"a\") < new Zip(1, \"a\")")]
     [InlineData("Home().CompareTo(Home() with { Zip = new(6, \"a\") }) > 0 && Home().CompareTo(Home() with { Street = \"T\" }) < 0 && !typeof(IComparable).IsAssignableFrom(typeof(Booking))")]
+    // What the user says about JSON.
+    [InlineData("Json(new User(\"max\", \"secret\", null, 0, null)) == \"{\\\"Name\\\":\\\"max\\\",\\\"Note\\\":null}\" && Json(new User(\"max\", null, 1, 2, \"n\")) == \"{\\\"Name\\\":\\\"max\\\",\\\"Age\\\":1,\\\"Score\\\":2,\\\"Note\\\":\\\"n\\\"}\"")]
+    [InlineData("Read<User>(\"{\\\"Name\\\":\\\"max\\\",\\\"Password\\\":\\\"x\\\",\\\"Age\\\":1,\\\"Score\\\":2}\") == new User(\"max\", null, 1, 2, null)")]
+    [InlineData("JsonSerializer.Serialize(new User(\"max\", null, null, 0, null), new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }) == \"{\\\"Name\\\":\\\"max\\\",\\\"Note\\\":null}\"")]
+    [InlineData("JsonSerializer.Serialize(new Points(0, null), new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault }) == \"{}\" && Json(new Points(0, null)) == \"{\\\"Count\\\":0,\\\"Note\\\":null}\"")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Month, int> { [new(new(2027, 1, 5))] = 1 }) == \"{\\\"2027-01-05\\\":1}\"")]
+    [InlineData("Json(new Login(\"max\", \"in\", \"out\")) == \"{\\\"Name\\\":\\\"max\\\",\\\"Out\\\":\\\"out\\\"}\" && Read<Login>(\"{\\\"Name\\\":\\\"max\\\",\\\"In\\\":\\\"in\\\",\\\"Out\\\":\\\"out\\\"}\") == new Login(\"max\", \"in\", null)")]
+    // Names that generated code uses too.
+    [InlineData("new Clash(\"a\", 1, true, 2, \"b\", 3, 4, 5).IsValid && Clash.TryCreate(\"a\", 1, true, 2, \"b\", 3, 4, 5, out _) && !Clash.TryCreate(\"a\", 1, true, 2, \"b\", 3, 4, 9, out _) && new Found(1).Valid == 1 && new Twice(1, 2, 3).Name == 2")]
+    [InlineData("new Permissions(true, false).Create && Permissions.TryCreate(true, false, out _) && Read<Permissions>(Json(new Permissions(true, false))).Create && new Made2(3).Create == 3")]
+    // Attributes that C# drops from the property.
+    [InlineData("typeof(Tagged).GetProperty(\"Value\")!.IsDefined(typeof(ManyAttribute), false) && ((TagAttribute)Attribute.GetCustomAttribute(typeof(Tagged).GetProperty(\"Value\")!, typeof(TagAttribute))!).All == \"a,b|0.5|Infinity|System.Int64|System.String|Today|\"")]
+    // Limits.
+    [InlineData("new Share(0.1f).Value == 0.1f && !Share.TryCreate(0.2f, out _) && new Commented(\"12\").Value == \"12\" && !Commented.TryCreate(\"12a\", out _)")]
     // Classes, and what the user wrote.
     [InlineData("new Name(\" a \") == Name.Create(\"a\") && Name.TryCreate(\" a\", out var name) && name.Value == \"a\" && (name with { }).Value == \"a\" && (name with { Value = \" b\" }).Value == \"b\"")]
     [InlineData("Message<ArgumentException>(() => new Name(\"a\") with { Value = \"\" }).StartsWith(\"Must not be empty.\") && !Name.TryCreate(\"\", out _) && Read<Name?>(\"null\") is null")]
@@ -133,6 +147,12 @@ public class ValueChecksTests
     [InlineData("[Thing, Range(1, 2)] partial record struct A(string Value);", "[Range] is only for numbers")]
     [InlineData("[Thing, Range(-1, 2)] partial record struct A(ulong Value);", "the range doesn't fit 'ulong'")]
     [InlineData("[Thing, Characters] partial record struct A(string Value);", "[Characters] allows no character")]
+    [InlineData("[Thing, Range(2, 1)] partial record struct A(int Value);", "the range allows no number")]
+    [InlineData("[Thing, Range(\"\", 1, 1)] partial record struct A(int Value);", "the range allows no number")]
+    [InlineData("[Thing, Length(2, MinLength = 3)] partial record struct A(string Value);", "the length allows no text")]
+    [InlineData("[Thing, Length(3)] partial record struct A(string X, string Y);", "[Length] is for one value, so it has to be on a parameter")]
+    [InlineData("[Thing] sealed partial record A(int X, int Y) { [Invariant] string? No() => null; private {|A|}(A other) => X = other.X; }",
+        "a type with 'No' can't have its own copy constructor")]
     public void What_cannot_be_checked_is_an_error(string source, string? error)
     {
         var name = System.Text.RegularExpressions.Regex.Match(source, @"\{\|(\w+)\|\}").Groups[1].Value;
@@ -147,6 +167,30 @@ public class ValueChecksTests
             (span.End.Character - span.Start.Character).ShouldBe(name.Length);
         }
     }
+
+    [Theory]
+    [InlineData("[Thing] partial record struct A([property: JsonConverter(typeof(JsonStringEnumConverter))] DayOfWeek X, int Y);", "[JsonConverter]", "X")]
+    [InlineData("[Thing] partial record struct A(int X, [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] int Y);", "[JsonNumberHandling]", "Y")]
+    [InlineData("[Thing] partial record struct A([property: JsonIgnore] int X);", "[JsonIgnore]", "X")]
+    public void A_json_attribute_is_never_dropped_silently(string source, string attribute, string value) =>
+        new TestProject("#nullable enable\nusing System.Text.Json.Serialization;\n" + Attributes + source)
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()
+            .GetMessage(null).ShouldBe($"'A' can't get a JSON converter: it can't use {attribute} on '{value}'");
+
+    [Theory]
+    [InlineData("int TryCreate, int Y", "TryCreate")]
+    [InlineData("int X, int CheckX", "CheckX")]
+    [InlineData("int Parse", "Parse")]
+    public void A_value_cannot_have_the_name_of_a_generated_member(string values, string name) =>
+        new TestProject("#nullable enable\n" + Attributes + $"[Thing] partial record struct A({values});")
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()
+            .GetMessage(null).ShouldBe($"'A' can't get generated code: a value can't be called '{name}', because a generated member has that name");
+
+    [Fact]
+    public void An_attribute_that_does_not_exist_is_an_error() =>
+        new TestProject("class ThingAttribute : System.Attribute; [Thing] partial record struct A(int Value);")
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.Select(static found => found.GetMessage(null))
+            .ShouldContain("'A' can't get checks: the generator looks for 'RuleAttribute', which doesn't exist");
 
     [Theory]
     [InlineData("Made", null)]
@@ -248,6 +292,35 @@ public class ValueChecksTests
         [Thing] public sealed partial record Address(string Street, string? Line2, [Order] Zip Zip);
         [Thing] public readonly partial record struct Zip([Order(1, Descending = true)] int Number, [Order(2)] string Area) { [Rule(nameof(Area))] static string? Short(string text) => text.Length > 1 ? "Too long." : null; }
         [Thing] public sealed partial record Reserved(string Result, int Issues, string? @class) { private Reserved(Reserved other) { Result = other.Result; } }
+        class TagAttribute(string[] names, float share, object limit, object big, Type type, object day, string? none) : Attribute
+        {
+            public TagAttribute(string[] names, float share, object limit, object big, Type type, object day, Type? none) : this(names, share, limit, big, type, day, "type") { }
+            public string All => $"{string.Join(",", names)}|{share.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{((double)limit).ToString(System.Globalization.CultureInfo.InvariantCulture)}|{big.GetType()}|{type}|{day}|{none}";
+        }
+        class ManyAttribute(params object?[] values) : Attribute { public object?[] Values => values; public int[]? Numbers { get; set; } }
+        [Thing] public readonly partial record struct Tagged([property: Tag(new[] { "a", "b" }, 0.5f, double.PositiveInfinity, long.MinValue, typeof(string), Day.Today, (string?)null), Many(1, "x", null, 'c', Numbers = new[] { 1, -2 }), Many2] string Value);
+        class Many2Attribute(params string[] values) : Attribute { public string[] Values => values; }
+        [Thing] public sealed partial record User(
+            string Name,
+            [property: System.Text.Json.Serialization.JsonIgnore] string? Password,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? Age,
+            [AllowDefault] [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int Score,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] string? Note);
+        [Thing] public sealed partial record Login(
+            string Name,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWriting)] string? In,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenReading)] string? Out);
+        [Thing] public readonly partial record struct Points([AllowDefault] int Count, string? Note);
+        [Thing] public sealed partial record Clash(string Values, int Candidate, bool IsValid, int Valid0, string Found1, int Issue0, int Issues, int Result)
+        {
+            [Invariant] string? Few() => Result > 8 ? "Too many." : null;
+        }
+        [Thing] public readonly partial record struct Found(int Valid);
+        [Thing] public sealed partial record Permissions(bool Create, bool Parse);
+        [Thing] public readonly partial record struct Made2(int Create);
+        [Thing] public readonly partial record struct Twice(int name, int Name, int Result);
+        [Thing, Range(0, 0.1)] readonly partial record struct Share(float Value);
+        [Thing, Pattern("(?x) [0-9]{2} # two digits")] readonly partial record struct Commented(string Value);
         partial class Outer<T> { [Thing] internal partial record struct Inner(int Number); }
         namespace Shop { class Type; class List; class Regex; [Thing] partial record struct Json(int @int); }
         """);
