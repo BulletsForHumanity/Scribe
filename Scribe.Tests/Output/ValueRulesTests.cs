@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Scribe.Testing;
 using Xunit;
 
@@ -54,6 +56,18 @@ public class ValueRulesTests
             }
             [Thing] readonly partial record struct Pair(int A, int B) { public Pair Fine(int b) => this with { B = b }; }
             """).AssertDiagnosticsAsync(s_rules.ToAnalyzer());
+
+    // The rule in docs/writing-generators.md.
+    [Fact]
+    public Task A_json_context_in_the_same_project_can_be_reported() =>
+        new TestProject(Declarations + """
+            [System.Text.Json.Serialization.JsonSerializable(typeof({|SHOP1001:Code|})), System.Text.Json.Serialization.JsonSerializable(typeof(Other))]
+            partial class Context { Type M() => typeof(Code); }
+            """).AssertDiagnosticsAsync(Stencil.TypeOfs().Of(Stencil.Types().WithAttribute("ThingAttribute"))
+            .Matching(static use =>
+                use.Syntax.FirstAncestorOrSelf<AttributeSyntax>()?.Name.ToString().EndsWith("JsonSerializable", StringComparison.Ordinal) == true
+                && SymbolEqualityComparer.Default.Equals(use.TypeOperand.ContainingAssembly, use.SemanticModel!.Compilation.Assembly))
+            .ShouldNotExist("SHOP1001", "Pass the converter of '{0}' to this context, which can't see it").ToAnalyzer());
 
     private static readonly ShapeSet s_rules =
         new ValueChecks { Invariant = "InvariantAttribute", AllowDefault = "AllowDefaultAttribute", Range = "RangeAttribute" }

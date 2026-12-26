@@ -95,6 +95,7 @@ public class ValueChecksTests
     [InlineData("Json(new Login(\"max\", \"in\", \"out\")) == \"{\\\"Name\\\":\\\"max\\\",\\\"Out\\\":\\\"out\\\"}\" && Read<Login>(\"{\\\"Name\\\":\\\"max\\\",\\\"In\\\":\\\"in\\\",\\\"Out\\\":\\\"out\\\"}\") == new Login(\"max\", \"in\", null)")]
     // Names that generated code uses too.
     [InlineData("new Clash(\"a\", 1, true, 2, \"b\", 3, 4, 5).IsValid && Clash.TryCreate(\"a\", 1, true, 2, \"b\", 3, 4, 5, out _) && !Clash.TryCreate(\"a\", 1, true, 2, \"b\", 3, 4, 9, out _) && new Found(1).Valid == 1 && new Twice(1, 2, 3).Name == 2")]
+    [InlineData("new Permissions(true, false).Create && Permissions.TryCreate(true, false, out _) && Read<Permissions>(Json(new Permissions(true, false))).Create && new Made2(3).Create == 3")]
     // Attributes that C# drops from the property.
     [InlineData("typeof(Tagged).GetProperty(\"Value\")!.IsDefined(typeof(ManyAttribute), false) && ((TagAttribute)Attribute.GetCustomAttribute(typeof(Tagged).GetProperty(\"Value\")!, typeof(TagAttribute))!).All == \"a,b|0.5|Infinity|System.Int64|System.String|Today|\"")]
     // Limits.
@@ -175,6 +176,15 @@ public class ValueChecksTests
         new TestProject("#nullable enable\nusing System.Text.Json.Serialization;\n" + Attributes + source)
             .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()
             .GetMessage(null).ShouldBe($"'A' can't get a JSON converter: it can't use {attribute} on '{value}'");
+
+    [Theory]
+    [InlineData("int TryCreate, int Y", "TryCreate")]
+    [InlineData("int X, int CheckX", "CheckX")]
+    [InlineData("int Parse", "Parse")]
+    public void A_value_cannot_have_the_name_of_a_generated_member(string values, string name) =>
+        new TestProject("#nullable enable\n" + Attributes + $"[Thing] partial record struct A({values});")
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()
+            .GetMessage(null).ShouldBe($"'A' can't get generated code: a value can't be called '{name}', because a generated member has that name");
 
     [Fact]
     public void An_attribute_that_does_not_exist_is_an_error() =>
@@ -284,10 +294,11 @@ public class ValueChecksTests
         [Thing] public sealed partial record Reserved(string Result, int Issues, string? @class) { private Reserved(Reserved other) { Result = other.Result; } }
         class TagAttribute(string[] names, float share, object limit, object big, Type type, object day, string? none) : Attribute
         {
+            public TagAttribute(string[] names, float share, object limit, object big, Type type, object day, Type? none) : this(names, share, limit, big, type, day, "type") { }
             public string All => $"{string.Join(",", names)}|{share.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{((double)limit).ToString(System.Globalization.CultureInfo.InvariantCulture)}|{big.GetType()}|{type}|{day}|{none}";
         }
         class ManyAttribute(params object?[] values) : Attribute { public object?[] Values => values; public int[]? Numbers { get; set; } }
-        [Thing] public readonly partial record struct Tagged([property: Tag(new[] { "a", "b" }, 0.5f, double.PositiveInfinity, long.MinValue, typeof(string), Day.Today, null), Many(1, "x", null, 'c', Numbers = new[] { 1, -2 }), Many2] string Value);
+        [Thing] public readonly partial record struct Tagged([property: Tag(new[] { "a", "b" }, 0.5f, double.PositiveInfinity, long.MinValue, typeof(string), Day.Today, (string?)null), Many(1, "x", null, 'c', Numbers = new[] { 1, -2 }), Many2] string Value);
         class Many2Attribute(params string[] values) : Attribute { public string[] Values => values; }
         [Thing] public sealed partial record User(
             string Name,
@@ -305,6 +316,8 @@ public class ValueChecksTests
             [Invariant] string? Few() => Result > 8 ? "Too many." : null;
         }
         [Thing] public readonly partial record struct Found(int Valid);
+        [Thing] public sealed partial record Permissions(bool Create, bool Parse);
+        [Thing] public readonly partial record struct Made2(int Create);
         [Thing] public readonly partial record struct Twice(int name, int Name, int Result);
         [Thing, Range(0, 0.1)] readonly partial record struct Share(float Value);
         [Thing, Pattern("(?x) [0-9]{2} # two digits")] readonly partial record struct Commented(string Value);

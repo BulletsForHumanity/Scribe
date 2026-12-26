@@ -112,6 +112,11 @@ internal sealed record ValueType(
             lenient = false;
             Refuse(features, "generated code", "it has no field or automatic property", always: checks is not null);
         }
+        else if (members.FirstOrDefault(member => IsTaken(member.Name)) is { } clash)
+        {
+            lenient = false;
+            Refuse(features, "generated code", $"a value can't be called '{clash.Name}', because a generated member has that name", always: checks is not null);
+        }
         else
         {
             if (checks is not null)
@@ -196,6 +201,17 @@ internal sealed record ValueType(
             EquatableArray.From(TakenNames(type)),
             EquatableArray.From(problems),
             LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
+
+        // Create isn't here: 'new' does the same, so it is left out.
+        bool IsTaken(string name) => name switch
+        {
+            "Parse" or "TryParse" => members.Length == 1 && (features & ValueFeatures.Parsing) != 0,
+            "TryFormat" => members.Length == 1 && (features & ValueFeatures.Formatting) != 0,
+            "CompareTo" => (features & ValueFeatures.Comparison) != 0,
+            "ValueJsonConverter" => (features & ValueFeatures.Json) != 0,
+            "TryCreate" => checks is not null,
+            _ => checks is not null && members.Any(member => name == "Check" + member.Name),
+        };
 
         // What the same generator writes for another type isn't there yet.
         bool WillCompare(ITypeSymbol value) =>

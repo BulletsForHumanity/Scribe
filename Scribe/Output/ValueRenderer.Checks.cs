@@ -117,7 +117,7 @@ internal sealed partial class ValueRenderer
         var isOne = checks.Values.Count == 1;
         var plain = string.Join(", ", type.Values.Select(static value => value.JsonType.Replace("global::", "")));
         var names = NamesOf(checks);
-        if (IsMissing($"Create({plain})"))
+        if (IsMissing($"Create({plain})") && IsMissing("Create"))
         {
             var parameters = string.Join(", ", type.Values.Select((value, i) => value.Type + " " + checks.Values[i].Parameter));
             quill.Lines($"""

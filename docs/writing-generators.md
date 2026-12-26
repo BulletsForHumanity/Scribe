@@ -399,13 +399,25 @@ A value can't always do everything. An `enum`, a `char`, an `int?` or another ty
 
 #### JSON source generation
 
-A `JsonSerializerContext` in another project than the types works without any setup. In the same project, `System.Text.Json` can't see the converter, because generators don't see each other's code. The context would then write `{"Value":5}` instead of `5`, and wouldn't check anything. The user has to pass the converters to the context:
+A `JsonSerializerContext` in another project than the types works without any setup. In the same project, `System.Text.Json` can't see the converter, because generators don't see each other's code. The context would then write `{"Value":5}` instead of `5`, and couldn't read `5`. The user has to pass the converters to the context:
 
 ```csharp
 var context = new ShopContext(new JsonSerializerOptions { Converters = { new OrderId.ValueJsonConverter() } });
 ```
 
-Say so in the docs of your library, because nothing reports it.
+Say so in the docs of your library. You can also warn about such a context with a rule. It can't see whether the user passed the converters, and doesn't find types that are only used inside another type:
+
+```csharp
+[ScribeRules]
+public static class JsonRules
+{
+    public static readonly TypeOfShape Context = Stencil.TypeOfs().Of(Key)
+        .Matching(static use =>
+            use.Syntax.FirstAncestorOrSelf<AttributeSyntax>()?.Name.ToString().EndsWith("JsonSerializable", StringComparison.Ordinal) == true
+            && SymbolEqualityComparer.Default.Equals(use.TypeOperand.ContainingAssembly, use.SemanticModel!.Compilation.Assembly))
+        .ShouldNotExist("SHOP1001", "Pass the converter of '{0}' to this context, which can't see it");
+}
+```
 
 ### Checked values
 
@@ -464,7 +476,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 
 - **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too. A name in `ValueChecks` that doesn't exist gets `SCRIBE494`, so a typo can't turn a check off.
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
-- **What the user writes stays,** also a `Create` or `TryCreate`. Only `CheckValue` can't be replaced, because rules can say the same.
+- **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.

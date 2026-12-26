@@ -554,12 +554,12 @@ internal sealed class ValueCheckReader(
     // With its exact type, because the parameter may be an object.
     private static string Code(TypedConstant constant)
     {
+        var type = constant.Type!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (constant.IsNull)
         {
-            return "null!";
+            return $"({type})null!";
         }
 
-        var type = constant.Type!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return constant.Kind switch
         {
             TypedConstantKind.Array => $"new {type} {{ {string.Join(", ", constant.Values.Select(Code))} }}",
