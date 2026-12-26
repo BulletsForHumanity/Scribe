@@ -26,8 +26,8 @@ public static class ValueImplementations
     ///     <para>What the user writes stays: a member that exists isn't written again.</para>
     ///     <para>
     ///         With <paramref name="checks"/>, <c>new</c>, <c>with</c>, parsing and JSON all check the value. The type also
-    ///         gets <c>Create</c>, <c>TryCreate</c> and a method such as <c>CheckValue</c>, which says what is wrong. It
-    ///         has to be a record with one value in parentheses.
+    ///         gets <c>Create</c>, <c>TryCreate</c> and a method such as <c>CheckValue</c> for each value, which says what
+    ///         is wrong. It has to be a record with its values in parentheses.
     ///     </para>
     ///     <para>
     ///         Without checks, a <c>static bool IsValid(value)</c> in the type decides what parsing and JSON
@@ -51,7 +51,7 @@ public static class ValueImplementations
 
         // The header settings of the author's assembly, not of Scribe.
         var author = Assembly.GetCallingAssembly();
-        var found = shape.Select(match => ValueType.From(match, features, checks)).ToProvider(context);
+        var found = shape.Select(match => ValueType.From(match, shape, features, checks)).ToProvider(context);
         var written = found.Where(static type => type.Features != 0 || type.Checks is not null)
             .Select(static (type, _) => type with { Location = null, Problems = default });
         context.RegisterSourceOutput(
@@ -76,7 +76,12 @@ public static class ValueImplementations
 
         return written.Select(static (type, _) => new ImplementedType(
             type.Name, type.Namespace, type.Types, type.FileName, type.IsStruct,
-            EquatableArray.From(type.Values.Select(static value => new ImplementedValue(value.Name, value.Type))),
+            EquatableArray.From(Enumerable.Range(0, type.Values.Count).Select(i => Describe(type, i))),
             type.Checks is not null));
+
+        static ImplementedValue Describe(ValueType type, int i) =>
+            new(type.Values[i].Name, type.Values[i].Type,
+                type.Checks?.Values[i].Parameter ?? type.Values[i].Name,
+                type.Checks is { } checks ? ValueRenderer.InputOf(type.Values[i], checks.Values[i]) : type.Values[i].Type);
     }
 }

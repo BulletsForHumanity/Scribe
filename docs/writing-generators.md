@@ -388,7 +388,7 @@ Your user writes one line:
 | `Formatting` | `IFormattable`, `ISpanFormattable`, `IUtf8SpanFormattable`, and a `ToString()` that is the same in every culture |
 | `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary. Needs System.Text.Json 7 |
 
-The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. The other three need exactly one.
+The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. `Parsing` and `Formatting` need exactly one. So does `Json`, unless the values are [checked](#checked-values).
 
 A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
@@ -428,10 +428,10 @@ public readonly partial record struct OrderCode(string Value)
 | `OrderCode.CheckValue(input, out var value, out var issues)` | `false`, and `issues` has everything that is wrong. A good `value` comes back cleaned up |
 | `Parse`, JSON | A `FormatException` or `JsonException` that says what is wrong |
 
-`CheckValue` is named after the property, and everything else goes through it. It works in this order, and stops after a step that found something:
+Each value gets a method like `CheckValue`, named after its property, and everything else goes through it. It works in this order, and stops after a step that found something:
 
 1. `null` is refused, and text is trimmed.
-2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`.
+2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
 4. The attributes for the length, range, characters and pattern.
 5. The methods marked with `Rule`.
@@ -441,21 +441,48 @@ public readonly partial record struct OrderCode(string Value)
 | `Rule` | Marks a static method that returns what is wrong, or `null` | |
 | `Normalize` | Marks a static method that returns the cleaned-up value | |
 | `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
+| `Invariant` | Marks a method that checks several values together, see below | |
+| `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
 | `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range | Names that start with `min` or `max` |
 | `Pattern` | A regular expression that the whole text has to match | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `DisableTrim` | Keeps white space around text | |
 | `AllowEmpty` | Allows empty text | |
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
-| `AllowDefault` | Allows the default of a struct. JSON `null` becomes the default of the type | |
+| `AllowDefault` | Allows the default of the value, such as 0. JSON `null` becomes the default of the type | |
 
-- **The attributes are yours.** Declare those you want, and leave out the others. All but `Rule` and `Normalize` go on the type or on the parameter of the record.
-- **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property.
+- **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too.
+- **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. Only `CheckValue` can't be replaced, because rules can say the same.
-- **It needs a record with one value in parentheses.** C# itself creates `default(OrderCode)` and `new OrderCode()` of a struct, so nothing can check those.
+- **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
+- **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.
 
-`Implement` returns the types it wrote code for. Use that to add members of your own in another file, for example one that returns the issues in a type of your library. The private `TryCreate(value, out result, ref issues)` collects them in a `List<(string Member, string Message)>`:
+#### Several values
+
+A record with several values gets the same members, with one `Check…` method for each value:
+
+```csharp
+[Key]
+public readonly partial record struct Rental([Order(1, Descending = true)] DateTime Start, DateTime End, [Length(Max = 80)] string Customer)
+{
+    [Rule] static string? FullName(string customer) => customer.Contains(' ') ? null : "Must have a first and a last name.";
+    [Invariant] string? EndsAfterStart() => End > Start ? null : "Must end after it starts.";
+
+    public Rental ExtendTo(DateTime end) => new(Start, end, Customer);
+}
+```
+
+- **An `Invariant` runs last,** on the whole object, when each value is fine.
+- **It turns off `with`,** which sets one value after the other and would check a half-changed object. The setters become private, so the type changes only through methods like `ExtendTo`.
+- **`Create`, `new` and JSON report everything that is wrong,** with the name of each value.
+- **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
+- **JSON is an object** with a property for each value. It follows the naming policy and `[JsonPropertyName]`.
+- **`Parsing` and `Formatting`** can't be written for several values. Add `WherePossible`, or the user gets an error.
+
+#### Adding members of your own
+
+`Implement` returns the types it wrote code for. For example, add a method in another file that returns the issues in a type of your library. The private `TryCreate(…, out result, ref issues)` collects them in a `List<(string Member, string Message)>`:
 
 ```csharp
 var keys = context.Implement(shape, ValueFeatures.All, checks);

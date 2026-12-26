@@ -15,7 +15,8 @@ namespace Scribe;
 /// <param name="IsChecked">
 ///     Whether it has checks. Your code can then call the private
 ///     <c>TryCreate(value, out result, ref List&lt;(string Member, string Message)&gt;? issues)</c>, which adds what is
-///     wrong to the list. The member is empty when the type has only one value.
+///     wrong to the list. With several values, there is a parameter for each. The member is the name of the value, or
+///     empty when the type has only one value or the whole object is wrong.
 /// </param>
 public sealed record ImplementedType(
     string Name,
@@ -29,4 +30,9 @@ public sealed record ImplementedType(
 /// <summary>A value in an <see cref="ImplementedType"/>.</summary>
 /// <param name="Name">The name of the field or property, as code writes it.</param>
 /// <param name="Type">The complete name of its type, such as <c>global::System.Guid</c>.</param>
-public sealed record ImplementedValue(string Name, string Type);
+/// <param name="Parameter">Its name as a parameter of <c>Create</c> and <c>TryCreate</c>.</param>
+/// <param name="InputType">
+///     The type of that parameter in <c>TryCreate</c>, and of the first one in the check method. It ends in <c>?</c>
+///     when the check refuses <see langword="null"/> instead of the compiler.
+/// </param>
+public sealed record ImplementedValue(string Name, string Type, string Parameter, string InputType);

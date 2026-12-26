@@ -11,19 +11,20 @@ namespace Scribe;
 /// </example>
 /// <remarks>
 ///     <para>
-///         <see cref="Rule"/> and <see cref="Normalize"/> are for methods. The others can be on the type, on the
-///         parameter of the record, or on both, where the one on the parameter wins.
+///         <see cref="Rule"/>, <see cref="Normalize"/> and <see cref="Invariant"/> are for methods. The others are
+///         for the parameters of the record. When there is only one, they can be on the type too.
 ///     </para>
 ///     <para>
 ///         Without any attribute, text is trimmed and can't be empty, and a number, a <c>Guid</c> or another struct
-///         can't be the default of its type.
+///         can't be the default of its type. A value of a type such as <c>string?</c> can be <see langword="null"/>.
 ///     </para>
 /// </remarks>
 public sealed record ValueChecks
 {
     /// <summary>
     ///     Marks a method that says what is wrong, or returns <see langword="null"/>:
-    ///     <c>static string? NoSpaces(string value)</c>. The parameter has the name of the value.
+    ///     <c>static string? NoSpaces(string value)</c>. The parameter has the name of the value, or the attribute
+    ///     gives it: <c>[Rule(nameof(Value))]</c>.
     /// </summary>
     public string? Rule { get; init; }
 
@@ -32,6 +33,19 @@ public sealed record ValueChecks
     ///     The parameter has the name of the value.
     /// </summary>
     public string? Normalize { get; init; }
+
+    /// <summary>
+    ///     Marks a method that checks several values together, once each is fine: <c>string? EndsAfterStart()</c>. The
+    ///     setters of the type become private, because <c>with</c> would set one value after the other.
+    /// </summary>
+    public string? Invariant { get; init; }
+
+    /// <summary>
+    ///     Marks the values that decide how types with several values are compared. Reads the first whole number as
+    ///     the position, and <c>descending</c>. The other values only break ties. Such a type can't be compared
+    ///     without this attribute.
+    /// </summary>
+    public string? Order { get; init; }
 
     /// <summary>How long text can be. Reads the arguments whose names start with <c>min</c> and <c>max</c>.</summary>
     public string? Length { get; init; }
@@ -61,7 +75,8 @@ public sealed record ValueChecks
     public string? AllowWhiteSpace { get; init; }
 
     /// <summary>
-    ///     Allows the default of the value's type, such as 0. JSON <c>null</c> is then read as the default of a struct.
+    ///     Allows the default of the value's type, such as 0 or empty text. When a struct has only one text, its own
+    ///     default is then the same as empty text.
     /// </summary>
     public string? AllowDefault { get; init; }
 }

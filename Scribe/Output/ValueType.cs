@@ -30,7 +30,7 @@ internal enum ValueAbilities
 // Json: the suffix of the reader's method, such as Int32, or null.
 // JsonType: Type, without the ? of a class, which typeof doesn't accept.
 internal sealed record ValueMember(
-    string Name, string Type, bool IsText, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
+    string Name, string Type, bool IsText, bool IsReference, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
 {
     /// <summary>Whether the default format would lose something, as it does with fractions of a second.</summary>
     public bool IsTime => Type is "global::System.DateTime" or "global::System.DateTimeOffset"
@@ -61,7 +61,7 @@ internal sealed record ValueType(
     EquatableArray<ValueMember> Values,
     bool HasConstructor,
     bool HasIsValid,
-    ValueCheck? Checks,
+    TypeCheck? Checks,
     EquatableArray<string> Written,
     EquatableArray<string> Taken,
     EquatableArray<ValueProblem> Problems,
@@ -75,14 +75,14 @@ internal sealed record ValueType(
         "ArgumentException", "ArgumentNullException", "ArrayPool", "Comparer", "CultureInfo", "DateTimeStyles", "Encoding",
         "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
         "IParsable", "IReadOnlyList", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
-        "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "List", "MaybeNullWhen",
-        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Regex", "RegexOptions", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
+        "JsonException", "JsonIgnoreCondition", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "List", "MaybeNullWhen",
+        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Regex", "RegexOptions", "Span", "StringComparison", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
     };
 
     private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, ValueFeatures features, ValueChecks? checks)
+    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, TypeShape shape, ValueFeatures features, ValueChecks? checks)
     {
         var type = match.Symbol;
         var compilation = match.Compilation;
@@ -93,7 +93,7 @@ internal sealed record ValueType(
         var values = members.Select(member => Describe(member, compilation)).ToArray();
         var constructor = members.Length == 1 && TakesValue(type, TypeOf(members[0]));
 
-        ValueCheck? check = null;
+        TypeCheck? check = null;
 
         if (type.IsRecord)
         {
@@ -112,14 +112,19 @@ internal sealed record ValueType(
         }
         else
         {
-            if (members.FirstOrDefault(member => !CanCompare(TypeOf(member))) is { } incomparable)
-            {
-                Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
-            }
-
             if (checks is not null)
             {
-                check = ValueCheck.From(type, members, values[0], checks, problems);
+                check = TypeCheck.From(type, members, values, checks, problems);
+            }
+
+            if (check is not null && values.Length > 1 && !HasOrder(type, checks))
+            {
+                // The declared order would silently change when somebody moves a value.
+                features &= ~ValueFeatures.Comparison;
+            }
+            else if (members.FirstOrDefault(member => !WillCompare(TypeOf(member))) is { } incomparable)
+            {
+                Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
             }
 
             var single = values[0];
@@ -138,7 +143,7 @@ internal sealed record ValueType(
                 Refuse(ValueFeatures.Formatting, "formatting", noFormatting);
             }
 
-            if ((create
+            if (((check is { Values.Count: > 1 } ? null : create)
                 ?? (Exists(compilation, "System.Text.Json.Serialization.Metadata.JsonTypeInfo`1") ? null : "it needs System.Text.Json 7 or later")
                 ?? (IsGeneric(type) ? "generic types aren't supported" : null)) is { } noJson)
             {
@@ -169,6 +174,17 @@ internal sealed record ValueType(
             EquatableArray.From(TakenNames(type)),
             EquatableArray.From(problems),
             LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
+
+        // What the same generator writes for another type isn't there yet.
+        bool WillCompare(ITypeSymbol value) =>
+            CanCompare(value)
+            || (checks is not null && (features & ValueFeatures.Comparison) != 0
+                && value is INamedTypeSymbol { TypeKind: not TypeKind.Error } named
+                && SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly)
+                && !SymbolEqualityComparer.Default.Equals(named, type)
+                && shape.IsMatch(named, compilation)
+                && ValuesOf(named) is { Length: > 0 } inner
+                && (inner.Length == 1 ? CanCompare(TypeOf(inner[0])) : HasOrder(named, checks)));
 
         void Refuse(ValueFeatures refused, string what, string reason, bool always = false)
         {
@@ -254,7 +270,7 @@ internal sealed record ValueType(
 
         var name2 = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
         return new ValueMember(
-            name2, type.ToDisplayString(s_type), isText,
+            name2, type.ToDisplayString(s_type), isText, type.IsReferenceType,
             type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
             abilities, JsonMethod(type),
             type.WithNullableAnnotation(type.IsReferenceType ? NullableAnnotation.None : type.NullableAnnotation).ToDisplayString(s_type));
@@ -280,6 +296,10 @@ internal sealed record ValueType(
             _ when type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset" => type.Name,
             _ => null,
         };
+
+    private static bool HasOrder(INamedTypeSymbol type, ValueChecks? checks) =>
+        checks?.Order is { } order && type.InstanceConstructors.Any(constructor =>
+            constructor.Parameters.Any(parameter => AttributeSchema.Has(parameter, order)));
 
     private static bool CanCompare(ITypeSymbol type)
     {

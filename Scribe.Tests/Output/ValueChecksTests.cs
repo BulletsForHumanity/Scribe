@@ -14,7 +14,9 @@ public class ValueChecksTests
         using System.Collections.Generic;
         using System.Text.Json;
         class ThingAttribute : Attribute;
-        class RuleAttribute : Attribute;
+        class RuleAttribute(string? name = null) : Attribute { public string? Name => name; }
+        class InvariantAttribute : Attribute;
+        class OrderAttribute(int position = 0) : Attribute { public int Position => position; public bool Descending { get; set; } }
         class NormalizeAttribute : Attribute;
         class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
         class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } }
@@ -57,12 +59,29 @@ public class ValueChecksTests
     [InlineData("new Percent(0).Value == 0 && new Percent(100).Value == 100 && Message<ArgumentException>(() => new Percent(101)).StartsWith(\"Must be between 0 and 100.\")")]
     [InlineData("new Rate(0.5m).Value == 0.5m && Message<ArgumentException>(() => new Rate(0.4m)).StartsWith(\"Must be at least 0.5.\") && !Ratio.TryCreate(double.NaN, out _) && Ratio.TryCreate(1, out _)")]
     [InlineData("new Flag(false).Value == false && new Zero(0).Value == 0 && Message<ArgumentException>(() => new Token(Guid.Empty)).StartsWith(\"Must be set.\")")]
-    [InlineData("!Maybe.TryCreate(null, out _) && Maybe.TryCreate(3, out var maybe) && maybe.Value == 3 && Message<JsonException>(() => Read<Maybe>(\"null\")).Contains(\"Must be set.\")")]
+    [InlineData("Maybe.TryCreate(null, out _) && Maybe.TryCreate(0, out var maybe) && maybe.Value == 0 && Read<Maybe>(\"null\").Value is null && !Maybe.TryCreate(7, out _) && Json(new Maybe(3)) == \"3\" && new Later(0).Value == 0 && !Soon.TryCreate(0, out _)")]
     // What the attributes change.
     [InlineData("new Spaced(\" a \").Value == \" a \" && Message<ArgumentException>(() => new Spaced(\"  \")).StartsWith(\"Must not be only white space.\") && new Blank(\"  \").Value == \"  \" && new Empty(\" \").Value == \"\"")]
     [InlineData("new Slug(\"a-1\").Value == \"a-1\" && Message<ArgumentException>(() => new Slug(\"a-B_\")).StartsWith(\"Must not contain 'B'.\")")]
     [InlineData("Message<ArgumentException>(() => new Pin(\"12\")).StartsWith(\"Must have 4 characters.\") && new Pin(\"1234\").Value == \"1234\"")]
-    [InlineData("Read<Unset>(\"null\") == default && Json(default(Unset)) == \"null\" && !Unset.TryCreate(null, out _)")]
+    [InlineData("Read<Unset>(\"null\") == default && Json(default(Unset)) == \"\\\"\\\"\" && !Unset.TryCreate(null, out _) && new Unset(\" \") == default && default(Unset).Value == \"\" && new Unset(\"a\").Value == \"a\"")]
+    // Several values.
+    [InlineData("Book().Room.Value == \"B204\" && Book().Guest == \"Ada L\" && Book() == Book() && Book().GetHashCode() == Book().GetHashCode() && Book().ToString().Contains(\"Guest = Ada L\")")]
+    [InlineData("Message<ArgumentException>(() => new Booking(new(\"b204\"), \"Ada\", 3, 2)) == \"Guest: Please enter first and last name.\"")]
+    [InlineData("Message<ArgumentException>(() => new Booking(default, \"\", 0, 2)) == \"Room: Must be set. Guest: Must not be empty. From: Must be set.\"")]
+    [InlineData("Message<ArgumentException>(() => new Booking(new(\"b204\"), \"Ada L\", 40, 3)) == \"To must be after From. Too early.\"")]
+    [InlineData("Booking.TryCreate(new(\"b204\"), \" Ada L\", 1, 2, out var booking) && booking.Guest == \"Ada L\" && !Booking.TryCreate(new(\"b204\"), null, 1, 2, out _) && !Booking.TryCreate(new(\"b204\"), \"Ada L\", 2, 1, out _)")]
+    [InlineData("Booking.CheckGuest(\" Ada L \", out var guest, out _) && guest == \"Ada L\" && !Booking.CheckTo(0, out _, out var issues) && issues[0] == \"Must be set.\"")]
+    [InlineData("typeof(Booking).GetProperty(\"To\")!.SetMethod!.IsPrivate && typeof(Address).GetProperty(\"Zip\")!.SetMethod!.IsPublic && Book().Extend(9).To == 9")]
+    [InlineData("Json(Book()) == \"{\\\"Room\\\":\\\"B204\\\",\\\"guest\\\":\\\"Ada L\\\",\\\"From\\\":1,\\\"To\\\":2}\" && Read<Booking>(Json(Book())) == Book()")]
+    [InlineData("Read<Booking>(\"{\\\"To\\\":2,\\\"x\\\":[{}],\\\"From\\\":1,\\\"guest\\\":\\\"Ada L\\\",\\\"Room\\\":\\\"b204\\\"}\") == Book()")]
+    [InlineData("Message<JsonException>(() => Read<Booking>(\"{}\")).StartsWith(\"The value is not a valid Booking. Room: Must be set. Guest: Must not be empty. From: Must be set. To: Must be set.\")")]
+    [InlineData("Message<JsonException>(() => Read<Booking>(\"3\")).Contains(\"Must be an object.\") && Message<JsonException>(() => Read<Booking>(Json(Book()).Replace(\"\\\"To\\\":2\", \"\\\"To\\\":1\"))).Contains(\"To must be after From.\")")]
+    [InlineData("Web(Home()) == \"{\\\"street\\\":\\\"S 1\\\",\\\"line2\\\":null,\\\"zip\\\":{\\\"number\\\":5,\\\"area\\\":\\\"a\\\"}}\" && ReadWeb<Address>(Web(Home()).ToUpperInvariant().Replace(\"NULL\", \"null\")).Zip.Number == 5")]
+    [InlineData("(Home() with { Street = \" T \" }).Street == \"T\" && Message<ArgumentException>(() => Home() with { Street = \"\" }) == \"Must not be empty. (Parameter 'Street')\" && Home().Line2 is null")]
+    [InlineData("Address.TryCreate(\"a\", \" b\", new(1, \"a\"), out var address) && address.Line2 == \"b\" && (address with { }) == address && Read<Address?>(\"null\") is null")]
+    [InlineData("new Zip(1, \"b\").CompareTo(new Zip(2, \"a\")) > 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"b\")) < 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"a\")) == 0")]
+    [InlineData("Home().CompareTo(Home() with { Zip = new(6, \"a\") }) > 0 && Home().CompareTo(Home() with { Street = \"T\" }) < 0 && !typeof(IComparable).IsAssignableFrom(typeof(Booking))")]
     // Classes, and what the user wrote.
     [InlineData("new Name(\" a \") == Name.Create(\"a\") && Name.TryCreate(\" a\", out var name) && name.Value == \"a\" && (name with { }).Value == \"a\" && (name with { Value = \" b\" }).Value == \"b\"")]
     [InlineData("Message<ArgumentException>(() => new Name(\"a\") with { Value = \"\" }).StartsWith(\"Must not be empty.\") && !Name.TryCreate(\"\", out _) && Read<Name?>(\"null\") is null")]
@@ -80,7 +99,19 @@ public class ValueChecksTests
         Evaluate("Message<DivideByZeroException>(() => Broken.TryCreate(\"a\", out _)).Length > 0").ShouldBeTrue();
 
     [Theory]
-    [InlineData("[Thing] partial record struct A(int X, int Y);", "it needs exactly one value, but has 2")]
+    [InlineData("[Thing] partial record struct A(int X, int Y) { public int Z { get; set; } }",
+        "it has to be a record that isn't abstract and has all its values in parentheses, like 'record A(int X, int Y, int Z)'")]
+    [InlineData("[Thing] partial record struct A(int X, string Y) { [Rule] static string? {|No|}(int z) => null; }",
+        "the parameter of 'No' names the value, so it has to be 'x' or 'y', not 'z'")]
+    [InlineData("[Thing] partial record struct A(int X, string Y) { [Rule] static string? {|No|}(int y) => null; }",
+        "'No' has to look like 'static string? No(string y)'")]
+    [InlineData("[Thing] partial record struct A(int X, string Y) { [Rule(\"Z\")] static string? {|No|}(int y) => null; }",
+        "'No' is for 'Z', which isn't a value of the type")]
+    [InlineData("[Thing] partial record struct A(int X, int Y) { [Invariant] static string? {|No|}(int x) => null; }",
+        "'No' has to look like 'string? No()'")]
+    [InlineData("[Thing] partial record struct A(int X) { [Invariant] string? {|No|}() => null; }",
+        "'No' checks the whole object, which has only one value. Use a rule for that value")]
+    [InlineData("[Thing] partial record struct A(int X, [Length(3)] int {|Y|});", "[Length] is only for text")]
     [InlineData("[Thing] partial struct A(int value) { public int Value { get; } = value; }",
         "it has to be a record that isn't abstract and has its value in parentheses, like 'record A(int Value)'")]
     [InlineData("[Thing] partial record struct A(int Value) { public int Value { get; } = Value; }",
@@ -159,7 +190,10 @@ public class ValueChecksTests
         [Thing] readonly partial record struct Flag(bool Value);
         [Thing, AllowDefault] readonly partial record struct Zero(int Value);
         [Thing] readonly partial record struct Token(Guid Value);
-        [Thing] readonly partial record struct Maybe(int? Value);
+        [Thing] readonly partial record struct Maybe(int? Value) { [Rule] static string? Small(int value) => value > 5 ? "Too big." : null; }
+        enum Day { Never, Today } enum Hour { One = 1 }
+        [Thing] readonly partial record struct Later(Day Value);
+        [Thing] readonly partial record struct Soon(Hour Value);
         [Thing, DisableTrim] readonly partial record struct Spaced(string Value);
         [Thing, DisableTrim, AllowWhiteSpace] readonly partial record struct Blank(string Value);
         [Thing, AllowEmpty] readonly partial record struct Empty(string Value);
@@ -174,6 +208,17 @@ public class ValueChecksTests
         [Thing] readonly partial record struct Broken(string Value) { [Rule] static string? Fail(string value) => (1 / (value.Length - 1)).ToString(); }
         [Thing, Pattern("^[a-z]1$")] readonly partial record struct Constant(string Value) { public static readonly Constant First = new("a1"); }
         [Thing] partial record struct Mutable(int Value);
+        #pragma warning disable CS0657
+        [Thing] public readonly partial record struct Booking(Code Room, [property: System.Text.Json.Serialization.JsonPropertyName("guest")] [Length(20)] string Guest, int From, int To)
+        {
+            [Rule] static string? FullName(string guest) => guest.Contains(' ') ? null : "Please enter first and last name.";
+            [Invariant] string? ToAfterFrom() => To <= From ? "To must be after From." : null;
+            [Invariant] string? NotTooEarly() => From > 30 ? "Too early." : null;
+            public Booking Extend(int to) => new(Room, Guest, From, to);
+        }
+        [Thing] public sealed partial record Address(string Street, string? Line2, [Order] Zip Zip);
+        [Thing] public readonly partial record struct Zip([Order(1, Descending = true)] int Number, [Order(2)] string Area) { [Rule(nameof(Area))] static string? Short(string text) => text.Length > 1 ? "Too long." : null; }
+        [Thing] public sealed partial record Reserved(string Result, int Issues, string? @class) { private Reserved(Reserved other) { Result = other.Result; } }
         partial class Outer<T> { [Thing] internal partial record struct Inner(int Number); }
         namespace Shop { class Type; class List; class Regex; [Thing] partial record struct Json(int @int); }
         """);
@@ -190,6 +235,11 @@ public class ValueChecksTests
                 public static bool Run() => {{check}};
                 static string Json<T>(T value) => JsonSerializer.Serialize(value);
                 static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
+                static Booking Book() => new(new(" b204"), " Ada L", 1, 2);
+                static Address Home() => new("S 1", null, new(5, "a"));
+                static readonly JsonSerializerOptions WebOptions = new(JsonSerializerDefaults.Web);
+                static string Web<T>(T value) => JsonSerializer.Serialize(value, WebOptions);
+                static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
                 static string Issues(string text) => Code.CheckValue(text, out _, out var issues) ? "" : string.Join("|", issues);
                 static string Message<TException>(Func<object?> action) where TException : Exception
@@ -223,6 +273,8 @@ public class ValueChecksTests
             var found = context.Implement(Stencil.Types().WithAttribute("ThingAttribute"), features, new ValueChecks
             {
                 Rule = "RuleAttribute",
+                Invariant = "InvariantAttribute",
+                Order = "OrderAttribute",
                 Normalize = "NormalizeAttribute",
                 Length = "LengthAttribute",
                 Range = "RangeAttribute",

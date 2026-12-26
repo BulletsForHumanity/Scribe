@@ -8,18 +8,73 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Scribe;
 
-/// <summary>The checks of a type with one value, ready to be written.</summary>
+/// <summary>What the checks add to a type, ready to be written.</summary>
+// Values: one for each of the type's values, in the same order.
+// Invariants: names of the user's methods that check the whole object.
+// Backing, Unchecked, ...: names of generated members that nothing in the type has yet.
+internal sealed record TypeCheck(
+    EquatableArray<ValueCheck> Values,
+    EquatableArray<string> Invariants,
+    bool IsSealed,
+    string Backing,
+    string Unchecked,
+    string Throwing,
+    string All,
+    string Report,
+    string Explain)
+{
+    /// <summary>Reads the checks, or returns <see langword="null"/> and says why there can't be any.</summary>
+    public static TypeCheck? From(
+        INamedTypeSymbol type, ISymbol[] members, ValueMember[] values, ValueChecks names, List<ValueProblem> problems)
+    {
+        // Only the property of a record's parameter can be replaced, which 'new' and 'with' then go through.
+        if (type.IsAbstract || members.Any(static member => !IsPositional(member)))
+        {
+            var example = string.Join(", ", values.Select(static value => value.Type.Replace("global::", "") + " " + value.Name));
+            problems.Add(new ValueProblem(ValueCheck.What,
+                $"it has to be a record that isn't abstract and has {(members.Length == 1 ? "its value" : "all its values")} in parentheses, like 'record {type.Name}({example})'"));
+            return null;
+        }
+
+        var properties = members.Cast<IPropertySymbol>().ToArray();
+        var reader = new ValueCheckReader(type, properties, names, problems);
+        return new TypeCheck(
+            EquatableArray.From(properties.Select((property, i) => reader.Read(property, values[i]))),
+            EquatableArray.From(reader.Invariants()),
+            type.IsSealed,
+            reader.Free(members.Length == 1 ? "_" + ValueCheckReader.Camel(members[0].Name) : "_values"),
+            reader.Free("Checked"),
+            reader.Free("CheckOrThrow"),
+            reader.Free("CheckAll"),
+            reader.Free("Report"),
+            reader.Free("Explain"));
+
+        static bool IsPositional(ISymbol member) =>
+            member is IPropertySymbol property
+            && property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax;
+    }
+}
+
+/// <summary>The checks of one value, ready to be written.</summary>
+// Parameter: the name that methods with one parameter for each value use.
+// UnderlyingType: the type without the ? of a nullable struct or class.
+// IsObject: null is possible, but refused.
+// AllowsNull: null is fine and isn't checked further.
 // Attributes: the ones that the user put on the property, which C# drops when the property is generated.
-// Conditions: what is wrong when the first is true, and the message, both as code. They read the variable 'checking'.
+// Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
 // Characters: a condition on the character 'c', or null.
 // Normalizers, Rules: names of the user's methods.
-// Backing, Unchecked, Throwing, PatternHolder: names of generated members that nothing in the type has yet.
+// Order: where the value comes when objects are compared, or null.
 internal sealed record ValueCheck(
     string MethodName,
     bool IsReplaced,
     bool CanBeSet,
-    bool IsSealed,
+    string Parameter,
+    string UnderlyingType,
+    bool IsObject,
+    bool AllowsNull,
     EquatableArray<string> Attributes,
+    string? JsonName,
     bool Trims,
     bool AllowsEmpty,
     bool AllowsWhiteSpace,
@@ -27,36 +82,70 @@ internal sealed record ValueCheck(
     EquatableArray<(string Condition, string Message)> Conditions,
     string? Characters,
     string? Pattern,
+    string PatternHolder,
     EquatableArray<string> Normalizers,
     EquatableArray<string> Rules,
-    string Backing,
-    string Unchecked,
-    string Throwing,
-    string PatternHolder)
+    int? Order,
+    bool IsDescending)
 {
-    private const string What = "checks";
+    /// <summary>The feature that messages name.</summary>
+    public const string What = "checks";
+}
 
-    /// <summary>Reads the checks, or returns <see langword="null"/> and says why there can't be any.</summary>
-    public static ValueCheck? From(
-        INamedTypeSymbol type, ISymbol[] members, ValueMember member, ValueChecks names, List<ValueProblem> problems)
+/// <summary>Reads the user's attributes and marked methods.</summary>
+internal sealed class ValueCheckReader(
+    INamedTypeSymbol type, IPropertySymbol[] properties, ValueChecks names, List<ValueProblem> problems)
+{
+    private readonly ILookup<string, string> _normalizers = Methods(type, properties, names.Normalize, normalizes: true, problems);
+    private readonly ILookup<string, string> _rules = Methods(type, properties, names.Rule, normalizes: false, problems);
+
+    /// <summary><paramref name="name"/> as a parameter or variable.</summary>
+    public static string Camel(string name) => char.ToLowerInvariant(name[0]) + name.Substring(1);
+
+    /// <summary>A name that nothing in the type has.</summary>
+    public string Free(string name)
     {
-        if (members.Length != 1)
+        while (type.MemberNames.Contains(name) || name == type.Name)
         {
-            Refuse("it needs exactly one value, but has " + members.Length);
-            return null;
+            name += "1";
         }
 
-        // Only the property of a record's parameter can be replaced, which 'new' and 'with' then go through.
-        if (type.IsAbstract || members[0] is not IPropertySymbol property
-            || property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ParameterSyntax)
+        return name;
+    }
+
+    /// <summary>The methods that check the whole object.</summary>
+    public IEnumerable<string> Invariants()
+    {
+        if (names.Invariant is not { } name)
         {
-            Refuse($"it has to be a record that isn't abstract and has its value in parentheses, like 'record {type.Name}({member.Type.Replace("global::", "")} {member.Name})'");
-            return null;
+            yield break;
         }
 
+        foreach (var found in type.GetMembers().OfType<IMethodSymbol>().Where(found => AttributeSchema.Has(found, name)))
+        {
+            if (properties.Length == 1)
+            {
+                Refuse(problems, $"'{found.Name}' checks the whole object, which has only one value. Use a rule for that value", found);
+            }
+            else if (found is not { IsStatic: false, IsGenericMethod: false, Parameters.IsEmpty: true, ReturnType.SpecialType: SpecialType.System_String })
+            {
+                Refuse(problems, $"'{found.Name}' has to look like 'string? {found.Name}()'", found);
+            }
+            else
+            {
+                yield return InCode(found.Name);
+            }
+        }
+    }
+
+    public ValueCheck Read(IPropertySymbol property, ValueMember member)
+    {
         var parameter = type.InstanceConstructors.SelectMany(static constructor => constructor.Parameters)
             .First(candidate => candidate.Name == property.Name
                 && candidate.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax { Parent.Parent: TypeDeclarationSyntax });
+        var underlying = Underlying(property.Type);
+        var isNullableStruct = !SymbolEqualityComparer.Default.Equals(underlying, property.Type);
+        var allowsNull = isNullableStruct || (property.Type.IsReferenceType && property.NullableAnnotation == NullableAnnotation.Annotated);
         var conditions = new List<(string, string)>();
         var range = Find(names.Range);
         string? characters = null;
@@ -86,89 +175,69 @@ internal sealed record ValueCheck(
         var written = type.GetMembers(method).OfType<IMethodSymbol>().FirstOrDefault(static found => found.Parameters.Length == 3);
         if (written is not null)
         {
-            Refuse($"'{method}' is always generated. Use a rule or a normalizing method to change what it does", written);
+            ValueCheckReader.Refuse(problems, $"'{method}' is always generated. Use a rule or a normalizing method to change what it does", written);
         }
 
+        var allowsDefault = Find(names.AllowDefault) is not null;
+        var order = Find(names.Order);
+        var camel = Camel(property.Name);
         return new ValueCheck(
             method,
             written is not null,
             property.SetMethod is { IsInitOnly: false },
-            type.IsSealed,
+            camel is "result" or "issues" ? camel + "1" : InCode(camel),
+            isNullableStruct ? member.Type.TrimEnd('?') : member.JsonType,
+            property.Type.IsReferenceType && !allowsNull,
+            allowsNull,
             EquatableArray.From(property.GetAttributes()
                 .Where(static attribute => attribute.AttributeClass is { TypeKind: not TypeKind.Error })
                 .Select(Code)),
+            property.GetAttributes().FirstOrDefault(static attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute")
+                ?.ConstructorArguments.FirstOrDefault().Value is string json ? Quote(json) : null,
             member.IsText && Find(names.DisableTrim) is null,
-            Find(names.AllowEmpty) is not null,
+            Find(names.AllowEmpty) is not null || (member.IsText && allowsDefault),
             Find(names.AllowWhiteSpace) is not null,
-            Find(names.AllowDefault) is not null || range is not null || property.Type.SpecialType == SpecialType.System_Boolean,
+            allowsDefault || isNullableStruct || range is not null || HasMeaningfulDefault(underlying, names),
             EquatableArray.From(conditions),
             characters,
             pattern,
-            EquatableArray.From(Methods(names.Normalize, "")),
-            EquatableArray.From(Methods(names.Rule, "?")),
-            Free("_" + char.ToLowerInvariant(property.Name[0]) + property.Name.Substring(1)),
-            Free("Checked"),
-            Free("CheckOrThrow"),
-            Free("ValuePattern"));
+            Free(property.Name + "Pattern"),
+            EquatableArray.From(_normalizers[property.Name]),
+            EquatableArray.From(_rules[property.Name]),
+            order is null ? null
+                : Arguments(order).FirstOrDefault(static argument => argument.Value is int).Value as int? ?? 0,
+            order is not null && Arguments(order).Any(static argument =>
+                argument.Value is true && string.Equals(argument.Name, "descending", StringComparison.OrdinalIgnoreCase)));
 
-        void Refuse(string reason, ISymbol? at = null) => problems.Add(new ValueProblem(
-            What, reason, at is null ? null : LocationInfo.From(at.Locations.FirstOrDefault())));
+        void Refuse(List<ValueProblem> problems, string reason) => ValueCheckReader.Refuse(problems, reason, properties.Length == 1 ? null : parameter);
 
-        AttributeData? Find(string? name) => name is null
-            ? null
-            : AttributeSchema.Find(parameter, name) ?? AttributeSchema.Find(property, name) ?? AttributeSchema.Find(type, name);
+        AttributeData? Find(string? name)
+        {
+            if (name is null)
+            {
+                return null;
+            }
+
+            if ((AttributeSchema.Find(parameter, name) ?? AttributeSchema.Find(property, name)) is { } own)
+            {
+                return own;
+            }
+
+            // With several values, only the default of the type can be meant.
+            return properties.Length == 1 ? AttributeSchema.Find(type, name) : null;
+        }
 
         AttributeData? Text(string? name)
         {
             var found = Find(name);
             if (found is not null && !member.IsText)
             {
-                Refuse($"[{MetadataName.ShortAttribute(name!)}] is only for text");
+                Refuse(problems, $"[{MetadataName.ShortAttribute(name!)}] is only for text");
                 return null;
             }
 
             return found;
-        }
-
-        string Free(string name)
-        {
-            while (type.MemberNames.Contains(name) || name == type.Name)
-            {
-                name += "1";
-            }
-
-            return name;
-        }
-
-        IEnumerable<string> Methods(string? name, string nullable)
-        {
-            if (name is null)
-            {
-                yield break;
-            }
-
-            foreach (var found in type.GetMembers().OfType<IMethodSymbol>().Where(found => AttributeSchema.Has(found, name)))
-            {
-                var normalizes = nullable.Length == 0;
-                var bare = member.JsonType.Replace("global::", "");
-                var camel = char.ToLowerInvariant(property.Name[0]) + property.Name.Substring(1);
-                if (found is not { IsStatic: true, IsGenericMethod: false, Parameters.Length: 1 }
-                    || found.Parameters[0].RefKind is not (RefKind.None or RefKind.In)
-                    || !SymbolEqualityComparer.Default.Equals(found.Parameters[0].Type, property.Type)
-                    || (normalizes ? !SymbolEqualityComparer.Default.Equals(found.ReturnType, property.Type)
-                        : found.ReturnType.SpecialType != SpecialType.System_String))
-                {
-                    Refuse($"'{found.Name}' has to look like 'static {(normalizes ? bare : "string?")} {found.Name}({bare} {camel})'", found);
-                }
-                else if (!string.Equals(found.Parameters[0].Name, property.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    Refuse($"the parameter of '{found.Name}' names the value, so it has to be '{camel}', not '{found.Parameters[0].Name}'", found);
-                }
-                else
-                {
-                    yield return InCode(found.Name);
-                }
-            }
         }
 
         void ReadLength(AttributeData attribute)
@@ -198,18 +267,16 @@ internal sealed record ValueCheck(
         void ReadRange(AttributeData attribute)
         {
             var (min, max) = Bounds(attribute);
-            var number = property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-                ? nullable.TypeArguments[0].SpecialType
-                : property.Type.SpecialType;
+            var number = underlying.SpecialType;
             if (number is < SpecialType.System_SByte or > SpecialType.System_Double)
             {
-                Refuse($"[{MetadataName.ShortAttribute(names.Range!)}] is only for numbers");
+                Refuse(problems, $"[{MetadataName.ShortAttribute(names.Range!)}] is only for numbers");
                 return;
             }
 
             if ((min is not null && Literal(min, number) is null) || (max is not null && Literal(max, number) is null))
             {
-                Refuse($"the range doesn't fit '{property.Type.ToDisplayString()}'");
+                Refuse(problems, $"the range doesn't fit '{property.Type.ToDisplayString()}'");
                 return;
             }
 
@@ -236,7 +303,7 @@ internal sealed record ValueCheck(
             var max = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("max", StringComparison.OrdinalIgnoreCase)).Value;
             if (min is null && max is null)
             {
-                Refuse($"[{MetadataName.ShortAttribute(MetadataName.Of(attribute.AttributeClass!))}] needs a number whose name starts with 'min' or 'max'");
+                Refuse(problems, $"[{MetadataName.ShortAttribute(MetadataName.Of(attribute.AttributeClass!))}] needs a number whose name starts with 'min' or 'max'");
             }
 
             return (min, max);
@@ -246,7 +313,7 @@ internal sealed record ValueCheck(
         {
             if (Arguments(attribute).Select(static argument => argument.Value).OfType<string>().FirstOrDefault() is not { } text)
             {
-                Refuse($"[{MetadataName.ShortAttribute(names.Pattern!)}] needs a regular expression");
+                Refuse(problems, $"[{MetadataName.ShortAttribute(names.Pattern!)}] needs a regular expression");
                 return null;
             }
 
@@ -256,7 +323,7 @@ internal sealed record ValueCheck(
             }
             catch (ArgumentException error)
             {
-                Refuse($"the pattern isn't a regular expression: {error.Message}");
+                Refuse(problems, $"the pattern isn't a regular expression: {error.Message}");
                 return null;
             }
 
@@ -286,12 +353,67 @@ internal sealed record ValueCheck(
 
             if (allowed.Count == 0)
             {
-                Refuse($"[{MetadataName.ShortAttribute(names.Characters!)}] allows no character");
+                Refuse(problems, $"[{MetadataName.ShortAttribute(names.Characters!)}] allows no character");
                 return null;
             }
 
             return string.Join(" || ", allowed);
         }
+    }
+
+    // False is an answer, and so is an enum's member for 0. A type that allows its default says so itself.
+    private static bool HasMeaningfulDefault(ITypeSymbol value, ValueChecks names) =>
+        value.SpecialType == SpecialType.System_Boolean
+        || (value.TypeKind == TypeKind.Enum && value.GetMembers().OfType<IFieldSymbol>()
+            .Any(static field => field.HasConstantValue && Convert.ToDecimal(field.ConstantValue, CultureInfo.InvariantCulture) == 0))
+        || (names.AllowDefault is { } name && AttributeSchema.Has(value, name));
+
+    private static ITypeSymbol Underlying(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
+
+    private static void Refuse(List<ValueProblem> problems, string reason, ISymbol? at = null) => problems.Add(new ValueProblem(
+        ValueCheck.What, reason, at is null ? null : LocationInfo.From(at.Locations.FirstOrDefault())));
+
+    // The marked methods by the name of the value that they are for.
+    private static ILookup<string, string> Methods(
+        INamedTypeSymbol type, IPropertySymbol[] properties, string? name, bool normalizes, List<ValueProblem> problems)
+    {
+        var methods = new List<(string Value, string Method)>();
+        foreach (var found in type.GetMembers().OfType<IMethodSymbol>())
+        {
+            if (name is null || AttributeSchema.Find(found, name) is not { } attribute)
+            {
+                continue;
+            }
+
+            var named = Arguments(attribute).Select(static argument => argument.Value).OfType<string>().FirstOrDefault();
+            var meant = named ?? found.Parameters.FirstOrDefault()?.Name;
+            var property = properties.FirstOrDefault(candidate => string.Equals(candidate.Name, meant, StringComparison.OrdinalIgnoreCase));
+            var example = property ?? properties[0];
+            var value = Underlying(example.Type);
+            if (found is not { IsStatic: true, IsGenericMethod: false, Parameters.Length: 1 }
+                || found.Parameters[0].RefKind is not (RefKind.None or RefKind.In)
+                || (property is not null && !SymbolEqualityComparer.Default.Equals(found.Parameters[0].Type, value))
+                || (normalizes ? !SymbolEqualityComparer.Default.Equals(found.ReturnType, found.Parameters[0].Type)
+                    : found.ReturnType.SpecialType != SpecialType.System_String))
+            {
+                var bare = value.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString();
+                Refuse(problems, $"'{found.Name}' has to look like 'static {(normalizes ? bare : "string?")} {found.Name}({bare} {Camel(example.Name)})'", found);
+            }
+            else if (property is null)
+            {
+                var possible = string.Join(" or ", properties.Select(static candidate => $"'{Camel(candidate.Name)}'"));
+                Refuse(problems, named is null
+                    ? $"the parameter of '{found.Name}' names the value, so it has to be {possible}, not '{meant}'"
+                    : $"'{found.Name}' is for '{named}', which isn't a value of the type", found);
+            }
+            else
+            {
+                methods.Add((property.Name, InCode(found.Name)));
+            }
+        }
+
+        return methods.ToLookup(static method => method.Value, static method => method.Method, StringComparer.Ordinal);
     }
 
     private static IEnumerable<(string Name, object? Value)> Arguments(AttributeData attribute) =>
