@@ -444,7 +444,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Invariant` | Marks a method that checks several values together, see below | |
 | `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
 | `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
-| `Pattern` | A regular expression that the whole text has to match | The first text |
+| `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule` | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `Format` | Sets the default format of `ToString`, with one value | The first text |
 | `DisableTrim` | Keeps white space around text | |

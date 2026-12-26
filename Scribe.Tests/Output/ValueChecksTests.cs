@@ -162,6 +162,14 @@ public class ValueChecksTests
             .ShouldBe(error is null ? [] : [$"'A' can't get a comparison: {error}"]);
 
     [Fact]
+    public void A_pattern_builds_no_code_at_run_time() =>
+        string.Concat(new TestProject("#nullable enable\n" + Attributes + "[Thing, Pattern(\"a\")] partial record struct A(string Value);")
+            .Generate(new Generator()).AssertCompiles().Result.GeneratedTrees)
+            .ShouldSatisfyAllConditions(
+                static code => code.ShouldContain("RegexOptions.CultureInvariant"),
+                static code => code.ShouldNotContain("RegexOptions.Compiled"));
+
+    [Fact]
     public void A_wrong_pattern_is_an_error() =>
         new TestProject("#nullable enable\n" + Attributes + "[Thing, Pattern(\"(\")] partial record struct A(string Value);")
             .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()

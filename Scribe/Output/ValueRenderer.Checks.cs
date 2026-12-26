@@ -103,7 +103,7 @@ internal sealed partial class ValueRenderer
                 {
                     public static readonly global::System.Text.RegularExpressions.@Regex Whole = new(
                         {{check.Pattern}},
-                        global::System.Text.RegularExpressions.@RegexOptions.Compiled | global::System.Text.RegularExpressions.@RegexOptions.CultureInvariant);
+                        global::System.Text.RegularExpressions.@RegexOptions.CultureInvariant);
                 }
                 """);
         }
