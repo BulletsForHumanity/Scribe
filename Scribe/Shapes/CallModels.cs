@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -58,14 +59,14 @@ public sealed class CallModels<TModel>
 
     /// <summary>The model of every matching call in this project, for a generator.</summary>
     /// <remarks>
-    ///     Output that depends on the models alone stays cached until one of them changes. Calls that the compiler adds,
-    ///     such as <c>Add</c> for a collection initializer, aren't included.
+    ///     In <c>app.Map("/a").Map("/b")</c>, the first call comes first. Output that depends on the models alone
+    ///     stays cached until one of them changes. Calls that the compiler adds, such as <c>Add</c> for a
+    ///     collection initializer, aren't included.
     /// </remarks>
     public IncrementalValuesProvider<TModel> ToProvider(IncrementalGeneratorInitializationContext context) =>
         context.SyntaxProvider
-            .CreateSyntaxProvider((node, _) => node is InvocationExpressionSyntax call && MayMatch(call), Read)
-            .Where(static found => found.HasValue)
-            .Select(static (found, _) => found.Value!);
+            .CreateSyntaxProvider((node, _) => node is InvocationExpressionSyntax call && MayMatch(call) && !IsContinued(call), ReadChain)
+            .SelectMany(static (found, _) => found);
 
     /// <summary>
     ///     The models of <see cref="ToProvider"/> as one value without duplicates, for output that lists all of them.
@@ -88,20 +89,63 @@ public sealed class CallModels<TModel>
         return name is null || _rules.MemberNames.All(pattern => pattern.IsMatch(name) || pattern.IsMatch(nameof(Action.Invoke)));
     }
 
-    private Optional<TModel> Read(GeneratorSyntaxContext context, CancellationToken cancellation)
+    // In a chain, the last call contains the others, so Roslyn finds it first. It is read together with them instead.
+    private bool IsContinued(InvocationExpressionSyntax call)
     {
-        var model = context.SemanticModel;
-        if (model.GetOperation(context.Node, cancellation) is not IInvocationOperation call)
+        for (ExpressionSyntax inner = call; inner.Parent is ExpressionSyntax outer && StartOf(outer) == inner; inner = outer)
+        {
+            if (outer is InvocationExpressionSyntax next && MayMatch(next))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ExpressionSyntax? StartOf(ExpressionSyntax expression) =>
+        expression switch
+        {
+            InvocationExpressionSyntax call => call.Expression,
+            MemberAccessExpressionSyntax access => access.Expression,
+            ElementAccessExpressionSyntax access => access.Expression,
+            ParenthesizedExpressionSyntax inner => inner.Expression,
+            PostfixUnaryExpressionSyntax notNull => notNull.Operand,
+            AwaitExpressionSyntax awaited => awaited.Expression,
+            CastExpressionSyntax cast => cast.Expression,
+            _ => null,
+        };
+
+    private EquatableArray<TModel> ReadChain(GeneratorSyntaxContext context, CancellationToken cancellation)
+    {
+        var models = new List<TModel>();
+        for (var code = (ExpressionSyntax?)context.Node; code is not null; code = StartOf(code))
+        {
+            if (code is InvocationExpressionSyntax call && MayMatch(call) && Read(call, context.SemanticModel, cancellation) is { HasValue: true } found)
+            {
+                models.Add(found.Value);
+            }
+        }
+
+        models.Reverse();
+        return EquatableArray.From(models);
+    }
+
+    private Optional<TModel> Read(InvocationExpressionSyntax syntax, SemanticModel model, CancellationToken cancellation)
+    {
+        if (model.GetOperation(syntax, cancellation) is not IInvocationOperation call)
         {
             return default;
         }
 
-        var container = model.GetEnclosingSymbol(context.Node.SpanStart, cancellation);
+        var container = model.GetEnclosingSymbol(syntax.SpanStart, cancellation);
         while (container is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
         {
             container = container.ContainingSymbol;
         }
 
+        // The initializer of a property belongs to its hidden field.
+        container = (container as IFieldSymbol)?.AssociatedSymbol ?? container;
         var usage = new Usage(call, model.Compilation, container ?? model.Compilation.GlobalNamespace, cancellation);
         return _rules.Matches(usage) ? _create(new CallMatch(usage)) : default(Optional<TModel>);
     }

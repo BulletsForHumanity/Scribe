@@ -41,6 +41,26 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
 {
     private static readonly ConditionalWeakTable<Compilation, HashSet<string>> s_aliases = new();
 
+    // What a keyword stands for: string is also written String.
+    private static readonly Dictionary<SyntaxKind, string> s_keywords = new()
+    {
+        [SyntaxKind.BoolKeyword] = nameof(Boolean),
+        [SyntaxKind.ByteKeyword] = nameof(Byte),
+        [SyntaxKind.SByteKeyword] = nameof(SByte),
+        [SyntaxKind.ShortKeyword] = nameof(Int16),
+        [SyntaxKind.UShortKeyword] = nameof(UInt16),
+        [SyntaxKind.IntKeyword] = nameof(Int32),
+        [SyntaxKind.UIntKeyword] = nameof(UInt32),
+        [SyntaxKind.LongKeyword] = nameof(Int64),
+        [SyntaxKind.ULongKeyword] = nameof(UInt64),
+        [SyntaxKind.FloatKeyword] = nameof(Single),
+        [SyntaxKind.DoubleKeyword] = nameof(Double),
+        [SyntaxKind.DecimalKeyword] = nameof(Decimal),
+        [SyntaxKind.CharKeyword] = nameof(Char),
+        [SyntaxKind.StringKeyword] = nameof(String),
+        [SyntaxKind.ObjectKeyword] = nameof(Object),
+    };
+
     internal TypeUseShape(UsageRules rules)
         : base(rules)
     {
@@ -80,14 +100,17 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     private static bool IsWrittenLikeItsName(string name) =>
         name.IndexOfAny(['<', '(', '?', '[']) < 0 && SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None;
 
-    private static UsageSyntax SyntaxFor(ImmutableHashSet<string>? names) =>
-        new(ImmutableArray.Create(SyntaxKind.IdentifierName, SyntaxKind.GenericName, SyntaxKind.PredefinedType), context => Read(context, names));
+    private static UsageSyntax SyntaxFor(ImmutableHashSet<string>? names)
+    {
+        var kinds = ImmutableArray.Create(SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        return new(names?.Overlaps(s_keywords.Values) == false ? kinds : kinds.Add(SyntaxKind.PredefinedType), context => Read(context, names));
+    }
 
     private static Usage? Read(SyntaxNodeAnalysisContext context, ImmutableHashSet<string>? names)
     {
         var name = (TypeSyntax)context.Node;
-        if (!CanNameType(name)
-            || (names is not null && !IsOneOf(name, names, context.Compilation, context.CancellationToken))
+        if ((names is not null && !IsOneOf(name, names, context.Compilation, context.CancellationToken))
+            || !CanNameType(name)
             || TypeOf(name, context.SemanticModel, context.CancellationToken) is not { } type)
         {
             return null;
@@ -119,14 +142,14 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     {
         if (name is not SimpleNameSyntax simple)
         {
-            // string is System.String. There are few of these, and looking them up is cheap.
-            return true;
+            return name is PredefinedTypeSyntax keyword && s_keywords.TryGetValue(keyword.Keyword.Kind(), out var meant) && names.Contains(meant);
         }
 
         var text = simple.Identifier.ValueText;
         return names.Contains(text)
             || (name.Parent is AttributeSyntax or QualifiedNameSyntax { Parent: AttributeSyntax } && names.Contains(text + "Attribute"))
-            || text is "nint" or "nuint"
+            || (text == "nint" && names.Contains(nameof(IntPtr)))
+            || (text == "nuint" && names.Contains(nameof(UIntPtr)))
             || s_aliases.GetValue(compilation, found => AliasesIn(found, cancellation)).Contains(text);
     }
 

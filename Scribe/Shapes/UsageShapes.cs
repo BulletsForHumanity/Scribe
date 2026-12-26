@@ -439,12 +439,27 @@ public sealed class CallShape : MemberUsageShape<IInvocationOperation, CallShape
 
     /// <summary>
     ///     Look only at calls whose result nobody uses. <c>_ = Save();</c> uses it, because it says so. A
-    ///     <c>void</c> call has no result.
+    ///     <c>void</c> call has no result. <c>await SaveAsync();</c> ignores what the task returns, if it returns something.
     /// </summary>
     public CallShape Ignored() => With(static usage =>
         !((IInvocationOperation)usage.Operation).TargetMethod.ReturnsVoid
-        && usage.Operation.Parent is IExpressionStatementOperation
-            or IConditionalAccessOperation { Parent: IExpressionStatementOperation });
+        && !IsConfigureAwait(usage.Operation)
+        && IsIgnored(usage.Operation));
+
+    private static bool IsIgnored(IOperation result) =>
+        result.Parent switch
+        {
+            IExpressionStatementOperation => true,
+            // In a?.B?.Save(), one is inside the other.
+            IConditionalAccessOperation access => access.WhenNotNull == result && IsIgnored(access),
+            IAwaitOperation { Type.SpecialType: not SpecialType.System_Void } awaited => IsIgnored(awaited),
+            // Says how to wait. The result is that of the call before it.
+            IInvocationOperation configured when IsConfigureAwait(configured) => configured.Instance == result && IsIgnored(configured),
+            _ => false,
+        };
+
+    private static bool IsConfigureAwait(IOperation operation) =>
+        operation is IInvocationOperation { TargetMethod.Name: nameof(System.Threading.Tasks.Task.ConfigureAwait), Instance: not null };
 }
 
 /// <summary>Describes code that passes a method on without calling it, such as <c>Action save = store.Save</c>.</summary>

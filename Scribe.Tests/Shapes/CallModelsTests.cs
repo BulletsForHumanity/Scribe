@@ -22,9 +22,11 @@ public sealed class CallModelsTests
     private static readonly CallShape s_map = Stencil.Calls().On("Shop.Router").Named("^Map");
 
     [Theory]
-    [InlineData("class C { void M(Router r) { r.Map(\"a\", () => 1).Map(\"b\", M); r.Skip(\"c\"); } }", "M:b", "M:a")]
+    [InlineData("class C { void M(Router r) { r.Map(\"a\", () => 1).Map(\"b\", M); r.Skip(\"c\"); } }", "M:a", "M:b")]
     [InlineData("class C { void M(Router? r) { r?.Map(\"a\", () => 1); r!.MapAll(\"b\"); Extensions.MapAll(r, \"c\"); } }", "M:a", "M:b", "M:c")]
     [InlineData("class C { object _a = new Router().Map(\"a\", () => 1); object B => new Router().Map(\"b\", () => 1); }", "_a:a", "get_B:b")]
+    [InlineData("class C { void M(Router? r) { (r!.Map(\"a\", M)!).MapAll(\"b\")?.Map(\"c\", () => r.MapAll(\"d\").MapAll(\"e\")).ToString()!.Trim(); } }", "M:a", "M:b", "M:c", "M:d", "M:e")]
+    [InlineData("class C { object A { get; } = new Router().Map(\"a\", () => 1); }", "A:a")]
     [InlineData("class C { void M(Router r) { Action a = () => { L(); void L() => r.Map(\"a\", () => 1); }; } }", "M:a")]
     [InlineData("class C { void M(Other o) => o.Map(\"a\"); } class Other { public void Map(string path) { } }")]
     [InlineData("partial class C { void M(Router r) => r.Map(\"a\", () => 1); } partial class C { void N(Router r) => r.Map(\"a\", () => 1); }", "M:a", "N:a")]
@@ -63,7 +65,7 @@ public sealed class CallModelsTests
     [Fact]
     public void The_list_has_every_model_once() =>
         Collected(new CallGenerator(s_map, collected: true), "class C { void M(Router r) => r.Map(\"b\", () => 1).Map(\"a\", () => 1).Map(\"b\", () => 1); }")
-            .ShouldBe(["M:b", "M:a"], ignoreOrder: true);
+            .ShouldBe(["M:b", "M:a"]);
 
     [Theory]
     [InlineData(false)]

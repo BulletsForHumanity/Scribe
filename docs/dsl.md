@@ -337,7 +337,7 @@ public static readonly LambdaShape LostError =
     Stencil.Lambdas().Async().ReturningVoid().MustNotExist("SHOP1018");
 ```
 
-`Ignored()` finds calls whose result nobody uses. `_ = Save();` counts as using it.
+`Ignored()` finds calls whose result nobody uses. `_ = Save();` counts as using it, `await SaveAsync();` doesn't, unless the task has no result.
 
 | Rule | Means |
 | --- | --- |
@@ -382,8 +382,9 @@ public static readonly TypeUseShape OldList =
 ```
 
 - **Every name counts for itself.** `List<Order>` uses `List` and `Order`.
-- **Only what is written counts.** `var`, and a value that merely has the type, don't. Neither do documentation comments.
-- **`Of` with names is fast**, because Scribe skips every other name without looking it up. `Of(shape)`, and `Matching` without `Of`, have to look up every name in the project.
+- **Only what is written counts.** `var`, and a value that merely has the type, don't. Neither do documentation comments, `int?` for `Nullable<int>` or `(int, int)` for `ValueTuple`.
+- **A `using` is outside of every type**, also when it stands in a namespace. So `NotInside` with a type shape doesn't exclude it.
+- **`Of` with names is fast**, because Scribe skips every other name without looking it up. For types with a keyword, such as `string`, it looks up that keyword too. `Of(shape)`, and `Matching` without `Of`, have to look up every name in the project.
 
 In `Matching`, `Check` and `CheckEach`, you get the `Type` with its type arguments, and the `Syntax` for the place:
 
@@ -493,9 +494,9 @@ public sealed class RouteGenerator : IIncrementalGenerator
 }
 ```
 
-`found.Call` is the call with its arguments, and `found.Container` the member it is in. `ToCollectedProvider` lists equal models once.
+`found.Call` is the call with its arguments, and `found.Container` the member it is in. `ToCollectedProvider` lists equal models once. In a chain such as `app.Map("/a").Map("/b")`, the first call comes first.
 
-Always add `Named`. The meaning of a call can depend on any file, so Scribe has to look at the calls again after every edit, and the name lets it skip most of them.
+Always add `Named`. The meaning of a call can depend on any file, so Scribe has to look at the calls again after every edit, and the name lets it skip most of them. Reading one call takes Roslyn about a third of a millisecond, so a name that thousands of calls share still makes typing slower.
 
 ### Speed
 
