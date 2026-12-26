@@ -104,6 +104,37 @@ public class UsageShapeTests
             """);
 
     [Fact]
+    public Task Awaiting_a_call_does_not_use_its_result() =>
+        Check(
+            Stencil.Calls().On("Shop.Api").Ignored().MustNotExist("T1"),
+            """
+            namespace Shop
+            {
+                class Api
+                {
+                    public Api Next => this; public bool Save() => true;
+                    public System.Threading.Tasks.Task<bool> SaveAsync() => null!; public System.Threading.Tasks.Task RunAsync() => null!;
+                }
+            }
+            class A
+            {
+                async System.Threading.Tasks.Task M(Shop.Api a)
+                {
+                    await a.{|T1:SaveAsync|}();
+                    await a.{|T1:SaveAsync|}().ConfigureAwait(false);
+                    a.{|T1:SaveAsync|}();
+                    a.{|T1:SaveAsync|}().ConfigureAwait(false);
+                    a?.Next?.{|T1:Save|}();
+                    await a!.RunAsync();
+                    await a.RunAsync().ConfigureAwait(false);
+                    _ = await a.SaveAsync();
+                    if (await a.SaveAsync().ConfigureAwait(false)) { }
+                    a.Next.Save().ToString();
+                }
+            }
+            """);
+
+    [Fact]
     public Task Defaults_can_be_forbidden() =>
         Check(
             Stencil.Defaults().Of("Shop.Money").MustNotExist("T1"),
