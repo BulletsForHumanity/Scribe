@@ -51,6 +51,13 @@ public sealed record ValueChecks
     /// </summary>
     public string? Order { get; init; }
 
+    /// <summary>
+    ///     Other types of the project that generated code makes comparable, such as those of another
+    ///     <see cref="ValueImplementations.Implement"/>. A generator doesn't see what is generated for them, so values
+    ///     of these types would otherwise count as not comparable.
+    /// </summary>
+    public TypeShape? Comparable { get; init; }
+
     /// <summary>How long text can be. Reads the arguments whose names start with <c>min</c> and <c>max</c>.</summary>
     public string? Length { get; init; }
 

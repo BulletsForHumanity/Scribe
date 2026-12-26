@@ -478,6 +478,7 @@ public readonly partial record struct Rental([Order(1, Descending = true)] DateT
 - **It turns off `with`,** which sets one value after the other and would check a half-changed object. The setters become private, so the type changes only through methods like `ExtendTo`.
 - **`Create`, `new` and JSON report everything that is wrong,** with the name of each value.
 - **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
+  If a value can't be compared, the user gets `SCRIBE494`. When another `Implement` makes types comparable, put its shape into `ValueChecks.Comparable`, because generators don't see generated code.
 - **JSON is an object** with a property for each value. It follows the naming policy and `[JsonPropertyName]`.
 - **`Parsing` and `Formatting`** can't be written for several values. Add `WherePossible`, or the user gets an error.
 

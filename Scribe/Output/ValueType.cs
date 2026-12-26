@@ -124,7 +124,10 @@ internal sealed record ValueType(
             }
             else if (members.FirstOrDefault(member => !WillCompare(TypeOf(member))) is { } incomparable)
             {
-                Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
+                // Whoever wrote an order asked for a comparison.
+                Refuse(
+                    ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared",
+                    always: (features & ValueFeatures.Comparison) != 0 && values.Length > 1 && HasOrder(type, checks));
             }
 
             var single = values[0];
@@ -179,12 +182,13 @@ internal sealed record ValueType(
         bool WillCompare(ITypeSymbol value) =>
             CanCompare(value)
             || (checks is not null && (features & ValueFeatures.Comparison) != 0
-                && value is INamedTypeSymbol { TypeKind: not TypeKind.Error } named
+                && WithoutNullable(value) is INamedTypeSymbol { TypeKind: not TypeKind.Error } named
                 && SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly)
                 && !SymbolEqualityComparer.Default.Equals(named, type)
-                && shape.IsMatch(named, compilation)
-                && ValuesOf(named) is { Length: > 0 } inner
-                && (inner.Length == 1 ? CanCompare(TypeOf(inner[0])) : HasOrder(named, checks)));
+                && (checks.Comparable?.IsMatch(named, compilation) == true
+                    || (shape.IsMatch(named, compilation)
+                        && ValuesOf(named) is { Length: > 0 } inner
+                        && (inner.Length == 1 ? CanCompare(TypeOf(inner[0])) : HasOrder(named, checks)))));
 
         void Refuse(ValueFeatures refused, string what, string reason, bool always = false)
         {
@@ -303,15 +307,16 @@ internal sealed record ValueType(
 
     private static bool CanCompare(ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-        {
-            type = nullable.TypeArguments[0];
-        }
-
+        type = WithoutNullable(type);
         return type.TypeKind == TypeKind.Enum
             || (type is ITypeParameterSymbol parameter ? parameter.ConstraintTypes.SelectMany(static found => found.AllInterfaces.Concat([(INamedTypeSymbol)found])) : type.AllInterfaces)
                 .Any(static candidate => MetadataName.Matches(candidate, "System.IComparable`1") || MetadataName.Matches(candidate, "System.IComparable"));
     }
+
+    private static ITypeSymbol WithoutNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
 
     private static bool TakesValue(INamedTypeSymbol type, ITypeSymbol value) =>
         !type.IsAbstract && type.InstanceConstructors.Any(constructor =>

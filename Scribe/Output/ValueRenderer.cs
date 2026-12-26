@@ -241,8 +241,7 @@ internal sealed partial class ValueRenderer(ValueType type)
                 : obj is {{Self}} other ? CompareTo(other)
                 : throw new global::System.@ArgumentException("Expected a value of type '{{Self}}'.", nameof(obj));
             """);
-        // An address can be sorted, but isn't less than another.
-        if (_checks is not { Values.Count: > 1 } && !_written.Any(static written => written.StartsWith("op_LessThan", StringComparison.Ordinal)
+        if (!_written.Any(static written => written.StartsWith("op_LessThan", StringComparison.Ordinal)
             || written.StartsWith("op_GreaterThan", StringComparison.Ordinal)))
         {
             yield return ("", $"""

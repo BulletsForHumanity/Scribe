@@ -35,10 +35,7 @@ internal sealed partial class ValueRenderer
             yield return (CopyConstructor, $$"""
                 {{(checks.IsSealed ? "private" : "protected")}} {{type.Name.Split('<')[0]}}({{Self}}? original)
                 {
-                    if (original is not null)
-                    {
-                        {{checks.Backing}} = original.{{checks.Backing}};
-                    }
+                    {{checks.Backing}} = original is null ? default! : original.{{checks.Backing}};
                 }
                 """);
         }
@@ -400,7 +397,7 @@ internal sealed partial class ValueRenderer
             var bare = $"value.{value.Name}";
             var one = $"writer.WritePropertyName(name{i});\n" + (value.Json switch
             {
-                null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, {bare}, {TypeInfoOf(value)});",
+                null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, {bare}{(value.IsNullable ? "!" : "")}, {TypeInfoOf(value)});",
                 "Boolean" => $"writer.WriteBooleanValue({bare});",
                 "String" or "Guid" or "DateTime" or "DateTimeOffset" => $"writer.WriteStringValue({bare});",
                 _ => $"writer.WriteNumberValue({bare});",

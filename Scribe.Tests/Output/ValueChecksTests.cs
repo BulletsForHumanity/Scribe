@@ -16,6 +16,7 @@ public class ValueChecksTests
         class ThingAttribute : Attribute;
         class RuleAttribute(string? name = null) : Attribute { public string? Name => name; }
         class InvariantAttribute : Attribute;
+        class MadeAttribute : Attribute;
         class OrderAttribute(int position = 0) : Attribute { public int Position => position; public bool Descending { get; set; } }
         class NormalizeAttribute : Attribute;
         class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
@@ -83,7 +84,7 @@ public class ValueChecksTests
     [InlineData("Web(Home()) == \"{\\\"street\\\":\\\"S 1\\\",\\\"line2\\\":null,\\\"zip\\\":{\\\"number\\\":5,\\\"area\\\":\\\"a\\\"}}\" && ReadWeb<Address>(Web(Home()).ToUpperInvariant().Replace(\"NULL\", \"null\")).Zip.Number == 5")]
     [InlineData("(Home() with { Street = \" T \" }).Street == \"T\" && Message<ArgumentException>(() => Home() with { Street = \"\" }) == \"Must not be empty. (Parameter 'Street')\" && Home().Line2 is null")]
     [InlineData("Address.TryCreate(\"a\", \" b\", new(1, \"a\"), out var address) && address.Line2 == \"b\" && (address with { }) == address && Read<Address?>(\"null\") is null")]
-    [InlineData("new Zip(1, \"b\").CompareTo(new Zip(2, \"a\")) > 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"b\")) < 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"a\")) == 0")]
+    [InlineData("new Zip(1, \"b\").CompareTo(new Zip(2, \"a\")) > 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"b\")) < 0 && new Zip(1, \"a\").CompareTo(new Zip(1, \"a\")) == 0 && new Zip(2, \"a\") < new Zip(1, \"a\")")]
     [InlineData("Home().CompareTo(Home() with { Zip = new(6, \"a\") }) > 0 && Home().CompareTo(Home() with { Street = \"T\" }) < 0 && !typeof(IComparable).IsAssignableFrom(typeof(Booking))")]
     // Classes, and what the user wrote.
     [InlineData("new Name(\" a \") == Name.Create(\"a\") && Name.TryCreate(\" a\", out var name) && name.Value == \"a\" && (name with { }).Value == \"a\" && (name with { Value = \" b\" }).Value == \"b\"")]
@@ -146,6 +147,19 @@ public class ValueChecksTests
             (span.End.Character - span.Start.Character).ShouldBe(name.Length);
         }
     }
+
+    [Theory]
+    [InlineData("Made", null)]
+    [InlineData("Made?", null)]
+    [InlineData("Plain", "the type of 'Y' can't be compared")]
+    public void An_order_needs_values_that_can_be_compared(string type, string? error) =>
+        new TestProject("#nullable enable\n" + Attributes + $$"""
+            [Made] readonly partial record struct Made(int Value);
+            record struct Plain;
+            [Thing] partial record struct A([Order] int X, {{type}} Y);
+            """)
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.Select(static found => found.GetMessage(null))
+            .ShouldBe(error is null ? [] : [$"'A' can't get a comparison: {error}"]);
 
     [Fact]
     public void A_wrong_pattern_is_an_error() =>
@@ -257,6 +271,9 @@ public class ValueChecksTests
             }
             """).Generate(new Generator()).AssertCompiles();
         output.Result.Diagnostics.ShouldBeEmpty();
+        output.Compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(static found => found.Severity >= DiagnosticSeverity.Warning && found.Id != "X1" && found.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true)
+            .ShouldBeEmpty();
 
         using var image = new MemoryStream();
         output.Compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success.ShouldBeTrue();
@@ -277,8 +294,11 @@ public class ValueChecksTests
     {
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
+            var made = Stencil.Types().WithAttribute("MadeAttribute");
+            context.Implement(made, ValueFeatures.Comparison);
             var found = context.Implement(Stencil.Types().WithAttribute("ThingAttribute"), features, new ValueChecks
             {
+                Comparable = made,
                 Rule = "RuleAttribute",
                 Invariant = "InvariantAttribute",
                 Order = "OrderAttribute",
