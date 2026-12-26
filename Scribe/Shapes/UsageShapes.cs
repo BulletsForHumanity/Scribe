@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -13,18 +15,15 @@ using Microsoft.CodeAnalysis.Text;
 namespace Scribe;
 
 /// <summary>
-///     Describes something that code does, such as calling a method. <see cref="Stencil.Calls"/>,
-///     <see cref="Stencil.Reads"/> and others start one.
+///     Describes something that code uses, such as a method it calls or a type it names.
+///     <see cref="Stencil.Calls"/>, <see cref="Stencil.TypeUses"/> and others start one.
 /// </summary>
-/// <remarks>
-///     This looks at one place at a time, inside method bodies and initializers. It works in an analyzer
-///     only: a generator that depended on method bodies would run again on every edit.
-/// </remarks>
-/// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
+/// <remarks>This looks at one place at a time.</remarks>
+/// <typeparam name="TUse">What there is to know about one use, such as the compiler's operation for a call.</typeparam>
 /// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
-public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
-    where TOperation : class, IOperation
-    where TSelf : UsageShape<TOperation, TSelf>
+public abstract partial class UsageShape<TUse, TSelf> : RuleSource
+    where TUse : class
+    where TSelf : UsageShape<TUse, TSelf>
 {
     private readonly UsageRules _rules;
 
@@ -41,11 +40,12 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
 
     internal sealed override IEnumerable<UsageRules> Usages => _rules.Checks.IsEmpty ? [] : [_rules];
 
-    private protected TSelf With(Func<Usage, bool> filter, IEnumerable<string>? namedTypes = null) =>
+    private protected TSelf With(Func<Usage, bool> filter, IEnumerable<string>? namedTypes = null, Regex? memberName = null) =>
         Create(_rules with
         {
             Filters = _rules.Filters.Add(filter),
             NamedTypes = _rules.NamedTypes.AddRange(namedTypes ?? []),
+            MemberNames = memberName is null ? _rules.MemberNames : _rules.MemberNames.Add(memberName),
         });
 
     /// <summary>
@@ -65,37 +65,17 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         return With(usage => !usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
     }
 
-    /// <summary>
-    ///     Look only at what the member does whichever way its branches go. It counts when the use is outside of
-    ///     every branch, and also when both sides of an <c>if</c> or every arm of a <c>switch</c> have one.
-    ///     See <see cref="Sometimes"/>.
-    /// </summary>
-    public TSelf Always() => With(static usage => !usage.CanBeSkipped);
-
-    /// <summary>
-    ///     Look only at what the member can also get around, because a branch leaves it out: <c>if</c>,
-    ///     <c>switch</c>, <c>?:</c>, <c>??</c>, <c>?.</c>, <c>&amp;&amp;</c>, <c>||</c> or <c>catch</c>. Uses of
-    ///     the same member or type in the same body count together, so each is either <see cref="Always"/> or
-    ///     <see cref="Sometimes"/>.
-    /// </summary>
-    /// <remarks>
-    ///     A branch that ends in <c>throw</c> doesn't count, and a local function counts where it is called.
-    ///     Otherwise this doesn't follow the flow: loops and lambdas count as if they ran, and an early
-    ///     <c>return</c> doesn't matter.
-    /// </remarks>
-    public TSelf Sometimes() => With(static usage => usage.CanBeSkipped);
-
     /// <summary>Look only at code that passes <paramref name="predicate"/>.</summary>
-    public TSelf Matching(Func<TOperation, bool> predicate) =>
+    public TSelf Matching(Func<TUse, bool> predicate) =>
         predicate is null
             ? throw new ArgumentNullException(nameof(predicate))
-            : With(usage => predicate((TOperation)usage.Operation));
+            : With(usage => predicate((TUse)usage.Subject));
 
     /// <summary>
-    ///     Add your own rule. <paramref name="predicate"/> gets the operation and the member it is in, and
-    ///     returns <see langword="true"/> when it is fine.
+    ///     Add your own rule. <paramref name="predicate"/> gets the use and the member it is in, and returns
+    ///     <see langword="true"/> when it is fine.
     /// </summary>
-    /// <param name="predicate">Whether the operation satisfies the rule.</param>
+    /// <param name="predicate">Whether the use satisfies the rule.</param>
     /// <param name="id">Diagnostic ID.</param>
     /// <param name="title">One-line title.</param>
     /// <param name="message">
@@ -104,7 +84,7 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
     /// </param>
     /// <param name="severity">Severity.</param>
     public TSelf Check(
-        Func<TOperation, ISymbol, bool> predicate,
+        Func<TUse, ISymbol, bool> predicate,
         string id,
         string title,
         string message,
@@ -112,9 +92,61 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         predicate is null
             ? throw new ArgumentNullException(nameof(predicate))
             : Add(null, severity, new DiagnosticSpec(id, title, message), usage =>
-                predicate((TOperation)usage.Operation, usage.Container)
+                predicate((TUse)usage.Subject, usage.Container)
                     ? null
                     : Finding(usage.Name, Wording.NameOf(usage.Container), usage.Owner));
+
+    /// <summary>
+    ///     Add your own rule that returns what is wrong. Each finding is reported, with its own message
+    ///     and location.
+    /// </summary>
+    /// <typeparam name="TFinding">What the search returns, such as a type argument.</typeparam>
+    /// <param name="find">Returns everything wrong with the use, or nothing.</param>
+    /// <param name="id">Diagnostic ID.</param>
+    /// <param name="title">One-line title.</param>
+    /// <param name="message">Message for <paramref name="messageArgs"/>.</param>
+    /// <param name="messageArgs">Builds the message arguments from the use and one finding.</param>
+    /// <param name="severity">Severity.</param>
+    /// <param name="location">Where a finding is, or <see langword="null"/> for the use itself.</param>
+    /// <param name="customFixTag">Tag of the code fix registered for this rule, if any.</param>
+    /// <param name="properties">Data for that code fix.</param>
+    public TSelf CheckEach<TFinding>(
+        Func<TUse, IEnumerable<TFinding>> find,
+        string id,
+        string title,
+        string message,
+        Func<TUse, TFinding, EquatableArray<string>> messageArgs,
+        DiagnosticSeverity severity = DiagnosticSeverity.Warning,
+        Func<TFinding, Location?>? location = null,
+        string? customFixTag = null,
+        Func<TUse, TFinding, ImmutableDictionary<string, string?>>? properties = null)
+    {
+        if (find is null)
+        {
+            throw new ArgumentNullException(nameof(find));
+        }
+
+        if (messageArgs is null)
+        {
+            throw new ArgumentNullException(nameof(messageArgs));
+        }
+
+        return AddEach(null, severity, new DiagnosticSpec(id, title, message), usage =>
+        {
+            var use = (TUse)usage.Subject;
+            return CheckFinding.From(
+                    find(use),
+                    finding => messageArgs(use, finding),
+                    properties is null ? null : finding => properties(use, finding),
+                    location)
+                .Select(finding => customFixTag is null ? finding : finding with
+                {
+                    Properties = (finding.Properties ?? ImmutableDictionary<string, string?>.Empty)
+                        .SetItem("fixKind", nameof(FixKind.Custom))
+                        .SetItem("customFixTag", customFixTag),
+                });
+        });
+    }
 
     private TSelf Forbidden(DiagnosticSpec? spec, DiagnosticSeverity severity) =>
         Add(spec, severity, new DiagnosticSpec("SCRIBE401", "Forbidden code", "'{0}' must not be " + Verb + " here"),
@@ -211,6 +243,14 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
         DiagnosticSeverity severity,
         DiagnosticSpec defaults,
         Func<Usage, CheckFinding?> judge,
+        RelationLinks[]? declaredBy = null) =>
+        AddEach(spec, severity, defaults, usage => judge(usage) is { } finding ? [finding] : [], declaredBy);
+
+    private TSelf AddEach(
+        DiagnosticSpec? spec,
+        DiagnosticSeverity severity,
+        DiagnosticSpec defaults,
+        Func<Usage, IEnumerable<CheckFinding>> judge,
         RelationLinks[]? declaredBy = null)
     {
         var diagnostic = RuleIds.Resolve(spec, defaults, severity);
@@ -235,10 +275,44 @@ public abstract partial class UsageShape<TOperation, TSelf> : RuleSource
             : places.Select(static place => place.Definition).ToArray();
 }
 
+/// <summary>Describes something that code does, such as calling a method.</summary>
+/// <remarks>This looks inside method bodies and initializers.</remarks>
+/// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
+/// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
+public abstract class OperationShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+    where TOperation : class, IOperation
+    where TSelf : OperationShape<TOperation, TSelf>
+{
+    private protected OperationShape(UsageRules rules)
+        : base(rules)
+    {
+    }
+
+    /// <summary>
+    ///     Look only at what the member does whichever way its branches go. It counts when the use is outside of
+    ///     every branch, and also when both sides of an <c>if</c> or every arm of a <c>switch</c> have one.
+    ///     See <see cref="Sometimes"/>.
+    /// </summary>
+    public TSelf Always() => With(static usage => !usage.CanBeSkipped);
+
+    /// <summary>
+    ///     Look only at what the member can also get around, because a branch leaves it out: <c>if</c>,
+    ///     <c>switch</c>, <c>?:</c>, <c>??</c>, <c>?.</c>, <c>&amp;&amp;</c>, <c>||</c> or <c>catch</c>. Uses of
+    ///     the same member or type in the same body count together, so each is either <see cref="Always"/> or
+    ///     <see cref="Sometimes"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A branch that ends in <c>throw</c> doesn't count, and a local function counts where it is called.
+    ///     Otherwise this doesn't follow the flow: loops and lambdas count as if they ran, and an early
+    ///     <c>return</c> doesn't matter.
+    /// </remarks>
+    public TSelf Sometimes() => With(static usage => usage.CanBeSkipped);
+}
+
 /// <summary>Describes code that uses a member, such as a call of a method.</summary>
 /// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
 /// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
-public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+public abstract class MemberUsageShape<TOperation, TSelf> : OperationShape<TOperation, TSelf>
     where TOperation : class, IOperation
     where TSelf : MemberUsageShape<TOperation, TSelf>
 {
@@ -304,7 +378,7 @@ public abstract class MemberUsageShape<TOperation, TSelf> : UsageShape<TOperatio
     public TSelf Named(string pattern)
     {
         var regex = Shape.ValidPattern(pattern);
-        return With(usage => regex.IsMatch(usage.Member!.Name));
+        return With(usage => regex.IsMatch(usage.Member!.Name), memberName: regex);
     }
 
     private protected TSelf OfMember(Shape member)
@@ -339,6 +413,25 @@ public sealed class CallShape : MemberUsageShape<IInvocationOperation, CallShape
 
     /// <summary>Look only at calls of a method that matches <paramref name="method"/>.</summary>
     public CallShape Of(MethodShape method) => OfMember(method);
+
+    /// <summary>Build a model from every matching call, for a generator. An analyzer doesn't need one.</summary>
+    /// <remarks>
+    ///     A generator has to look at these calls again after every edit, because their meaning can depend on any
+    ///     file. Add <c>Named</c>, so that it can skip all others by their name alone.
+    /// </remarks>
+    /// <example>
+    ///     <code>
+    ///         CallModels&lt;string&gt; routes = Stencil.Calls().On("Shop.Router").Named("^Map$")
+    ///             .Select(static found =&gt; found.Call.Arguments[0].Value.ConstantValue.Value as string ?? "");
+    ///     </code>
+    /// </example>
+    /// <typeparam name="TModel">
+    ///     Has to compare by value. Hold strings and <see cref="EquatableArray{T}"/>, never a symbol, an operation or a
+    ///     syntax node.
+    /// </typeparam>
+    public CallModels<TModel> Select<TModel>(CallSelector<TModel> selector)
+        where TModel : IEquatable<TModel> =>
+        new(Rules, selector ?? throw new ArgumentNullException(nameof(selector)));
 }
 
 /// <summary>Describes code that passes a method on without calling it, such as <c>Action save = store.Save</c>.</summary>
@@ -380,7 +473,7 @@ public sealed class AccessShape : MemberUsageShape<IMemberReferenceOperation, Ac
 /// <summary>Describes code that uses a type, such as creating an object of it.</summary>
 /// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
 /// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
-public abstract class TypeUsageShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+public abstract class TypeUsageShape<TOperation, TSelf> : OperationShape<TOperation, TSelf>
     where TOperation : class, IOperation
     where TSelf : TypeUsageShape<TOperation, TSelf>
 {
@@ -445,7 +538,7 @@ public sealed class TypeOfShape : TypeUsageShape<ITypeOfOperation, TypeOfShape>
 }
 
 /// <summary>Describes <c>await</c>, including <c>await foreach</c> and <c>await using</c>.</summary>
-public sealed class AwaitShape : UsageShape<IOperation, AwaitShape>
+public sealed class AwaitShape : OperationShape<IOperation, AwaitShape>
 {
     internal AwaitShape(UsageRules rules)
         : base(rules)
@@ -460,7 +553,7 @@ public sealed class AwaitShape : UsageShape<IOperation, AwaitShape>
 /// <summary>Describes a function inside a method: a lambda or a local function.</summary>
 /// <typeparam name="TOperation">The compiler's operation for it.</typeparam>
 /// <typeparam name="TSelf">The shape itself, so that calls can be chained.</typeparam>
-public abstract partial class FunctionShape<TOperation, TSelf> : UsageShape<TOperation, TSelf>
+public abstract partial class FunctionShape<TOperation, TSelf> : OperationShape<TOperation, TSelf>
     where TOperation : class, IOperation
     where TSelf : FunctionShape<TOperation, TSelf>
 {
@@ -537,6 +630,9 @@ internal sealed record UsageRules(
     /// <summary>Every type that a filter names.</summary>
     public ImmutableArray<string> NamedTypes { get; init; } = ImmutableArray<string>.Empty;
 
+    /// <summary>The patterns for the name of the member, which a generator can check before it asks for symbols.</summary>
+    public ImmutableArray<Regex> MemberNames { get; init; } = ImmutableArray<Regex>.Empty;
+
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
     public string? FirstRuleId { get; init; }
 
@@ -545,55 +641,85 @@ internal sealed record UsageRules(
     public static UsageRules For(OperationKind[] kinds, Func<Usage, bool> includes, Assembly author) =>
         new(ImmutableArray.Create(kinds), ImmutableArray.Create(includes), ImmutableArray<UsageCheck>.Empty) { FirstRuleId = RuleIds.Of(author) };
 
-    public void Analyze(OperationAnalysisContext context)
+    /// <summary>For uses that aren't operations: the syntax to look at, and what it uses, if anything.</summary>
+    public UsageSyntax? Syntax { get; init; }
+
+    public void Register(AnalysisContext context)
     {
-        var usage = new Usage(context);
-        if (!Filters.All(filter => filter(usage)))
+        if (Syntax is { } syntax)
+        {
+            context.RegisterSyntaxNodeAction(
+                ctx =>
+                {
+                    if (syntax.Read(ctx) is { } usage)
+                    {
+                        Analyze(usage, ctx.ReportDiagnostic);
+                    }
+                },
+                syntax.Kinds);
+            return;
+        }
+
+        context.RegisterOperationAction(
+            ctx => Analyze(new Usage(ctx.Operation, ctx.Compilation, ctx.ContainingSymbol, ctx.CancellationToken), ctx.ReportDiagnostic), Kinds);
+    }
+
+    public bool Matches(Usage usage) => Filters.All(filter => filter(usage));
+
+    private void Analyze(Usage usage, Action<Diagnostic> report)
+    {
+        if (!Matches(usage))
         {
             return;
         }
 
         foreach (var check in Checks)
         {
-            if (check.Judge(usage) is { } finding)
+            foreach (var finding in check.Judge(usage))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    check.Descriptor, usage.Location, finding.Properties, finding.MessageArgs.Cast<object?>().ToArray()));
+                report(Diagnostic.Create(
+                    check.Descriptor, finding.Location ?? usage.Location, finding.Properties, finding.MessageArgs.Cast<object?>().ToArray()));
             }
         }
     }
 }
 
 /// <summary>One rule. <paramref name="Judge"/> returns what is wrong when it is broken.</summary>
-internal sealed record UsageCheck(DiagnosticDescriptor Descriptor, Func<Usage, CheckFinding?> Judge);
+internal sealed record UsageCheck(DiagnosticDescriptor Descriptor, Func<Usage, IEnumerable<CheckFinding>> Judge);
+
+/// <summary>Where to look for uses that aren't operations.</summary>
+internal sealed record UsageSyntax(ImmutableArray<SyntaxKind> Kinds, Func<SyntaxNodeAnalysisContext, Usage?> Read);
 
 /// <summary>One place in code that uses something.</summary>
-internal sealed class Usage
+internal class Usage
 {
-    private readonly OperationAnalysisContext _context;
+    private readonly IOperation? _operation;
 
-    public Usage(OperationAnalysisContext context)
-        : this(context, context.Operation)
+    public Usage(IOperation operation, Compilation compilation, ISymbol container, CancellationToken cancellation)
+        : this(compilation, container, cancellation) =>
+        _operation = operation;
+
+    private protected Usage(Compilation compilation, ISymbol container, CancellationToken cancellation)
     {
+        Compilation = compilation;
+        Container = container;
+        Cancellation = cancellation;
     }
 
-    private Usage(OperationAnalysisContext context, IOperation operation)
-    {
-        _context = context;
-        Operation = operation;
-    }
+    /// <summary>What the author's own code gets to see.</summary>
+    public virtual object Subject => Operation;
 
-    public IOperation Operation { get; }
+    public IOperation Operation => _operation ?? throw new InvalidOperationException("This use is not an operation.");
 
-    public Compilation Compilation => _context.Compilation;
+    public Compilation Compilation { get; }
 
-    public CancellationToken Cancellation => _context.CancellationToken;
+    public CancellationToken Cancellation { get; }
 
     /// <summary>The member that the code is in.</summary>
-    public ISymbol Container => _context.ContainingSymbol;
+    public ISymbol Container { get; }
 
     /// <summary>The type that is used: created, thrown, named in <c>typeof</c>, or what a member returns.</summary>
-    public INamedTypeSymbol? Target =>
+    public virtual INamedTypeSymbol? Target =>
         Operation switch
         {
             // The type of the expression, not Exception, which it is converted to.
@@ -641,7 +767,7 @@ internal sealed class Usage
         syntax is InvocationExpressionSyntax call ? call.Expression : syntax;
 
     /// <summary>For messages: the type that <see cref="Member"/> is used on.</summary>
-    public string Owner => (Instance?.Type ?? Extended ?? Member?.ContainingType)?.Name ?? "";
+    public virtual string Owner => (Instance?.Type ?? Extended ?? Member?.ContainingType)?.Name ?? "";
 
     /// <summary>The lambda or local function.</summary>
     public IMethodSymbol? Function =>
@@ -663,9 +789,11 @@ internal sealed class Usage
                 around = around.Parent;
             }
 
-            return around is IArgumentOperation { Parent: IInvocationOperation call } ? new Usage(_context, call) : null;
+            return around is IArgumentOperation { Parent: IInvocationOperation call } ? With(call) : null;
         }
     }
+
+    private Usage With(IOperation operation) => new(operation, Compilation, Container, Cancellation);
 
     /// <summary>Whether a property or field gets a new value here.</summary>
     public bool IsWrite => Role.Writes;
@@ -673,7 +801,7 @@ internal sealed class Usage
     /// <summary>Whether the value of a property or field is used here. <c>nameof</c> only uses its name.</summary>
     public bool IsRead => Role.Reads;
 
-    public string Name =>
+    public virtual string Name =>
         Operation switch
         {
             _ when Member is { } member => member.Name,
@@ -713,7 +841,7 @@ internal sealed class Usage
     private string NameOf(IOperation used)
     {
         used = Unconverted(used);
-        return new Usage(_context, used).Member?.Name ?? used.Type?.Name ?? "";
+        return With(used).Member?.Name ?? used.Type?.Name ?? "";
     }
 
     private static IOperation Unconverted(IOperation operation)
@@ -738,7 +866,7 @@ internal sealed class Usage
         }
     }
 
-    public Location Location =>
+    public virtual Location Location =>
         Operation.Syntax switch
         {
             InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Name.GetLocation(),
@@ -797,7 +925,7 @@ internal sealed class Usage
             return false;
         }
 
-        if (code.Kind == Operation.Kind && IsSameUse(new Usage(_context, code)))
+        if (code.Kind == Operation.Kind && IsSameUse(With(code)))
         {
             return true;
         }

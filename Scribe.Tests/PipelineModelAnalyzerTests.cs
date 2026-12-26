@@ -74,6 +74,7 @@ public class PipelineModelAnalyzerTests
     [Theory]
     [InlineData("Stencil.Types().Select<Model>(type => null!)")]
     [InlineData("Stencil.Methods().Select<Model>(method => null!)")]
+    [InlineData("Stencil.Calls().Select<Model>(call => null!)")]
     [InlineData("((Relation)null!).ToProvider<Model>(default, (source, target) => null!)")]
     public async Task Reports_the_models_of_shapes_and_relations(string call)
     {

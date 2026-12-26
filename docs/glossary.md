@@ -19,8 +19,10 @@ A description of some of the code in a project: which symbols you mean, and what
 | `TypeShape` | Types |
 | `MethodShape`, `PropertyShape`, … | Members and parameters |
 | `AttributeShape` | An attribute and its arguments |
-| `CallShape`, `CreationShape` | Calls and `new` inside method bodies |
-| `Shape<TModel>` | Any of these with a model, for a generator. `Select` makes it |
+| `CallShape`, `CreationShape`, … | Calls, `new` and other code inside method bodies |
+| `TypeUseShape` | Places that name a type |
+| `Shape<TModel>` | Types, members or attributes with a model, for a generator. `Select` makes it |
+| `CallModels<TModel>` | The same for calls |
 | `ShapeSet` | Several shapes and relations as one |
 
 ### Source

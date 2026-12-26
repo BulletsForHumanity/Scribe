@@ -30,7 +30,7 @@ public static class OrderRules
 
 `[ScribeRules]` makes Scribe write `OrderRulesAnalyzer`, and `OrderRulesFixes` if the project references `BulletsForHumanity.Scribe.Fixes`.
 
-1. **Start:** `Stencil.Types()`, `Methods()`, `Properties()`, `Fields()`, `Parameters()` and others. For code inside methods: `Calls()`, `Creations()`, `Reads()`, `Writes()`, `Throws()`, `Awaits()`, `Lambdas()`.
+1. **Start:** `Stencil.Types()`, `Methods()`, `Properties()`, `Fields()`, `Parameters()` and others. For code inside methods: `Calls()`, `Creations()`, `Reads()`, `Writes()`, `Throws()`, `Awaits()`, `Lambdas()`. For every place that names a type: `TypeUses()`.
 2. **Filter**, says which ones you mean and skips the rest silently: `WithAttribute`, `Implementing`, `DerivedFrom`, `Named`, `InNamespace`, `Matching`.
 3. **Rule**, reports: `Must…` is an error, `Should…` a warning, `Could…` a suggestion.
 
