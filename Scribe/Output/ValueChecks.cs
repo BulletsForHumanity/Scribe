@@ -1,3 +1,7 @@
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
 namespace Scribe;
 
 /// <summary>
@@ -79,4 +83,68 @@ public sealed record ValueChecks
     ///     default is then the same as empty text.
     /// </summary>
     public string? AllowDefault { get; init; }
+
+    /// <summary>
+    ///     Rules for code that uses the checked types, to put into a class with <see cref="ScribeRulesAttribute"/>.
+    ///     They cover what generated code can't prevent:
+    ///     <list type="bullet">
+    ///         <item><c>SCRIBE407</c>, an error: the default of a struct, which nothing checked. Not for a type that
+    ///         allows it, or whose only value may be its default.</item>
+    ///         <item><c>SCRIBE408</c>, an error: <c>with</c> inside a type with an <see cref="Invariant"/>, which would
+    ///         be skipped. Elsewhere the compiler refuses it already.</item>
+    ///         <item><c>SCRIBE409</c>, a warning: calling a method that returns a changed object, and ignoring it.</item>
+    ///     </list>
+    /// </summary>
+    /// <param name="shape">The shape that you pass to <see cref="ValueImplementations.Implement"/>.</param>
+    /// <example>
+    ///     <code>
+    ///         [ScribeRules]
+    ///         public static class KeyRules
+    ///         {
+    ///             public static readonly ShapeSet Checked = Checks.RulesFor(Key);
+    ///         }
+    ///     </code>
+    /// </example>
+    public ShapeSet RulesFor(TypeShape shape)
+    {
+        var first = (shape ?? throw new ArgumentNullException(nameof(shape))).Definition.FirstRuleId;
+        var author = typeof(ValueChecks).Assembly;
+        return new ShapeSet(
+            new DefaultShape(DefaultShape.RulesOf(author) with { FirstRuleId = first })
+                .Of(shape)
+                .Matching(usage => usage.Type is INamedTypeSymbol { IsValueType: true } type && !AllowsDefaultOf(type))
+                .Report(
+                    new DiagnosticSpec("SCRIBE407", "Default was never checked", "The default of '{0}' was never checked. Create it from a value, or allow the default on the type"),
+                    DiagnosticSeverity.Error),
+            new WithShape(UsageRules.For(OperationKind.With, author) with { FirstRuleId = first })
+                .Of(shape)
+                .Matching(usage => !usage.Initializer.Initializers.IsEmpty && HasInvariant(usage.Type))
+                .Report(
+                    new DiagnosticSpec("SCRIBE408", "'with' skips a check", "'with' doesn't check '{0}' as a whole. Use 'new' with all values"),
+                    DiagnosticSeverity.Error),
+            new CallShape(UsageRules.For(OperationKind.Invocation, author) with { FirstRuleId = first })
+                .On(shape)
+                .Matching(static usage => usage.TargetMethod is { IsStatic: false } method
+                    && SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ContainingType))
+                .Ignored()
+                .Report(
+                    new DiagnosticSpec("SCRIBE409", "Changed object is ignored", "'{0}' returns a new '{1}' and doesn't change the old one. Use what it returns"),
+                    DiagnosticSeverity.Warning));
+    }
+
+    private bool HasInvariant(ITypeSymbol? type) =>
+        Invariant is { } name && type is not null && type.GetMembers().OfType<IMethodSymbol>().Any(method => AttributeSchema.Has(method, name));
+
+    // Types from other projects count too, so this looks only at symbols.
+    private bool AllowsDefaultOf(INamedTypeSymbol type)
+    {
+        if (AllowDefault is { } name && AttributeSchema.Has(type, name))
+        {
+            return true;
+        }
+
+        var constructors = type.InstanceConstructors.Where(static constructor => !constructor.Parameters.IsEmpty).ToArray();
+        return constructors.Length == 1 && constructors[0].Parameters.Length == 1
+            && ValueCheckReader.AcceptsDefault(type, constructors[0].Parameters[0], this);
+    }
 }

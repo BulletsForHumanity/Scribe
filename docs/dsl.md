@@ -309,10 +309,12 @@ These match code inside method bodies and initializers:
 
 | Start | Matches | Narrow it with |
 | --- | --- | --- |
-| `Stencil.Calls()` | Method calls | `On`, `Named`, `Of` |
+| `Stencil.Calls()` | Method calls | `On`, `Named`, `Of`, `Ignored` |
 | `Stencil.MethodReferences()` | Methods passed on without a call, as in `Action save = store.Save` | `On`, `Named`, `Of` |
 | `Stencil.Reads()`, `Writes()` | Uses of properties and fields. `x.Count += 1` is both | `On`, `Named`, `Of` |
 | `Stencil.Creations()` | `new` | `Of` |
+| `Stencil.Defaults()` | `default`, `default(T)`, and `new T()` of a struct without such a constructor. Not when it is compared with, or goes into an `out` parameter | `Of` |
+| `Stencil.Withs()` | `with { }` | `Of` |
 | `Stencil.Throws()` | `throw` with an exception, not a bare `throw;` | `Of` |
 | `Stencil.TypeOfs()` | `typeof` | `Of` |
 | `Stencil.Awaits()` | `await`, `await foreach` and `await using` | |
@@ -334,6 +336,8 @@ public static readonly ThrowShape VagueError =
 public static readonly LambdaShape LostError =
     Stencil.Lambdas().Async().ReturningVoid().MustNotExist("SHOP1018");
 ```
+
+`Ignored()` finds calls whose result nobody uses. `_ = Save();` counts as using it.
 
 | Rule | Means |
 | --- | --- |

@@ -490,6 +490,26 @@ context.RegisterSourceOutput(keys.Where(static key => key.IsChecked), static (ou
     output.AddSource(key.FileName + ".Checked.g.cs", RenderChecked(key)));
 ```
 
+#### Catching what generated code can't
+
+C# creates `default(OrderCode)` without running any code. `RulesFor` reports that and two more mistakes. Put it into a class with [`[ScribeRules]`](dsl.md#shipping-the-rules):
+
+```csharp
+[ScribeRules]
+public static class KeyRules
+{
+    public static readonly ShapeSet Checked = Checks.RulesFor(Stencil.Types().WithAttribute("Shop.KeyAttribute"));
+}
+```
+
+| ID | Reports |
+| --- | --- |
+| `SCRIBE407` | An error for `default` and `new OrderCode()` of a struct. A type passes when its only value can be the default, or when it has the `AllowDefault` attribute itself. Comparing with `default` and setting an `out` parameter to it are fine |
+| `SCRIBE408` | An error for `with` inside a type with an `Invariant`, because it skips that check |
+| `SCRIBE409` | A warning for `code.Next();`, when `Next` returns a new `OrderCode` and nobody uses it |
+
+An array of structs and a field that is never set also hold defaults. No rule finds those.
+
 ### Requirements
 
 The matched types have to be in the project itself, and can't have a base class. The project needs C# 10, and C# 11 for parsing.

@@ -368,6 +368,23 @@ internal sealed class ValueCheckReader(
             .Any(static field => field.HasConstantValue && Convert.ToDecimal(field.ConstantValue, CultureInfo.InvariantCulture) == 0))
         || (names.AllowDefault is { } name && AttributeSchema.Has(value, name));
 
+    /// <summary>Whether the default of a struct with this one value would pass, apart from the user's rules.</summary>
+    internal static bool AcceptsDefault(INamedTypeSymbol type, IParameterSymbol value, ValueChecks names)
+    {
+        AttributeData? Find(string? name) => name is null ? null : AttributeSchema.Find(value, name) ?? AttributeSchema.Find(type, name);
+        if (Find(names.AllowDefault) is not null
+            || value.NullableAnnotation == NullableAnnotation.Annotated
+            || HasMeaningfulDefault(value.Type, names))
+        {
+            return true;
+        }
+
+        return Find(names.Range) is { } range
+            && Arguments(range).Where(static argument => argument.Value is not (null or string or bool or char)).ToArray() is { Length: > 0 } bounds
+            && bounds.All(static bound => Convert.ToDouble(bound.Value, CultureInfo.InvariantCulture) is var number
+                && (bound.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase) ? number <= 0 : number >= 0));
+    }
+
     private static ITypeSymbol Underlying(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
 

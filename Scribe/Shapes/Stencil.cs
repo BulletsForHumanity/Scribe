@@ -113,6 +113,17 @@ public static partial class Stencil
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static MethodReferenceShape MethodReferences() => new(UsageRules.For(OperationKind.MethodReference, Assembly.GetCallingAssembly()));
 
+    /// <summary>
+    ///     Start with places that create an empty struct or a <see langword="null"/>: <c>default</c>,
+    ///     <c>default(T)</c>, and <c>new T()</c> of a struct that declares no such constructor.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static DefaultShape Defaults() => new(DefaultShape.RulesOf(Assembly.GetCallingAssembly()));
+
+    /// <summary>Start with <c>with { }</c>, which copies an object and changes some of its properties.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static WithShape Withs() => new(UsageRules.For(OperationKind.With, Assembly.GetCallingAssembly()));
+
     /// <summary>Look at code that throws an exception.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static ThrowShape Throws() => new(UsageRules.For([OperationKind.Throw], static usage => usage.Operation is IThrowOperation { Exception: not null }, Assembly.GetCallingAssembly()));
