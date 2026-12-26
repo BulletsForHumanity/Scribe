@@ -47,7 +47,7 @@ public static class AttributeSchema
     /// </param>
     public static AttributeReader For(ISymbol symbol, string attributeFqn)
     {
-        var attribute = FindAttribute(symbol, attributeFqn);
+        var attribute = Find(symbol, attributeFqn);
         return new AttributeReader(attribute);
     }
 
@@ -67,7 +67,7 @@ public static class AttributeSchema
             throw new ArgumentNullException(nameof(project));
         }
 
-        var attribute = FindAttribute(symbol, attributeFqn);
+        var attribute = Find(symbol, attributeFqn);
         var reader = new AttributeReader(attribute);
         var model = project(ref reader);
 
@@ -80,9 +80,9 @@ public static class AttributeSchema
 
     /// <summary>Convenience — <see langword="true"/> if <paramref name="symbol"/> carries the named attribute.</summary>
     public static bool Has(ISymbol symbol, string attributeFqn) =>
-        FindAttribute(symbol, attributeFqn) is not null;
+        Find(symbol, attributeFqn) is not null;
 
-    private static AttributeData? FindAttribute(ISymbol symbol, string attributeFqn)
+    internal static AttributeData? Find(ISymbol symbol, string attributeFqn)
     {
         if (symbol is null || string.IsNullOrEmpty(attributeFqn))
         {

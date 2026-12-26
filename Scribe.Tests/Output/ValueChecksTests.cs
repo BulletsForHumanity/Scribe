@@ -1,0 +1,252 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Scribe.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Scribe.Tests.Output;
+
+public class ValueChecksTests
+{
+    private const string Attributes = """
+        using System;
+        using System.Collections.Generic;
+        using System.Text.Json;
+        class ThingAttribute : Attribute;
+        class RuleAttribute : Attribute;
+        class NormalizeAttribute : Attribute;
+        class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
+        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } }
+        class PatternAttribute(string pattern) : Attribute { public string Pattern => pattern; }
+        class CharactersAttribute : Attribute { public bool Lower { get; set; } public bool Upper { get; set; } public bool Digits { get; set; } public string? Extra { get; set; } }
+        class DisableTrimAttribute : Attribute;
+        class AllowEmptyAttribute : Attribute;
+        class AllowWhiteSpaceAttribute : Attribute;
+        class AllowDefaultAttribute : Attribute;
+
+        """;
+
+    // Every line is C# that has to be true in a project with the generated code.
+    [Theory]
+    // Every way in cleans up and checks.
+    [InlineData("new Code(\" b204 \").Value == \"B204\" && (new Code(\"b204\") with { Value = \" c1 \" }).Value == \"C1\"")]
+    [InlineData("Message<ArgumentException>(() => new Code(\"  \")) == \"Must not be empty. (Parameter 'Value')\"")]
+    [InlineData("Message<ArgumentException>(() => new Code(\"a1\") with { Value = \"\" }) == \"Must not be empty. (Parameter 'Value')\"")]
+    [InlineData("Message<ArgumentException>(() => new Code(null!)) == \"Must not be empty. (Parameter 'Value')\"")]
+    [InlineData("Code.Create(\" a1\").Value == \"A1\" && Message<ArgumentException>(() => Code.Create(\"\")).StartsWith(\"Must not be empty.\")")]
+    [InlineData("Code.TryCreate(\" a1\", out var code) && code.Value == \"A1\" && !Code.TryCreate(\"\", out _) && !Code.TryCreate(null, out _)")]
+    [InlineData("Code.CheckValue(\" a1\", out var value, out var issues) && value == \"A1\" && issues is null")]
+    // Every rule reports, but only when the built-in checks found nothing.
+    [InlineData("Issues(\"b913\") == \"There is no floor 9.|There is no room 13.\" && Issues(\"913131313\") == \"Must have at most 8 characters.|Has the wrong format.\"")]
+    // Parsing and JSON say what is wrong.
+    [InlineData("Code.Parse(\" a1\", null).Value == \"A1\" && Code.Parse(\" a1\".AsSpan(), null).Value == \"A1\" && Code.Parse(\" a1\"u8, null).Value == \"A1\"")]
+    [InlineData("Message<FormatException>(() => Code.Parse(\"b13\", null)) == \"'b13' is not a valid Code. There is no room 13.\"")]
+    [InlineData("Message<FormatException>(() => Code.Parse(\"b13\".AsSpan(), null)) == \"'b13' is not a valid Code. There is no room 13.\"")]
+    [InlineData("Message<FormatException>(() => Code.Parse(\"b13\"u8, null)) == \"'b13' is not a valid Code. There is no room 13.\"")]
+    [InlineData("!Code.TryParse(\"b13\", null, out _) && !Code.TryParse(\"b13\".AsSpan(), null, out _) && !Code.TryParse(\"b13\"u8, null, out _) && !Code.TryParse((string?)null, null, out _)")]
+    [InlineData("Read<Code>(\"\\\" a1\\\"\").Value == \"A1\" && Json(new Code(\"a1\")) == \"\\\"A1\\\"\"")]
+    [InlineData("Message<JsonException>(() => Read<Code>(\"\\\"b13\\\"\")).StartsWith(\"The value is not a valid Code. There is no room 13.\")")]
+    [InlineData("Message<JsonException>(() => Read<Code>(\"null\")).StartsWith(\"The value is not a valid Code. Must not be empty.\") && Read<Code?>(\"null\") is null")]
+    [InlineData("Read<Dictionary<Code, int>>(\"{\\\"a1\\\":1}\")[new(\"A1\")] == 1 && Message<JsonException>(() => Read<Dictionary<Code, int>>(\"{\\\"b13\\\":1}\")).Contains(\"no room 13\")")]
+    // Numbers.
+    [InlineData("Message<ArgumentException>(() => new OrderId(0)).StartsWith(\"Must be set.\") && new OrderId(-1).Value == -1 && !OrderId.TryParse(\"0\", null, out _)")]
+    [InlineData("Message<FormatException>(() => OrderId.Parse(\"0\", null)) == \"'0' is not a valid OrderId. Must be set.\" && Message<FormatException>(() => OrderId.Parse(\"x\", null)) == \"'x' is not a valid OrderId.\"")]
+    [InlineData("Message<FormatException>(() => OrderId.Parse(\"0\"u8, null)).Contains(\"Must be set.\") && Message<FormatException>(() => OrderId.Parse(new byte[] { 0xFF }, null)).Length > 0")]
+    [InlineData("Message<JsonException>(() => Read<OrderId>(\"0\")).Contains(\"Must be set.\") && Message<JsonException>(() => Read<Dictionary<OrderId, int>>(\"{\\\"0\\\":1}\")).Contains(\"Must be set.\")")]
+    [InlineData("new Percent(0).Value == 0 && new Percent(100).Value == 100 && Message<ArgumentException>(() => new Percent(101)).StartsWith(\"Must be between 0 and 100.\")")]
+    [InlineData("new Rate(0.5m).Value == 0.5m && Message<ArgumentException>(() => new Rate(0.4m)).StartsWith(\"Must be at least 0.5.\") && !Ratio.TryCreate(double.NaN, out _) && Ratio.TryCreate(1, out _)")]
+    [InlineData("new Flag(false).Value == false && new Zero(0).Value == 0 && Message<ArgumentException>(() => new Token(Guid.Empty)).StartsWith(\"Must be set.\")")]
+    [InlineData("!Maybe.TryCreate(null, out _) && Maybe.TryCreate(3, out var maybe) && maybe.Value == 3 && Message<JsonException>(() => Read<Maybe>(\"null\")).Contains(\"Must be set.\")")]
+    // What the attributes change.
+    [InlineData("new Spaced(\" a \").Value == \" a \" && Message<ArgumentException>(() => new Spaced(\"  \")).StartsWith(\"Must not be only white space.\") && new Blank(\"  \").Value == \"  \" && new Empty(\" \").Value == \"\"")]
+    [InlineData("new Slug(\"a-1\").Value == \"a-1\" && Message<ArgumentException>(() => new Slug(\"a-B_\")).StartsWith(\"Must not contain 'B'.\")")]
+    [InlineData("Message<ArgumentException>(() => new Pin(\"12\")).StartsWith(\"Must have 4 characters.\") && new Pin(\"1234\").Value == \"1234\"")]
+    [InlineData("Read<Unset>(\"null\") == default && Json(default(Unset)) == \"null\" && !Unset.TryCreate(null, out _)")]
+    // Classes, and what the user wrote.
+    [InlineData("new Name(\" a \") == Name.Create(\"a\") && Name.TryCreate(\" a\", out var name) && name.Value == \"a\" && (name with { }).Value == \"a\" && (name with { Value = \" b\" }).Value == \"b\"")]
+    [InlineData("Message<ArgumentException>(() => new Name(\"a\") with { Value = \"\" }).StartsWith(\"Must not be empty.\") && !Name.TryCreate(\"\", out _) && Read<Name?>(\"null\") is null")]
+    [InlineData("Name.Parse(\" a \", null).ToString() == \"a\" && new Copied(\"a\").Value == \"a\" && Copied.TryCreate(\" b\", out var copied) && copied.Value == \"b\"")]
+    [InlineData("new Link(new Uri(\"http://a.b\")).Value.Host == \"a.b\" && Message<ArgumentException>(() => new Link(null!)).StartsWith(\"Must be set.\")")]
+    [InlineData("Own.Create(\"x\").Value == \"own\" && Message<ArgumentException>(() => new Own(\"\")).StartsWith(\"Must not be empty.\") && Own.TryCreate(\"a\", out var own) && own.Value == \"a\"")]
+    [InlineData("Valid.TryCreate(2, out _) && Message<ArgumentException>(() => new Valid(3)).StartsWith(\"Is not valid.\")")]
+    [InlineData("Constant.First.Value == \"a1\"")]
+    [InlineData("Changed() == 7 && new Outer<string>.Inner(3).Number == 3 && !Outer<string>.Inner.TryCreate(0, out _) && new Shop.Json(3).@int == 3 && !Shop.Json.TryCreate(0, out _)")]
+    [InlineData("typeof(Code).GetProperty(\"Value\")!.IsDefined(typeof(ObsoleteAttribute), false)")]
+    public void The_generated_checks_work(string check) => Evaluate(check).ShouldBeTrue(check);
+
+    [Fact]
+    public void An_exception_from_a_rule_is_not_hidden() =>
+        Evaluate("Message<DivideByZeroException>(() => Broken.TryCreate(\"a\", out _)).Length > 0").ShouldBeTrue();
+
+    [Theory]
+    [InlineData("[Thing] partial record struct A(int X, int Y);", "it needs exactly one value, but has 2")]
+    [InlineData("[Thing] partial struct A(int value) { public int Value { get; } = value; }",
+        "it has to be a record that isn't abstract and has its value in parentheses, like 'record A(int Value)'")]
+    [InlineData("[Thing] partial record struct A(int Value) { public int Value { get; } = Value; }",
+        "it has to be a record that isn't abstract and has its value in parentheses, like 'record A(int Value)'")]
+    [InlineData("[Thing] partial record struct A(string Value) { [Rule] static string? {|No|}(string other) => null; }",
+        "the parameter of 'No' names the value, so it has to be 'value', not 'other'")]
+    [InlineData("[Thing] partial record struct A(string Value) { [Rule] string? {|No|}(string value) => null; }",
+        "'No' has to look like 'static string? No(string value)'")]
+    [InlineData("[Thing] partial record struct A(int Value) { [Normalize] static long {|No|}(int value) => value; }",
+        "'No' has to look like 'static int No(int value)'")]
+    [InlineData("[Thing] partial record struct A(int Value) { public static bool {|CheckValue|}(int input, out int value, out IReadOnlyList<string>? issues) { value = input; issues = null; return true; } }",
+        "'CheckValue' is always generated. Use a rule or a normalizing method to change what it does")]
+    [InlineData("[Thing, Length(3)] partial record struct A(int Value);", "[Length] is only for text")]
+    [InlineData("[Thing, Length] partial record struct A(string Value);", null)]
+    [InlineData("[Thing, Range(1, 2)] partial record struct A(string Value);", "[Range] is only for numbers")]
+    [InlineData("[Thing, Range(-1, 2)] partial record struct A(ulong Value);", "the range doesn't fit 'ulong'")]
+    [InlineData("[Thing, Characters] partial record struct A(string Value);", "[Characters] allows no character")]
+    public void What_cannot_be_checked_is_an_error(string source, string? error)
+    {
+        var name = System.Text.RegularExpressions.Regex.Match(source, @"\{\|(\w+)\|\}").Groups[1].Value;
+        var output = new TestProject("#nullable enable\n" + Attributes + source.Replace("{|", "", StringComparison.Ordinal).Replace("|}", "", StringComparison.Ordinal))
+            .Generate(new Generator(ValueFeatures.Comparison)).AssertCompiles();
+
+        output.Result.Diagnostics.Select(static found => found.GetMessage(null))
+            .ShouldBe(error is null ? [] : [$"'A' can't get checks: {error}"]);
+        foreach (var found in output.Result.Diagnostics.Where(_ => name.Length > 0))
+        {
+            var span = found.Location.GetLineSpan().Span;
+            (span.End.Character - span.Start.Character).ShouldBe(name.Length);
+        }
+    }
+
+    [Fact]
+    public void A_wrong_pattern_is_an_error() =>
+        new TestProject("#nullable enable\n" + Attributes + "[Thing, Pattern(\"(\")] partial record struct A(string Value);")
+            .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()
+            .GetMessage(null).ShouldStartWith("'A' can't get checks: the pattern isn't a regular expression: ");
+
+    [Fact]
+    public void An_edit_elsewhere_writes_nothing_again()
+    {
+        Project.AssertCached(new Generator());
+        Project.AssertCachedWhenMoved(new Generator());
+    }
+
+    [Fact]
+    public void Another_file_can_use_what_was_found() =>
+        Evaluate("Code.Explain(\"b13\") == \":There is no room 13.\" && Code.Explain(\"a1\") == \"\"").ShouldBeTrue();
+
+    [Fact]
+    public void Names_of_the_project_do_not_get_in_the_way() =>
+        new TestProject("#nullable enable\n" + Attributes + """
+            namespace Shop
+            {
+                class List; class IReadOnlyList; class Regex; class RegexOptions; class ArgumentException;
+                [Thing, Pattern("a")] public readonly partial record struct Id(string Value)
+                {
+                    private static readonly int _value = 1, Checked = _value, CheckOrThrow = Checked, ValuePattern = CheckOrThrow;
+                    public static int Sum => ValuePattern;
+                }
+            }
+            """).Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldBeEmpty();
+
+    private static TestProject Project { get; } = new TestProject("#nullable enable\n" + Attributes + """
+        #pragma warning disable CS0657 // the generated property takes the attribute over
+        [Thing, Length(8), Pattern("[A-Z][0-9]+")] public readonly partial record struct Code([property: Obsolete("x", DiagnosticId = "X1")] string Value)
+        {
+            [Normalize] static string Upper(string value) => value.ToUpperInvariant();
+            [Rule] static string? NoFloor9(string value) => value[1] == '9' ? "There is no floor 9." : null;
+            [Rule] static string? NoRoom13(string value) => value.EndsWith("13") ? "There is no room 13." : null;
+        }
+        [Thing] readonly partial record struct OrderId(int Value);
+        [Thing] readonly partial record struct Percent([Range(0, 100)] int Value);
+        [Thing, Range(0.5)] readonly partial record struct Rate(decimal Value);
+        [Thing, Range(0.5)] readonly partial record struct Ratio(double Value);
+        [Thing] readonly partial record struct Flag(bool Value);
+        [Thing, AllowDefault] readonly partial record struct Zero(int Value);
+        [Thing] readonly partial record struct Token(Guid Value);
+        [Thing] readonly partial record struct Maybe(int? Value);
+        [Thing, DisableTrim] readonly partial record struct Spaced(string Value);
+        [Thing, DisableTrim, AllowWhiteSpace] readonly partial record struct Blank(string Value);
+        [Thing, AllowEmpty] readonly partial record struct Empty(string Value);
+        [Thing, AllowDefault] readonly partial record struct Unset(string Value);
+        [Thing, Characters(Lower = true, Digits = true, Extra = "-")] readonly partial record struct Slug(string Value);
+        [Thing, Length(4, MinLength = 4)] readonly partial record struct Pin(string Value);
+        [Thing] partial record Name(string Value);
+        [Thing] sealed partial record Copied(string Value) { private Copied(Copied other) => Value = other.Value; }
+        [Thing] sealed partial record Link(Uri Value);
+        [Thing] readonly partial record struct Own(string Value) { public static Own Create(string value) => new("own"); }
+        [Thing] readonly partial record struct Valid(int Value) { static bool IsValid(int value) => value % 2 == 0; }
+        [Thing] readonly partial record struct Broken(string Value) { [Rule] static string? Fail(string value) => (1 / (value.Length - 1)).ToString(); }
+        [Thing, Pattern("^[a-z]1$")] readonly partial record struct Constant(string Value) { public static readonly Constant First = new("a1"); }
+        [Thing] partial record struct Mutable(int Value);
+        partial class Outer<T> { [Thing] internal partial record struct Inner(int Number); }
+        namespace Shop { class Type; class List; class Regex; [Thing] partial record struct Json(int @int); }
+        """);
+
+    private static bool Evaluate(string check)
+    {
+        var output = Project.WithFile("Check.cs", $$"""
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Text.Json;
+            public static class Check
+            {
+                public static bool Run() => {{check}};
+                static string Json<T>(T value) => JsonSerializer.Serialize(value);
+                static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
+                static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
+                static string Issues(string text) => Code.CheckValue(text, out _, out var issues) ? "" : string.Join("|", issues);
+                static string Message<TException>(Func<object?> action) where TException : Exception
+                {
+                    try { action(); return ""; }
+                    catch (TException error) { return error.Message; }
+                }
+            }
+            """).Generate(new Generator()).AssertCompiles();
+        output.Result.Diagnostics.ShouldBeEmpty();
+
+        using var image = new MemoryStream();
+        output.Compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success.ShouldBeTrue();
+        image.Position = 0;
+        var context = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            return (bool)context.LoadFromStream(image).GetType("Check")!
+                .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private sealed class Generator(ValueFeatures features = ValueFeatures.All | ValueFeatures.WherePossible) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var found = context.Implement(Stencil.Types().WithAttribute("ThingAttribute"), features, new ValueChecks
+            {
+                Rule = "RuleAttribute",
+                Normalize = "NormalizeAttribute",
+                Length = "LengthAttribute",
+                Range = "RangeAttribute",
+                Pattern = "PatternAttribute",
+                Characters = "CharactersAttribute",
+                DisableTrim = "DisableTrimAttribute",
+                AllowEmpty = "AllowEmptyAttribute",
+                AllowWhiteSpace = "AllowWhiteSpaceAttribute",
+                AllowDefault = "AllowDefaultAttribute",
+            });
+
+            // What a library adds for its own types.
+            context.RegisterSourceOutput(found.Where(static type => type.IsChecked && type.Name == "Code"), static (output, type) =>
+                output.AddSource(type.FileName + ".Explain.g.cs", $$"""
+                    #nullable enable
+                    {{type.Types[0]}}
+                    {
+                        public static string Explain({{type.Values[0].Type}}? value)
+                        {
+                            System.Collections.Generic.List<(string Member, string Message)>? issues = null;
+                            return TryCreate(value, out _, ref issues) ? "" : issues![0].Member + ":" + issues[0].Message;
+                        }
+                    }
+                    """));
+        }
+    }
+}

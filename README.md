@@ -253,7 +253,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | [**Scribe.Fixes**](Scribe.Fixes/README.md) | Code fixes for those rules, in its own package |
 | [**Scribe.Testing**](Scribe.Testing/README.md) | Test helpers for analyzers, generators and code fixes, in its own package |
 | [**Marked methods and conditions**](docs/writing-generators.md#filling-a-marked-method) | Fill in a partial method, or write a file only when a package or setting is there |
-| [**Ready-made implementations**](docs/writing-generators.md#ready-made-implementations) | Parsing, formatting, comparison and JSON for types that wrap a value |
+| [**Ready-made implementations**](docs/writing-generators.md#ready-made-implementations) | Parsing, formatting, comparison, JSON and checks for types that wrap a value |
 | [**Templates**](Scribe.Templates/README.md) | `dotnet new scribe` starts a library with tests and a sample |
 | [**Skill**](Scribe/skills/scribe/SKILL.md) | Teaches coding agents to use Scribe. It is in the package, and `dotnet-package-skills install` copies it into your repository |
 | [**Quill**](docs/quill-reference.md) | Fluent source builder — indentation, usings, namespaces, XML docs, type resolution |

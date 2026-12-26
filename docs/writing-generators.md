@@ -393,9 +393,77 @@ The values are the type's fields and automatic properties. `Equality` and `Compa
 A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
-- **Validation:** add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
+- **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
 - **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and JSON source generation.
 - **When something can't be written,** the type gets the error `SCRIBE494`, which says why. For example, it isn't partial, or has two values and should be parsed.
+
+### Checked values
+
+Pass `ValueChecks` with the names of your attributes, and a value can't get into the type without being cleaned up and checked:
+
+```csharp
+context.Implement(Stencil.Types().WithAttribute("Shop.KeyAttribute"), ValueFeatures.All, new ValueChecks
+{
+    Rule = "Shop.RuleAttribute",
+    Normalize = "Shop.NormalizeAttribute",
+    Length = "Shop.LengthAttribute",
+});
+```
+
+Your user writes what is special about the value:
+
+```csharp
+[Key, Length(Max = 8)]
+public readonly partial record struct OrderCode(string Value)
+{
+    [Normalize] static string Upper(string value) => value.ToUpperInvariant();
+    [Rule] static string? NoSpaces(string value) => value.Contains(' ') ? "Must not contain spaces." : null;
+}
+```
+
+| The type gets | A bad value |
+| --- | --- |
+| `new OrderCode(…)`, `code with { Value = … }`, `OrderCode.Create(…)` | Throws an `ArgumentException` that says what is wrong |
+| `OrderCode.TryCreate(value, out var code)` | `false` |
+| `OrderCode.CheckValue(input, out var value, out var issues)` | `false`, and `issues` has everything that is wrong. A good `value` comes back cleaned up |
+| `Parse`, JSON | A `FormatException` or `JsonException` that says what is wrong |
+
+`CheckValue` is named after the property, and everything else goes through it. It works in this order, and stops after a step that found something:
+
+1. `null` is refused, and text is trimmed.
+2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`.
+3. The methods marked with `Normalize` change the value, in the order they are declared.
+4. The attributes for the length, range, characters and pattern.
+5. The methods marked with `Rule`.
+
+| Name in `ValueChecks` | What the attribute does | Arguments it needs |
+| --- | --- | --- |
+| `Rule` | Marks a static method that returns what is wrong, or `null` | |
+| `Normalize` | Marks a static method that returns the cleaned-up value | |
+| `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range | Names that start with `min` or `max` |
+| `Pattern` | A regular expression that the whole text has to match | The first text |
+| `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
+| `DisableTrim` | Keeps white space around text | |
+| `AllowEmpty` | Allows empty text | |
+| `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
+| `AllowDefault` | Allows the default of a struct. JSON `null` becomes the default of the type | |
+
+- **The attributes are yours.** Declare those you want, and leave out the others. All but `Rule` and `Normalize` go on the type or on the parameter of the record.
+- **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property.
+- **What the user writes stays,** also a `Create` or `TryCreate`. Only `CheckValue` can't be replaced, because rules can say the same.
+- **It needs a record with one value in parentheses.** C# itself creates `default(OrderCode)` and `new OrderCode()` of a struct, so nothing can check those.
+- **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.
+
+`Implement` returns the types it wrote code for. Use that to add members of your own in another file, for example one that returns the issues in a type of your library. The private `TryCreate(value, out result, ref issues)` collects them in a `List<(string Member, string Message)>`:
+
+```csharp
+var keys = context.Implement(shape, ValueFeatures.All, checks);
+context.RegisterSourceOutput(keys.Where(static key => key.IsChecked), static (output, key) =>
+    output.AddSource(key.FileName + ".Checked.g.cs", RenderChecked(key)));
+```
+
+### Requirements
 
 The matched types have to be in the project itself, and can't have a base class. The project needs C# 10, and C# 11 for parsing.
 

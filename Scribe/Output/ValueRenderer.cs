@@ -9,7 +9,11 @@ internal sealed class ValueRenderer(ValueType type)
     private const string Invariant = "global::System.Globalization.@CultureInfo.InvariantCulture";
     private const string Provider = "global::System.@IFormatProvider?";
 
+    private const string List = "global::System.Collections.Generic.@List";
+    private const string NotNullWhen = "global::System.Diagnostics.CodeAnalysis.@NotNullWhen";
+
     private readonly ValueMember _value = type.Values[0];
+    private readonly ValueCheck? _check = type.Checks;
     private readonly HashSet<string> _helpers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _written = new(type.Written, StringComparer.Ordinal);
 
@@ -17,9 +21,11 @@ internal sealed class ValueRenderer(ValueType type)
 
     private string Other => type.IsStruct ? Self : Self + "?";
 
-    private string Create => type.HasConstructor ? $"new {Self}(value)" : $"new {Self} {{ {_value.Name} = value }}";
+    private string Create => _check is not null ? CreateUnchecked("value")
+        : type.HasConstructor ? $"new {Self}(value)" : $"new {Self} {{ {_value.Name} = value }}";
 
-    private string AndIsValid => type.HasIsValid ? " && IsValid(value)" : "";
+    private string AndIsValid => _check is not null ? $" && {_check.MethodName}(value, out value, out _)"
+        : type.HasIsValid ? " && IsValid(value)" : "";
 
     private string DefaultFormat => _value.IsTime ? "\"O\"" : "null";
 
@@ -108,6 +114,11 @@ internal sealed class ValueRenderer(ValueType type)
     private IEnumerable<string> Members()
     {
         var members = Enumerable.Empty<(string Signature, string Code)>();
+        if (_check is not null)
+        {
+            members = members.Concat(Checking(_check));
+        }
+
         if (Has(ValueFeatures.Equality))
         {
             members = members.Concat(Equality());
@@ -140,6 +151,235 @@ internal sealed class ValueRenderer(ValueType type)
         {
             yield return Json();
         }
+    }
+
+    // The value was checked already, so it goes past the check in the property.
+    private string CreateUnchecked(string value) =>
+        type.IsStruct ? $"default({Self}) with {{ {_check!.Unchecked} = {value} }}"
+        : _written.Contains(CopyConstructor) ? $"new {Self}({value})"
+        : $"new {Self}(({Self}?)null) {{ {_check!.Unchecked} = {value} }}";
+
+    private string CopyConstructor => $".ctor({FullName})";
+
+    private IEnumerable<(string, string)> Checking(ValueCheck check)
+    {
+        var isObject = _value.JsonType != _value.Type || (_value.IsNullable && !_value.Type.EndsWith("?", StringComparison.Ordinal));
+        var bare = _value.JsonType;
+        var input = isObject ? bare + "?" : _value.Type;
+        var whenTrue = isObject ? $"[{NotNullWhen}(true)] " : "";
+        var plain = bare.Replace("global::", "");
+        var setter = check.CanBeSet ? "set" : "init";
+        var attributes = string.Concat(check.Attributes.Select(static attribute => $"[{attribute}]\n"));
+        yield return ("", $$"""
+            private {{(check.CanBeSet ? "" : "readonly ")}}{{_value.Type}} {{check.Backing}} = {{check.Throwing}}({{_value.Name}});
+
+            /// <summary>The value, which is checked whenever it is set.</summary>
+            /// <exception cref="global::System.ArgumentException">The value isn't valid.</exception>
+            {{attributes}}public {{_value.Type}} {{_value.Name}}
+            {
+                get => {{check.Backing}};
+                {{setter}} => {{check.Backing}} = {{check.Throwing}}(value);
+            }
+
+            private {{_value.Type}} {{check.Unchecked}} { init => {{check.Backing}} = value; }
+
+            private static {{_value.Type}} {{check.Throwing}}({{input}} input) =>
+                {{check.MethodName}}(input, out var value, out var issues)
+                    ? value
+                    : throw new global::System.@ArgumentException(string.Join(" ", issues), nameof({{_value.Name}}));
+            """);
+        if (!type.IsStruct)
+        {
+            yield return (CopyConstructor, $$"""
+                {{(check.IsSealed ? "private" : "protected")}} {{type.Name.Split('<')[0]}}({{Self}}? original)
+                {
+                    if (original is not null)
+                    {
+                        {{check.Backing}} = original.{{check.Backing}};
+                    }
+                }
+                """);
+        }
+
+        if (!check.IsReplaced)
+        {
+            yield return ("", $$"""
+                /// <summary>Cleans a value up and checks it, without an exception.</summary>
+                /// <param name="input">The value to check.</param>
+                /// <param name="value">The value as the type would hold it.</param>
+                /// <param name="issues">Everything that is wrong, or <see langword="null"/>.</param>
+                public static bool {{check.MethodName}}(
+                    {{input}} input,
+                    {{whenTrue}}out {{input}} value,
+                    [{{NotNullWhen}}(false)] out global::System.Collections.Generic.@IReadOnlyList<string>? issues)
+                {
+                    value = default;
+                    issues = null;
+
+                    {{string.Join("\n\n", Steps(check, isObject)).Replace("\n", "\n    ")}}
+
+                    value = checking;
+                    return true;
+                }
+                """);
+        }
+
+        yield return ($"Create({plain})", $"""
+            /// <summary>Creates it from a value.</summary>
+            /// <exception cref="global::System.ArgumentException">The value isn't valid.</exception>
+            public static {Self} Create({_value.Type} value) => new {Self}(value);
+            """);
+        yield return ($"TryCreate({plain}, {FullName})", $$"""
+            /// <summary>Creates it if the value is valid.</summary>
+            public static bool TryCreate(
+                {{whenTrue}}{{input}} value,
+                [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out {{Self}} result)
+            {
+                {{List}}<(string Member, string Message)>? issues = null;
+                return TryCreate(value, out result, ref issues);
+            }
+            """);
+        yield return ("", $$"""
+            // Adds what is wrong to the list. Other generated code calls it too.
+            private static bool TryCreate(
+                {{whenTrue}}{{input}} input,
+                [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out {{Self}} result,
+                ref {{List}}<(string Member, string Message)>? issues)
+            {
+                if ({{check.MethodName}}(input, out var value, out var found))
+                {
+                    result = {{CreateUnchecked("value")}};
+                    return true;
+                }
+
+                issues ??= new();
+                foreach (var message in found)
+                {
+                    issues.Add(("", message));
+                }
+
+                result = default;
+                return false;
+            }
+            """);
+        if (check.Pattern is not null)
+        {
+            // Not a field of the type: a constant that the user declares there may be created before it.
+            yield return ("", $$"""
+                private static class {{check.PatternHolder}}
+                {
+                    public static readonly global::System.Text.RegularExpressions.@Regex Whole = new(
+                        {{check.Pattern}},
+                        global::System.Text.RegularExpressions.@RegexOptions.Compiled | global::System.Text.RegularExpressions.@RegexOptions.CultureInvariant);
+                }
+                """);
+        }
+    }
+
+    // Each step reports all that it finds. The next one can rely on it.
+    private IEnumerable<string> Steps(ValueCheck check, bool isObject)
+    {
+        if (isObject)
+        {
+            yield return Stop("input is null", _value.IsText ? "Must not be empty." : "Must be set.");
+        }
+
+        yield return $"var checking = input{(check.Trims ? ".Trim()" : "")};";
+        var missing = new List<string>();
+        if (_value.IsText)
+        {
+            if (!check.AllowsEmpty)
+            {
+                missing.Add(Stop("checking.Length == 0", "Must not be empty."));
+            }
+
+            if (!check.Trims && !check.AllowsWhiteSpace)
+            {
+                missing.Add(Stop("checking.Length > 0 && string.IsNullOrWhiteSpace(checking)", "Must not be only white space."));
+            }
+        }
+        else if (!isObject && !check.AllowsDefault)
+        {
+            missing.Add(Stop(
+                $"global::System.Collections.Generic.@EqualityComparer<{_value.Type}>.Default.Equals(checking, default)", "Must be set."));
+        }
+
+        // Before the user's methods, which can then rely on it, and again after they changed the value.
+        foreach (var step in missing)
+        {
+            yield return step;
+        }
+
+        if (check.Normalizers.Count > 0)
+        {
+            yield return string.Join("\n", check.Normalizers.Select(name => $"checking = {Self}.{name}(checking);"));
+            foreach (var step in missing)
+            {
+                yield return step;
+            }
+        }
+
+        var first = check.Conditions.Select(static found => AddIf(found.Condition, found.Message)).ToList();
+        if (check.Characters is not null)
+        {
+            first.Add($$"""
+                foreach (var c in checking)
+                {
+                    if (!({{check.Characters}}))
+                    {
+                        (found ??= new()).Add($"Must not contain '{c}'.");
+                        break;
+                    }
+                }
+                """);
+        }
+
+        if (check.Pattern is not null)
+        {
+            first.Add(AddIf($"!{check.PatternHolder}.Whole.IsMatch(checking)", "\"Has the wrong format.\""));
+        }
+
+        var rules = check.Rules.Select((rule, i) => AddIf($"{Self}.{rule}(checking) is {{ }} issue{i}", $"issue{i}")).ToList();
+        if (type.HasIsValid)
+        {
+            rules.Add(AddIf($"!{Self}.IsValid(checking)", "\"Is not valid.\""));
+        }
+
+        if (first.Count + rules.Count > 0)
+        {
+            yield return $"{List}<string>? found = null;";
+        }
+
+        foreach (var step in new[] { first, rules }.Where(static step => step.Count > 0))
+        {
+            foreach (var condition in step)
+            {
+                yield return condition;
+            }
+
+            yield return """
+                if (found is not null)
+                {
+                    issues = found;
+                    return false;
+                }
+                """;
+        }
+
+        static string Stop(string condition, string message) => $$"""
+            if ({{condition}})
+            {
+                issues = new[] { "{{message}}" };
+                return false;
+            }
+            """;
+
+        static string AddIf(string condition, string message) => $$"""
+            if ({{condition}})
+            {
+                (found ??= new()).Add({{message}});
+            }
+            """;
     }
 
     private IEnumerable<(string, string)> Equality()
@@ -249,9 +489,13 @@ internal sealed class ValueRenderer(ValueType type)
                     throw new global::System.@ArgumentNullException(nameof(s));
                 }
 
-                return TryParse(s, provider, out var result)
-                    ? result
-                    : throw new global::System.@FormatException($"'{s}' is not a valid {{Self}}.");
+            {{(_check is null
+                ? $$"""
+                      return TryParse(s, provider, out var result)
+                          ? result
+                          : throw new global::System.@FormatException($"'{s}' is not a valid {{Self}}.");
+                  """
+                : CheckedParse(_check))}}
             }
             """);
         yield return ($"TryParse(string, System.IFormatProvider, {FullName})", $$"""
@@ -261,13 +505,13 @@ internal sealed class ValueRenderer(ValueType type)
                 {{Provider}} provider,
                 [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out {{Self}} result)
             {
-            {{(_value.IsText ? CreateIf("s is { } value") : CreateIf(TryParseValue("s", "TryParse")))}}
+            {{(_value.IsText ? CreateIf(_check is not null ? $"{_check.MethodName}(s, out var value, out _)" : "s is { } value", complete: _check is not null) : CreateIf(TryParseValue("s", "TryParse")))}}
             }
             """);
         if (_value.Can(ValueAbilities.SpanParsable))
         {
             foreach (var found in SpanParsing("char", "s", _value.IsText
-                ? "    var value = s.ToString();\n" + (type.HasIsValid ? CreateIf("IsValid(value)", complete: true) : $"    result = {Create};\n    return true;")
+                ? "    var value = s.ToString();\n" + (AndIsValid.Length > 0 ? CreateIf(AndIsValid.Substring(4), complete: true) : $"    result = {Create};\n    return true;")
                 : CreateIf(TryParseValue("s", "TryParseSpan"))))
             {
                 yield return found;
@@ -286,9 +530,43 @@ internal sealed class ValueRenderer(ValueType type)
         }
     }
 
+    private string CheckedParse(ValueCheck check)
+    {
+        var parse = _value.IsText
+            ? ""
+            : $$"""
+                  if (!{{TryParseValue("s", "TryParse")}})
+                  {
+                      throw new global::System.@FormatException($"'{s}' is not a valid {{Self}}.");
+                  }
+
+
+              """;
+        return parse + $$"""
+                return {{check.MethodName}}({{(_value.IsText ? "s, out var value" : "value, out value")}}, out var issues)
+                    ? {{Create}}
+                    : throw new global::System.@FormatException($"'{s}' is not a valid {{Self}}. {string.Join(" ", issues)}");
+            """;
+    }
+
     private IEnumerable<(string, string)> SpanParsing(string element, string parameter, string body)
     {
-        yield return ($"Parse(System.ReadOnlySpan<{element}>, System.IFormatProvider)", $$"""
+        yield return ($"Parse(System.ReadOnlySpan<{element}>, System.IFormatProvider)", _check is not null
+            ? $$"""
+              /// <inheritdoc/>
+              public static {{Self}} Parse(global::System.@ReadOnlySpan<{{element}}> {{parameter}}, {{Provider}} provider)
+              {
+                  if (TryParse({{parameter}}, provider, out var result))
+                  {
+                      return result;
+                  }
+
+                  // Fails again, and says what is wrong.
+                  _ = Parse({{(element == "char" ? $"{parameter}.ToString()" : $"global::System.Text.@Encoding.UTF8.GetString({parameter})")}}, provider);
+                  throw new global::System.@FormatException("The text is not a valid {{Self}}.");
+              }
+              """
+            : $$"""
             /// <inheritdoc/>
             public static {{Self}} Parse(global::System.@ReadOnlySpan<{{element}}> {{parameter}}, {{Provider}} provider) =>
                 TryParse({{parameter}}, provider, out var result)
@@ -405,7 +683,17 @@ internal sealed class ValueRenderer(ValueType type)
             _ => $"writer.WriteNumberValue({bare});",
         };
         var fail = $"throw new global::System.Text.Json.@JsonException(\"The value is not a valid {Self}.\");";
-        var valid = type.HasIsValid
+        var valid = _check is not null
+            ? $$"""
+
+                      if (!{{_check.MethodName}}(value, out value, out var issues))
+                      {
+                          throw new global::System.Text.Json.@JsonException("The value is not a valid {{Self}}. " + string.Join(" ", issues));
+                      }
+
+
+              """
+            : type.HasIsValid
             ? $$"""
 
                     if (!IsValid(value))
@@ -416,7 +704,7 @@ internal sealed class ValueRenderer(ValueType type)
               """
             : "";
         // The default of a struct has no text, and has to survive being written and read.
-        var nothing = _value.IsNullable
+        var nothing = _value.IsNullable && (_check is null || _check.AllowsDefault || !type.IsStruct)
             ? $$"""
 
                     if (reader.TokenType == global::System.Text.Json.@JsonTokenType.Null)
@@ -437,6 +725,8 @@ internal sealed class ValueRenderer(ValueType type)
                   {
               {{(_value.IsText
                   ? $"        var value = reader.GetString()!;\n{valid.TrimStart('\n')}        return {Create};"
+                  : _check is not null
+                  ? $"        if (!{TryParseValue("reader.GetString()", "TryParse", Invariant)})\n        {{\n            {fail}\n        }}\n\n{valid.TrimStart('\n')}        return {Create};"
                   : $"        return {TryParseValue("reader.GetString()", "TryParse", Invariant)}{AndIsValid}\n            ? {Create}\n            : {fail}")}}
                   }
 

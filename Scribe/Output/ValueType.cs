@@ -7,7 +7,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Scribe;
 
 /// <summary>Why a feature can't be written.</summary>
-internal sealed record ValueProblem(string Feature, string Reason);
+// Location: where, if not at the name of the type.
+internal sealed record ValueProblem(string Feature, string Reason, LocationInfo? Location = null);
 
 /// <summary>What the runtime and the value's type offer, which decides what can be written.</summary>
 [Flags]
@@ -46,11 +47,12 @@ internal sealed record ValueMember(
 // Types: headers of the types around it and its own, from the outside in.
 // PathInNamespace: the name with the types around it.
 // Written: members that the user wrote, such as CompareTo(object).
+// Checks: null when the values aren't checked.
 // Taken: names that mean something else where the type is, so they can't be shortened.
 internal sealed record ValueType(
     string Name,
     string Namespace,
-    string HintName,
+    string FileName,
     EquatableArray<string> Types,
     string PathInNamespace,
     bool IsStruct,
@@ -59,25 +61,28 @@ internal sealed record ValueType(
     EquatableArray<ValueMember> Values,
     bool HasConstructor,
     bool HasIsValid,
+    ValueCheck? Checks,
     EquatableArray<string> Written,
     EquatableArray<string> Taken,
     EquatableArray<ValueProblem> Problems,
     LocationInfo? Location)
 {
+    public string HintName => FileName + ".Values.g.cs";
+
     /// <summary>Every name that <see cref="ValueRenderer"/> marks for Quill to shorten.</summary>
     private static readonly HashSet<string> s_shortened = new(StringComparer.Ordinal)
     {
         "ArgumentException", "ArgumentNullException", "ArrayPool", "Comparer", "CultureInfo", "DateTimeStyles", "Encoding",
         "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
-        "IParsable", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
-        "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "MaybeNullWhen",
-        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
+        "IParsable", "IReadOnlyList", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
+        "JsonException", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "List", "MaybeNullWhen",
+        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Regex", "RegexOptions", "Span", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
     };
 
     private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, ValueFeatures features)
+    public static ValueType From(ShapeMatch<INamedTypeSymbol> match, ValueFeatures features, ValueChecks? checks)
     {
         var type = match.Symbol;
         var compilation = match.Compilation;
@@ -88,6 +93,8 @@ internal sealed record ValueType(
         var values = members.Select(member => Describe(member, compilation)).ToArray();
         var constructor = members.Length == 1 && TakesValue(type, TypeOf(members[0]));
 
+        ValueCheck? check = null;
+
         if (type.IsRecord)
         {
             features &= ~ValueFeatures.Equality;
@@ -96,18 +103,23 @@ internal sealed record ValueType(
         if (WhyNever(type, compilation) is { } never)
         {
             lenient = false;
-            Refuse(features, "generated code", never);
+            Refuse(features, "generated code", never, always: checks is not null);
         }
         else if (values.Length == 0)
         {
             lenient = false;
-            Refuse(features, "generated code", "it has no field or automatic property");
+            Refuse(features, "generated code", "it has no field or automatic property", always: checks is not null);
         }
         else
         {
             if (members.FirstOrDefault(member => !CanCompare(TypeOf(member))) is { } incomparable)
             {
                 Refuse(ValueFeatures.Comparison, "a comparison", $"the type of '{incomparable.Name}' can't be compared");
+            }
+
+            if (checks is not null)
+            {
+                check = ValueCheck.From(type, members, values[0], checks, problems);
             }
 
             var single = values[0];
@@ -143,7 +155,7 @@ internal sealed record ValueType(
         return new ValueType(
             type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
-            match.FileName + ".Values.g.cs",
+            match.FileName,
             EquatableArray.From(MarkedMethod.TypesAround(type)),
             PathOf(type),
             type.IsValueType,
@@ -152,14 +164,15 @@ internal sealed record ValueType(
             EquatableArray.From(values),
             constructor,
             members.Length == 1 && ValidatesValue(type, TypeOf(members[0])),
+            check,
             EquatableArray.From(type.GetMembers().OfType<IMethodSymbol>().Where(static method => !method.IsImplicitlyDeclared).Select(Signature)),
             EquatableArray.From(TakenNames(type)),
             EquatableArray.From(problems),
             LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
 
-        void Refuse(ValueFeatures refused, string what, string reason)
+        void Refuse(ValueFeatures refused, string what, string reason, bool always = false)
         {
-            if ((features & refused) != 0 && !lenient)
+            if (always || ((features & refused) != 0 && !lenient))
             {
                 problems.Add(new ValueProblem(what, reason));
             }
