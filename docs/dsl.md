@@ -48,6 +48,7 @@ Everything in the `Scribe` package is in the namespace `Scribe`.
 | `Stencil.Members()` | Any member |
 | `Stencil.Parameters()`, `TypeParameters()` | Parameters, of anything that has them except lambdas and local functions |
 | `Stencil.Calls()`, `Creations()`, `Reads()`, `Throws()` and others | Code inside methods, see [What code does](#what-code-does) |
+| `Stencil.TypeUses()` | Every place that names a type, see [Where a type is named](#where-a-type-is-named) |
 | `Stencil.Attribute(name)` | One attribute, see [Attributes](#attributes) |
 
 A shape looks at the project that is being compiled. `IncludingReferences()` adds the projects and packages it references. Only generators use that: an analyzer never reports on code that is already compiled.
@@ -141,6 +142,8 @@ public static readonly TypeShape ImmutableEvent =
         messageArgs: static (type, property) => EquatableArray.Create(type.Name, property.Name),
         location: static property => property.Locations[0]);
 ```
+
+Both also work on shapes for [what code does](#what-code-does). There the functions get the operation, such as the call. `Check` also gets the member around it.
 
 ### Rules for some matches
 
@@ -365,6 +368,28 @@ In your own messages, `{0}` is what is used. For calls and other uses of a membe
 
 These rules see one place at a time and don't follow values through a method.
 
+### Where a type is named
+
+`Stencil.TypeUses()` finds a type wherever its name is written: in a signature, a base list, an attribute, a type argument, a local variable or an alias. The rules are the ones from above:
+
+```csharp
+public static readonly TypeUseShape OldList =
+    Stencil.TypeUses().Of("System.Collections.ArrayList").MustNotExist("SHOP1021");
+```
+
+- **Every name counts for itself.** `List<Order>` uses `List` and `Order`.
+- **Only what is written counts.** `var`, and a value that merely has the type, don't. Neither do documentation comments.
+- **`Of` with names is fast**, because Scribe skips every other name without looking it up. `Of(shape)`, and `Matching` without `Of`, have to look up every name in the project.
+
+In `Matching`, `Check` and `CheckEach`, you get the `Type` with its type arguments, and the `Syntax` for the place:
+
+```csharp
+public static readonly TypeUseShape NestedTask =
+    Stencil.TypeUses().Of("System.Threading.Tasks.Task`1")
+        .Matching(static use => use.Type.TypeArguments[0].Name == "Task")
+        .ShouldNotExist("SHOP1022", "A task inside a task is easy to forget to await");
+```
+
 ---
 
 ## Shipping the rules
@@ -378,7 +403,8 @@ To write one of the generated classes yourself, declare a class with its name, a
 public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
     ShopRules.Aggregate, ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy,
-    ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes);
+    ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes,
+    ShopRules.OldList, ShopRules.NestedTask);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
@@ -444,6 +470,30 @@ public sealed class StrictEventGenerator : IIncrementalGenerator
             static (output, model) => output.AddSource(model.FileName + ".strict.g.cs", $"// {model.Name}"));
 }
 ```
+
+### From calls
+
+A generator can also start from calls, for example to write down every route that an app registers:
+
+```csharp
+[Generator(LanguageNames.CSharp)]
+public sealed class RouteGenerator : IIncrementalGenerator
+{
+    private static readonly CallModels<string> s_routes =
+        Stencil.Calls().On("Shop.Router").Named("^Map$")
+            .Select(static found => found.Call.Arguments[0].Value.ConstantValue.Value as string ?? "");
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(s_routes.ToCollectedProvider(context), static (output, routes) =>
+            output.AddSource("Routes.g.cs", $"// {string.Join(", ", routes)}"));
+}
+```
+
+`found.Call` is the call with its arguments, and `found.Container` the member it is in. `ToCollectedProvider` lists equal models once.
+
+Always add `Named`. The meaning of a call can depend on any file, so Scribe has to look at the calls again after every edit, and the name lets it skip most of them.
+
+### Speed
 
 `WithAttribute` is the fastest filter, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
 

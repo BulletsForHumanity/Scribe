@@ -138,6 +138,13 @@ public static partial class Stencil
     public static LocalFunctionShape LocalFunctions() => new(UsageRules.For(OperationKind.LocalFunction, Assembly.GetCallingAssembly()));
 
     /// <summary>
+    ///     Look at every place that names a type: in signatures, base lists, attributes, <c>using</c> directives,
+    ///     type arguments and inside method bodies. <c>var</c> names none.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static TypeUseShape TypeUses() => new(TypeUseShape.RulesOf(Assembly.GetCallingAssembly()));
+
+    /// <summary>
     ///     Compose alternatives. A type passes when it satisfies all rules of at least one of them.
     ///     When none is satisfied, a single diagnostic lists what each one is missing.
     /// </summary>

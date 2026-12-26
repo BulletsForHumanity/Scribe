@@ -119,7 +119,7 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
 
         foreach (var usage in _usages)
         {
-            context.RegisterOperationAction(usage.Analyze, usage.Kinds);
+            usage.Register(context);
         }
 
         foreach (var shape in _shapes)

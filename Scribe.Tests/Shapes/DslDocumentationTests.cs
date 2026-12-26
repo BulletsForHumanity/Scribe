@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Scribe.Testing;
+using Shouldly;
 
 namespace Scribe.Tests.Shapes;
 
@@ -82,8 +83,23 @@ public class DslDocumentationTests
                 DateTime Now => DateTime.{|SHOP1016:Now|};
                 void Fail() => throw {|SHOP1017:new Exception()|};
                 Action Lost => {|SHOP1018:async () =>|} await Task.Yield();
+                System.Collections.{|SHOP1021:ArrayList|} Old = [];
+                {|SHOP1022:Task<Task>|} Nested(Task<int> fine) => null!;
             }
             """).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
+
+    [Fact]
+    public void The_route_example_lists_every_route()
+    {
+        const string code = """
+            namespace Shop { class Router { public Router Map(string path, System.Action handler) => this; } }
+            class Setup { void Add(Shop.Router to) => to.Map("/a", null!).Map("/b", null!).Map("/a", null!); }
+            """;
+
+        new TestProject(code).Generate(Create<IIncrementalGenerator>("RouteGenerator"))
+            .Result.GeneratedTrees.ShouldHaveSingleItem().ToString().ShouldSatisfyAllConditions(
+                static text => text.ShouldContain("/a"), static text => text.Length.ShouldBe("// /a, /b".Length));
+    }
 
     [Theory]
     [InlineData("EventGenerator", "Fine.g.cs", "Open.g.cs")]
