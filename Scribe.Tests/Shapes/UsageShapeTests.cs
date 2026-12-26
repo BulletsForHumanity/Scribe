@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.CodeAnalysis.CSharp;
 using Scribe.Testing;
@@ -411,12 +412,65 @@ public class UsageShapeTests
     [InlineData("_ = other?.Equals(new {|T2:Added|}());")]
     [InlineData("try { new {|T1:Gone|}(); } catch { new {|T2:Added|}(); }")]
     [InlineData("while (yes) { new {|T1:Added|}(); }")]
+    [InlineData("if (yes) { return; } new {|T2:Added|}();")]
+    [InlineData("if (yes) { new {|T1:Added|}(); return; } new {|T1:Added|}();")]
+    [InlineData("if (yes) { throw new System.Exception(); } new {|T1:Added|}();")]
+    [InlineData("new {|T1:Added|}(); if (yes) { return; }")]
+    [InlineData("if (yes) { { return; } } else { } new {|T2:Added|}();")]
+    [InlineData("switch (yes) { case true: return; } new {|T2:Added|}();")]
+    [InlineData("switch (yes) { case true: return; default: break; } new {|T2:Added|}();")]
+    [InlineData("while (yes) { if (other is null) { break; } new {|T2:Added|}(); }")]
+    [InlineData("foreach (var c in \"ab\") { if (yes) { continue; } new {|T2:Added|}(); }")]
+    [InlineData("while (yes) { while (yes) { break; } new {|T1:Added|}(); }")]
+    [InlineData("while (true) { if (yes) { new {|T1:Added|}(); return; } }")]
+    [InlineData("for (;;) { if (yes) { new {|T1:Added|}(); break; } }")]
+    [InlineData("while (true) { if (yes) { break; } new {|T2:Added|}(); }")]
+    [InlineData("do { if (yes) { continue; } new {|T2:Added|}(); } while (yes);")]
+    [InlineData("if (yes) { goto end; } new {|T2:Added|}(); end: return;")]
+    [InlineData("if (yes) { goto end; } return; end: new {|T2:Added|}();")]
+    [InlineData("if (yes) { goto end; } end: new {|T1:Added|}();")]
+    [InlineData("try { if (yes) { return; } } finally { new {|T1:Added|}(); }")]
+    [InlineData("try { if (yes) { return; } new {|T2:Added|}(); } finally { }")]
+    [InlineData("try { if (yes) { return; } } finally { } new {|T2:Added|}();")]
+    [InlineData("try { new {|T1:Added|}(); } catch { return; }")]
+    [InlineData("System.Action add = () => { if (yes) { return; } new {|T2:Added|}(); };")]
+    [InlineData("System.Action add = () => { return; }; new {|T1:Added|}();")]
+    [InlineData("Add(); void Add() { if (yes) { return; } new {|T2:Added|}(); }")]
+    [InlineData("Check(); new {|T1:Added|}(); void Check() { if (yes) { return; } }")]
+    [InlineData("Fail(); new {|T1:Added|}(); void Fail() { if (yes) { throw new System.Exception(); } }")]
+    [InlineData("Add(yes); void Add(bool again) { new {|T1:Added|}(); if (again) { Add(false); } }")]
+    [InlineData("switch (yes) { case true: goto case false; case false: new {|T1:Added|}(); break; }")]
+    [InlineData("switch (yes) { case false: new {|T1:Added|}(); break; case true: goto case false; }")]
+    [InlineData("if (yes) { new {|T1:Added|}(); throw new System.Exception(); } throw new System.Exception();")]
     public Task Always_and_sometimes_divide_what_a_method_does(string body) =>
         Check(
             new ShapeSet(
                 Stencil.Creations().Of(s_event).Always().MustNotExist("T1"),
                 Stencil.Creations().Of(s_event).Sometimes().MustNotExist("T2")),
             $$"""class C { void M(bool yes, object? other) { {{body}} } void N() { } }""");
+
+    [Fact]
+    public async Task Long_methods_are_walked_through_once()
+    {
+        var uses = string.Concat(Enumerable.Repeat("if (yes) { new Added(); } ", 3000));
+        var chain = string.Concat(Enumerable.Range(0, 40).Select(static i => $$"""void F{{i}}() { if (yes) { F{{i + 1}}(); } else { F{{i + 1}}(); } } """));
+        var project = new TestProject(Contracts + $$"""class C { void M(bool yes) { {{uses}} F0(); {{chain}} void F40() { new Added(); } } }""");
+        var watch = Stopwatch.StartNew();
+
+        (await project.AnalyzeAsync(Stencil.Creations().Of(s_event).Always().MustNotExist().ToAnalyzer())).Length.ShouldBe(3001);
+
+        // Walking through it once for each use takes far longer, and following each call of each branch never ends.
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task Very_long_expressions_do_not_crash()
+    {
+        var sum = string.Join(" + ", Enumerable.Repeat("text", 5000));
+        var project = new TestProject(Contracts + $$"""class C { string M(string text) { new Added(); return {{sum}}; } }""");
+
+        (await project.AnalyzeAsync(Stencil.Creations().Of(s_event).Always().MustNotExist().ToAnalyzer())).Length.ShouldBe(1);
+    }
 
     [Fact]
     public Task Sometimes_works_for_calls_and_reads() =>
