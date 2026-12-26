@@ -6,7 +6,7 @@ on:
       dry-run:
         description: 'Dry run — validate packages without pushing to NuGet'
         required: false
-        default: 'false'
+        default: false
         type: boolean
 
 permissions:
@@ -75,14 +75,14 @@ jobs:
       # Trusted publishing: a policy on nuget.org names this repository and this file.
       # The key it returns works for an hour.
       - name: Sign in to NuGet
-        if: inputs.dry-run != 'true'
+        if: ${{ !inputs.dry-run }}
         id: nuget
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Push to NuGet
-        if: inputs.dry-run != 'true'
+        if: ${{ !inputs.dry-run }}
         run: |
           dotnet nuget push ".artifacts/packages/*.nupkg" \
             --source https://api.nuget.org/v3/index.json \
@@ -90,7 +90,7 @@ jobs:
             --skip-duplicate
 
       - name: Generate release notes
-        if: inputs.dry-run != 'true'
+        if: ${{ !inputs.dry-run }}
         id: notes
         run: |
           PREV_TAG=$(git describe --tags --abbrev=0 --match "${TAG_PREFIX}*" 2>/dev/null || echo "")
@@ -123,7 +123,7 @@ jobs:
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create GitHub Release
-        if: inputs.dry-run != 'true'
+        if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -133,7 +133,7 @@ jobs:
             .artifacts/packages/*.nupkg
 
       - name: Dry run summary
-        if: inputs.dry-run == 'true'
+        if: inputs.dry-run
         run: |
           echo "### 🧪 Dry Run Complete (Core)" >> "$GITHUB_STEP_SUMMARY"
           echo "Packages built but NOT pushed to NuGet." >> "$GITHUB_STEP_SUMMARY"
