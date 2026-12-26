@@ -18,6 +18,8 @@ public class ValueRulesTests
         [Thing] readonly partial record struct Flag(bool Value);
         [Thing] readonly partial record struct Tint(Color Value);
         [Thing] readonly partial record struct Percent([Range(0, 100)] int Value);
+        [Thing] readonly partial record struct Part([Range(0, 100)] int Value) { public Part(string text) : this(int.Parse(text)) { } }
+        [Thing] readonly partial record struct Pair2([Range(0, 100)] int Value, int Other) { public Pair2(int value) : this(value, 1) { } }
         [Thing] readonly partial record struct Grade([Range(1, 6)] int Value);
         [Thing] sealed partial record Name(string Value) { public Name Longer() => new(Value + "x"); }
         readonly record struct Other(int Value) { public Other Next() => new(Value + 1); }
@@ -30,7 +32,8 @@ public class ValueRulesTests
     [InlineData("Code M() => new {|SCRIBE407:Code|}();")]
     [InlineData("Code M() => {|SCRIBE407:new|}();")]
     [InlineData("Grade M() => {|SCRIBE407:default|};")]
-    [InlineData("Note M() => default; Flag F() => default; Tint T() => new(); Percent P() => default; Other O() => default; Name? N() => default; Code? C() => default;")]
+    [InlineData("Pair2 M() => {|SCRIBE407:default|};")]
+    [InlineData("Note M() => default; Flag F() => default; Tint T() => new(); Percent P() => default; Part Q() => default; Other O() => default; Name? N() => default; Code? C() => default;")]
     [InlineData("bool M(Code code) => code == default || code.Equals(default) || default != code;")]
     [InlineData("bool M(out Code code) { code = default; return false; }")]
     [InlineData("void M(Code code) { code.{|SCRIBE409:Next|}(); _ = code.Next(); var next = code.Next(); code.Text(); code.Print(); Code.Of(\"a\"); }")]

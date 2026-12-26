@@ -12,6 +12,20 @@ internal sealed partial class ValueRenderer
     private const string MaybeNullWhen = "global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen";
     private const string ArgumentException = "global::System.@ArgumentException";
 
+    // A project for .NET Standard 2.0 may not have the attributes.
+    private string NotNull(string when) => type.HasNullAttributes ? $"[{NotNullWhen}({when})] " : "";
+
+    // A variable where the values are parameters, which may already have its name.
+    private string Local(string name)
+    {
+        while (_checks!.Values.Any(check => check.Parameter.TrimStart('@') == name))
+        {
+            name += "_";
+        }
+
+        return name;
+    }
+
     private string CopyConstructor => $".ctor({FullName})";
 
     // The default of the struct is then empty text, so both are stored as null.
@@ -114,8 +128,8 @@ internal sealed partial class ValueRenderer
         }
 
         var inputs = type.Values.Select((value, i) =>
-            (checks.Values[i].IsObject ? $"[{NotNullWhen}(true)] " : "") + InputOf(value, checks.Values[i]) + " " + checks.Values[i].Parameter);
-        var result = $"[{MaybeNullWhen}(false)] out {Self} result";
+            (checks.Values[i].IsObject ? NotNull("true") : "") + InputOf(value, checks.Values[i]) + " " + checks.Values[i].Parameter);
+        var result = type.HasNullAttributes ? $"[{MaybeNullWhen}(false)] out {Self} result" : $"out {Self} result";
         if (IsMissing($"TryCreate({plain}, {FullName})"))
         {
             using (quill.Block(Signature("public static bool TryCreate", [.. inputs, result]))
@@ -129,15 +143,16 @@ internal sealed partial class ValueRenderer
         quill.Comment("Adds what is wrong to the list. Other generated code calls it too.");
         using (quill.Block(Signature("private static bool TryCreate", [.. inputs, result, $"ref {Issues}? issues"])))
         {
-            var valid = isOne ? "valid" : "values";
+            var valid = Local(isOne ? "valid" : "values");
+            var found = Local("found");
             WriteIf(
-                isOne ? $"{checks.Values[0].MethodName}({names}, out var valid, out var found)" : $"{checks.All}({names}, out var values, ref issues)",
+                isOne ? $"{checks.Values[0].MethodName}({names}, out var {valid}, out var {found})" : $"{checks.All}({names}, out var {valid}, ref issues)",
                 $"""
                 result = {CreateUnchecked(valid)};
                 return true;
                 """);
             quill.Line("result = default;");
-            quill.Line(isOne ? $"return {checks.Report}(ref issues, \"\", found);" : "return false;");
+            quill.Line(isOne ? $"return {checks.Report}(ref issues, \"\", {found});" : "return false;");
         }
 
         if (!isOne)
@@ -152,31 +167,34 @@ internal sealed partial class ValueRenderer
     private void WriteCheckOfAll(TypeCheck checks)
     {
         var inputs = type.Values.Select((value, i) => InputOf(value, checks.Values[i]) + " " + checks.Values[i].Parameter);
-        using (Member(Signature($"private static bool {checks.All}", [.. inputs, $"out {TupleOf} values", $"ref {Issues}? issues"])))
+        var values = Local("values");
+        var isValid = Local("isValid");
+        var candidate = Local("candidate");
+        using (Member(Signature($"private static bool {checks.All}", [.. inputs, $"out {TupleOf} {values}", $"ref {Issues}? issues"])))
         {
-            quill.Line("var isValid = true;");
+            quill.Line($"var {isValid} = true;");
             for (var i = 0; i < checks.Values.Count; i++)
             {
                 var check = checks.Values[i];
-                quill.Line($"isValid &= {check.MethodName}({check.Parameter}, out var valid{i}, out var found{i})"
-                    + $" || {checks.Report}(ref issues, \"{type.Values[i].Name.TrimStart('@')}\", found{i});");
+                quill.Line($"{isValid} &= {check.MethodName}({check.Parameter}, out var {Local("valid" + i)}, out var {Local("found" + i)})"
+                    + $" || {checks.Report}(ref issues, \"{type.Values[i].Name.TrimStart('@')}\", {Local("found" + i)});");
             }
 
-            quill.Line($"values = ({string.Join(", ", checks.Values.Select(static (check, i) => $"valid{i}{(check.IsObject ? "!" : "")}"))});");
+            quill.Line($"{values} = ({string.Join(", ", checks.Values.Select((check, i) => $"{Local("valid" + i)}{(check.IsObject ? "!" : "")}"))});");
             if (checks.Invariants.Count > 0)
             {
-                using (quill.Block("if (isValid)"))
+                using (quill.Block($"if ({isValid})"))
                 {
-                    quill.Line($"var candidate = {CreateUnchecked("values")};");
+                    quill.Line($"var {candidate} = {CreateUnchecked(values)};");
                     for (var i = 0; i < checks.Invariants.Count; i++)
                     {
-                        quill.Line($"isValid &= candidate.{checks.Invariants[i]}() is not {{ }} issue{i} || {checks.Report}(ref issues, \"\", new[] {{ issue{i} }});");
+                        quill.Line($"{isValid} &= {candidate}.{checks.Invariants[i]}() is not {{ }} {Local("issue" + i)} || {checks.Report}(ref issues, \"\", new[] {{ {Local("issue" + i)} }});");
                     }
                 }
             }
 
             quill.Line();
-            quill.Line("return isValid;");
+            quill.Line($"return {isValid};");
         }
     }
 
@@ -241,12 +259,13 @@ internal sealed partial class ValueRenderer
 
         quill.Lines($$"""private {{TupleOf}} {{checks.Unchecked}} { init => {{checks.Backing}} = value; }""").Padded();
         var inputs = string.Join(", ", type.Values.Select((value, i) => InputOf(value, checks.Values[i]) + " " + checks.Values[i].Parameter));
+        var values = Local("values");
         using (Member($"private static {TupleOf} {checks.Throwing}({inputs})"))
         {
             quill.Lines($"""
                 {Issues}? issues = null;
-                return {checks.All}({NamesOf(checks)}, out var values, ref issues)
-                    ? values
+                return {checks.All}({NamesOf(checks)}, out var {values}, ref issues)
+                    ? {values}
                     : throw new {ArgumentException}({checks.Explain}(issues!));
                 """);
         }
@@ -258,8 +277,8 @@ internal sealed partial class ValueRenderer
         using (quill.Block(Signature(
                 $"public static bool {check.MethodName}",
                 $"{input} input",
-                $"{(check.IsObject ? $"[{NotNullWhen}(true)] " : "")}out {input} value",
-                $"[{NotNullWhen}(false)] out global::System.Collections.Generic.@IReadOnlyList<string>? issues"))
+                $"{(check.IsObject ? NotNull("true") : "")}out {input} value",
+                $"{NotNull("false")}out global::System.Collections.Generic.@IReadOnlyList<string>? issues"))
             .Summary("Cleans a value up and checks it, without an exception.")
             .Param("input", "The value to check.")
             .Param("value", "The value as the type would hold it.")
@@ -387,7 +406,7 @@ internal sealed partial class ValueRenderer
             using (JsonReader(Other, "Read"))
             {
                 WriteIf($"reader.TokenType != {tokenType}.StartObject", $"throw new {JsonException}(\"The value is not a valid {Self}. Must be an object.\");");
-                WriteNames();
+                WriteNames(except: IgnoreReading);
                 for (var i = 0; i < type.Values.Count; i++)
                 {
                     var value = type.Values[i];
@@ -397,17 +416,32 @@ internal sealed partial class ValueRenderer
 
                 using (quill.Block($"while (reader.Read() && reader.TokenType != {tokenType}.EndObject)"))
                 {
+                    var isFirst = true;
                     for (var i = 0; i < type.Values.Count; i++)
                     {
-                        using (quill.Block($"{(i == 0 ? "" : "else ")}if (IsNamed(ref reader, name{i}, options))"))
+                        if (checks.Values[i].JsonIgnore is IgnoreAlways or IgnoreReading)
+                        {
+                            continue;
+                        }
+
+                        using (quill.Block($"{(isFirst ? "" : "else ")}if (IsNamed(ref reader, name{i}, options))"))
                         {
                             quill.Line("reader.Read();").Line($"value{i} = {ReadJson(type.Values[i])};");
                         }
+
+                        isFirst = false;
                     }
 
-                    using (quill.Block("else"))
+                    if (isFirst)
                     {
                         quill.Line("reader.Read();").Line("reader.Skip();");
+                    }
+                    else
+                    {
+                        using (quill.Block("else"))
+                        {
+                            quill.Line("reader.Read();").Line("reader.Skip();");
+                        }
                     }
                 }
 
@@ -422,11 +456,11 @@ internal sealed partial class ValueRenderer
 
             using (quill.Block(JsonWriter("Write")).InheritDoc())
             {
-                WriteNames();
+                WriteNames(except: IgnoreWriting);
                 quill.Line("writer.WriteStartObject();");
                 for (var i = 0; i < type.Values.Count; i++)
                 {
-                    WriteJsonProperty(type.Values[i], i);
+                    WriteJsonProperty(type.Values[i], checks.Values[i], i);
                 }
 
                 quill.Line("writer.WriteEndObject();");
@@ -440,27 +474,60 @@ internal sealed partial class ValueRenderer
                 """).Padded();
         }
 
-        void WriteNames()
+        void WriteNames(int except)
         {
             for (var i = 0; i < checks.Values.Count; i++)
             {
+                if (checks.Values[i].JsonIgnore is { } ignored && (ignored == IgnoreAlways || ignored == except))
+                {
+                    continue;
+                }
+
                 var name = type.Values[i].Name.TrimStart('@');
                 quill.Line($"var name{i} = {checks.Values[i].JsonName ?? $"options.PropertyNamingPolicy?.ConvertName(\"{name}\") ?? \"{name}\""};");
             }
         }
     }
 
-    private void WriteJsonProperty(ValueMember value, int i)
+    // The numbers of JsonIgnoreCondition, some of which are newer than the version that Scribe supports.
+    private const int IgnoreNever = 0;
+    private const int IgnoreAlways = 1;
+    private const int IgnoreDefault = 2;
+    private const int IgnoreNull = 3;
+    private const int IgnoreWriting = 4;
+    private const int IgnoreReading = 5;
+
+    private void WriteJsonProperty(ValueMember value, ValueCheck check, int i)
     {
-        if (!value.IsNullable)
+        const string condition = "global::System.Text.Json.Serialization.@JsonIgnoreCondition";
+        var isDefault = value.IsNullable ? $"value.{value.Name} is null"
+            : $"global::System.Collections.Generic.@EqualityComparer<{value.Type}>.Default.Equals(value.{value.Name}, default)";
+        var skip = check.JsonIgnore switch
         {
-            quill.Line($"writer.WritePropertyName(name{i});").Line(WriteJson(value));
+            IgnoreAlways or IgnoreWriting => "true",
+            IgnoreNever or IgnoreReading => null,
+            IgnoreNull => value.IsNullable ? isDefault : null,
+            IgnoreDefault => isDefault,
+            _ when value.IsNullable =>
+                $"{isDefault} && options.DefaultIgnoreCondition is {condition}.WhenWritingNull or {condition}.WhenWritingDefault",
+            // Any other value was refused when it is the default.
+            _ when check.AllowsDefault => $"options.DefaultIgnoreCondition == {condition}.WhenWritingDefault && {isDefault}",
+            _ => null,
+        };
+        if (skip == "true")
+        {
             return;
         }
 
-        using (quill.Block($"if (value.{value.Name} is not null || options.DefaultIgnoreCondition != global::System.Text.Json.Serialization.@JsonIgnoreCondition.WhenWritingNull)"))
+        if (skip is null)
         {
-            quill.Line($"writer.WritePropertyName(name{i});").Line(WriteJson(value, mayBeNull: "!"));
+            quill.Line($"writer.WritePropertyName(name{i});").Line(WriteJson(value, value.IsNullable ? "!" : ""));
+            return;
+        }
+
+        using (quill.Block($"if (!({skip}))"))
+        {
+            quill.Line($"writer.WritePropertyName(name{i});").Line(WriteJson(value, value.IsNullable ? "!" : ""));
         }
     }
 }

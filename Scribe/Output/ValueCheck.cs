@@ -38,6 +38,11 @@ internal sealed record TypeCheck(
 
         var properties = members.Cast<IPropertySymbol>().ToArray();
         var reader = new ValueCheckReader(type, properties, names, problems);
+        if (properties.Length > 1)
+        {
+            reader.RefuseOnType();
+        }
+
         return new TypeCheck(
             EquatableArray.From(properties.Select((property, i) => reader.Read(property, values[i]))),
             EquatableArray.From(reader.Invariants()),
@@ -62,6 +67,7 @@ internal sealed record TypeCheck(
 // AllowsNull: null is fine and isn't checked further.
 // Attributes: the ones that the user put on the property, which C# drops when the property is generated.
 // Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
+// JsonIgnore: the number of the JsonIgnoreCondition that the user put on the property, or null.
 // Characters: a condition on the character 'c', or null.
 // Normalizers, Rules: names of the user's methods.
 // Format: the default format as code, or null.
@@ -76,6 +82,7 @@ internal sealed record ValueCheck(
     bool AllowsNull,
     EquatableArray<string> Attributes,
     string? JsonName,
+    int? JsonIgnore,
     bool Trims,
     bool AllowsEmpty,
     bool AllowsWhiteSpace,
@@ -101,6 +108,24 @@ internal sealed class ValueCheckReader(
     private readonly ILookup<string, string> _normalizers = Methods(type, properties, names.Normalize, normalizes: true, problems);
     private readonly ILookup<string, string> _rules = Methods(type, properties, names.Rule, normalizes: false, problems);
 
+    // One for each value, all different, and not the names of the other parameters in the same methods.
+    private readonly string[] _parameters = Parameters(properties);
+
+    private static string[] Parameters(IPropertySymbol[] properties)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal) { "result", "issues" };
+        return [.. properties.Select(property =>
+        {
+            var name = Camel(property.Name);
+            while (!taken.Add(name))
+            {
+                name += "1";
+            }
+
+            return name;
+        })];
+    }
+
     /// <summary><paramref name="name"/> as a parameter or variable.</summary>
     public static string Camel(string name) => char.ToLowerInvariant(name[0]) + name.Substring(1);
 
@@ -113,6 +138,21 @@ internal sealed class ValueCheckReader(
         }
 
         return name;
+    }
+
+    /// <summary>With several values, nobody could tell which one an attribute on the type is for.</summary>
+    public void RefuseOnType()
+    {
+        foreach (var name in new[]
+        {
+            names.Length, names.Range, names.Pattern, names.Characters, names.DisableTrim, names.AllowEmpty, names.AllowWhiteSpace, names.Format,
+        })
+        {
+            if (name is not null && AttributeSchema.Has(type, name))
+            {
+                Refuse(problems, $"[{MetadataName.ShortAttribute(name)}] is for one value, so it has to be on a parameter");
+            }
+        }
     }
 
     /// <summary>The methods that check the whole object.</summary>
@@ -133,11 +173,21 @@ internal sealed class ValueCheckReader(
             {
                 Refuse(problems, $"'{found.Name}' has to look like 'string? {found.Name}()'", found);
             }
+            else if (CopyConstructor() is { } copy)
+            {
+                // Without the generated one, an object can't be created before it is checked.
+                Refuse(problems, $"a type with '{found.Name}' can't have its own copy constructor", copy);
+            }
             else
             {
                 yield return InCode(found.Name);
             }
         }
+
+        IMethodSymbol? CopyConstructor() => type.IsValueType ? null : type.InstanceConstructors.FirstOrDefault(constructor =>
+            !constructor.IsImplicitlyDeclared
+            && constructor.Parameters.Length == 1
+            && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type));
     }
 
     public ValueCheck Read(IPropertySymbol property, ValueMember member)
@@ -182,12 +232,11 @@ internal sealed class ValueCheckReader(
 
         var allowsDefault = Find(names.AllowDefault) is not null;
         var order = Find(names.Order);
-        var camel = Camel(property.Name);
         return new ValueCheck(
             method,
             written is not null,
             property.SetMethod is { IsInitOnly: false },
-            camel is "result" or "issues" ? camel + "1" : InCode(camel),
+            InCode(_parameters[Array.IndexOf(properties, property)]),
             isNullableStruct ? member.Type.TrimEnd('?') : member.JsonType,
             property.Type.IsReferenceType && !allowsNull,
             allowsNull,
@@ -197,6 +246,7 @@ internal sealed class ValueCheckReader(
             property.GetAttributes().FirstOrDefault(static attribute =>
                 attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute")
                 ?.ConstructorArguments.FirstOrDefault().Value is string json ? Quote(json) : null,
+            JsonIgnoreOf(property),
             member.IsText && Find(names.DisableTrim) is null,
             Find(names.AllowEmpty) is not null || (member.IsText && allowsDefault),
             Find(names.AllowWhiteSpace) is not null,
@@ -249,6 +299,12 @@ internal sealed class ValueCheckReader(
             var (min, max, _, _) = Bounds(attribute);
             var least = min is int from and > 0 ? from : (int?)null;
             var most = max is int to and < int.MaxValue ? to : (int?)null;
+            if (least > most)
+            {
+                Refuse(problems, "the length allows no text");
+                return;
+            }
+
             if (least is not null && least == most)
             {
                 conditions.Add(($"checking.Length != {Number(least)}", Quote($"Must have {Characters(least)}.")));
@@ -281,6 +337,13 @@ internal sealed class ValueCheckReader(
             if ((min is not null && Literal(min, number) is null) || (max is not null && Literal(max, number) is null))
             {
                 Refuse(problems, $"the range doesn't fit '{property.Type.ToDisplayString()}'");
+                return;
+            }
+
+            if (min is not null && max is not null
+                && Compare(min, max) is var order && (order > 0 || (order == 0 && (overMin || underMax))))
+            {
+                Refuse(problems, "the range allows no number");
                 return;
             }
 
@@ -333,7 +396,18 @@ internal sealed class ValueCheckReader(
                 return null;
             }
 
-            return Quote($@"\A(?:{text})\z");
+            var whole = $@"\A(?:{text})\z";
+            try
+            {
+                _ = new Regex(whole);
+            }
+            catch (ArgumentException)
+            {
+                // The pattern ends in a comment, which goes on until the end of the line.
+                whole = $"\\A(?:{text}\n)\\z";
+            }
+
+            return Quote(whole);
         }
 
         string? ReadCharacters(AttributeData attribute)
@@ -390,6 +464,29 @@ internal sealed class ValueCheckReader(
             && bounds.All(static bound => Convert.ToDouble(bound.Value, CultureInfo.InvariantCulture) is var number
                 && ((number == 0 && !IsExclusive(bound.Name))
                     || (bound.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase) ? number < 0 : number > 0)));
+    }
+
+    /// <summary>The condition of <c>[JsonIgnore]</c>, or <see langword="null"/> when there is no such attribute.</summary>
+    private static int? JsonIgnoreOf(IPropertySymbol property)
+    {
+        const int always = 1;
+        return property.GetAttributes().FirstOrDefault(static attribute =>
+            attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonIgnoreAttribute") is { } ignore
+            ? ignore.NamedArguments.FirstOrDefault(static argument => argument.Key == "Condition").Value.Value as int? ?? always
+            : null;
+    }
+
+    // As decimals where possible, because a double can't tell large whole numbers apart.
+    private static int Compare(object left, object right)
+    {
+        try
+        {
+            return Convert.ToDecimal(left, CultureInfo.InvariantCulture).CompareTo(Convert.ToDecimal(right, CultureInfo.InvariantCulture));
+        }
+        catch (OverflowException)
+        {
+            return Convert.ToDouble(left, CultureInfo.InvariantCulture).CompareTo(Convert.ToDouble(right, CultureInfo.InvariantCulture));
+        }
     }
 
     private static bool IsExclusive(string? name) => name?.EndsWith("exclusive", StringComparison.OrdinalIgnoreCase) == true;
@@ -451,8 +548,36 @@ internal sealed class ValueCheckReader(
 
     private static string Code(AttributeData attribute) =>
         attribute.AttributeClass!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-        + "(" + string.Join(", ", attribute.ConstructorArguments.Select(static argument => argument.ToCSharpString())
-            .Concat(attribute.NamedArguments.Select(static argument => argument.Key + " = " + argument.Value.ToCSharpString()))) + ")";
+        + "(" + string.Join(", ", attribute.ConstructorArguments.Select(Code)
+            .Concat(attribute.NamedArguments.Select(static argument => argument.Key + " = " + Code(argument.Value)))) + ")";
+
+    // With its exact type, because the parameter may be an object.
+    private static string Code(TypedConstant constant)
+    {
+        if (constant.IsNull)
+        {
+            return "null!";
+        }
+
+        var type = constant.Type!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        return constant.Kind switch
+        {
+            TypedConstantKind.Array => $"new {type} {{ {string.Join(", ", constant.Values.Select(Code))} }}",
+            TypedConstantKind.Type => $"typeof({((ITypeSymbol)constant.Value!).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})",
+            _ => constant.Value switch
+            {
+                string or char or bool => SymbolDisplay.FormatPrimitive(constant.Value, quoteStrings: true, useHexadecimalNumbers: false)!,
+                double real when double.IsNaN(real) || double.IsInfinity(real) => "double." + NameOf(real),
+                float real when float.IsNaN(real) || float.IsInfinity(real) => "float." + NameOf(real),
+                double real => Number(real) + "d",
+                float real => Number(real) + "f",
+                int number when constant.Kind == TypedConstantKind.Primitive => Number(number),
+                var number => $"({type})({Number(number)})",
+            },
+        };
+
+        static string NameOf(double real) => double.IsNaN(real) ? "NaN" : real > 0 ? "PositiveInfinity" : "NegativeInfinity";
+    }
 
     // A literal that can be compared with the number, or null when it can't.
     private static string? Literal(object bound, SpecialType number)
@@ -473,6 +598,10 @@ internal sealed class ValueCheckReader(
         {
             double real when double.IsNaN(real) => null,
             double real when double.IsInfinity(real) => real > 0 ? "double.PositiveInfinity" : "double.NegativeInfinity",
+            // As a double, the float 0.1f is more than 0.1.
+            double or float when number == SpecialType.System_Single =>
+                float.IsInfinity(Convert.ToSingle(bound, CultureInfo.InvariantCulture)) ? Number(bound) + "d"
+                : Number(Convert.ToSingle(bound, CultureInfo.InvariantCulture)) + "f",
             double or float => Number(bound) + "d",
             // A ulong can't be compared with a negative number.
             _ when number == SpecialType.System_UInt64 && Convert.ToDecimal(bound, CultureInfo.InvariantCulture) < 0 => null,

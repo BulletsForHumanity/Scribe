@@ -394,8 +394,18 @@ A value can't always do everything. An `enum`, a `char`, an `int?` or another ty
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
 - **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
-- **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and JSON source generation.
+- **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and [JSON source generation](#json-source-generation).
 - **When something can't be written,** the type gets the error `SCRIBE494`, which says why. For example, it isn't partial, or has two values and should be parsed.
+
+#### JSON source generation
+
+A `JsonSerializerContext` in another project than the types works without any setup. In the same project, `System.Text.Json` can't see the converter, because generators don't see each other's code. The context would then write `{"Value":5}` instead of `5`, and wouldn't check anything. The user has to pass the converters to the context:
+
+```csharp
+var context = new ShopContext(new JsonSerializerOptions { Converters = { new OrderId.ValueJsonConverter() } });
+```
+
+Say so in the docs of your library, because nothing reports it.
 
 ### Checked values
 
@@ -452,7 +462,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
 | `AllowDefault` | Allows the default of the value, such as 0. JSON `null` becomes the default of the type | |
 
-- **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too.
+- **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too. A name in `ValueChecks` that doesn't exist gets `SCRIBE494`, so a typo can't turn a check off.
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
@@ -479,7 +489,10 @@ public readonly partial record struct Rental([Order(1, Descending = true)] DateT
 - **`Create`, `new` and JSON report everything that is wrong,** with the name of each value.
 - **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
   If a value can't be compared, the user gets `SCRIBE494`. When another `Implement` makes types comparable, put its shape into `ValueChecks.Comparable`, because generators don't see generated code.
-- **JSON is an object** with a property for each value. It follows the naming policy and `[JsonPropertyName]`.
+- **JSON is an object** with a property for each value. It follows the naming policy, `[JsonPropertyName]` and `[JsonIgnore]` with all its conditions. A value that is never read has to allow `null` or its default.
+  Any other JSON attribute on a value, such as `[JsonConverter]`, gets `SCRIBE494`. Put the converter on the type of the value instead.
+- **A struct with an `Invariant`** needs `[method: JsonConstructor]` when a `JsonSerializerContext` in the same project uses it. The context doesn't compile otherwise, because it can't see that the setters are private. See [JSON source generation](#json-source-generation) for the converter.
+- **A class with an `Invariant`** can't have its own copy constructor.
 - **`Parsing` and `Formatting`** can't be written for several values. Add `WherePossible`, or the user gets an error.
 
 #### Adding members of your own

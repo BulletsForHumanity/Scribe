@@ -44,6 +44,11 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             quill.FileNamespace(type.Namespace);
         }
 
+        if (!type.HasNullAttributes && _checks is not null)
+        {
+            quill.Line("#pragma warning disable CS8601, CS8603, CS8604, CS8625 // the attributes that explain null are missing here");
+        }
+
         var blocks = new Stack<Quill.BlockScope>();
         for (var i = 0; i < type.Types.Count; i++)
         {
@@ -614,7 +619,8 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 }
             }
 
-            var name = _value.IsText ? $"value.{_value.Name}" : $"value.{_value.Name}.ToString({DefaultFormat}, {Invariant})";
+            // Not in the user's format, which may leave something out.
+            var name = _value.IsText ? $"value.{_value.Name}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
             quill.Lines($"""
                 /// <inheritdoc />
                 {JsonWriter("WriteAsPropertyName")} =>

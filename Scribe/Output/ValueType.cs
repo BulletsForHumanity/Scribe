@@ -48,6 +48,7 @@ internal sealed record ValueMember(
 // PathInNamespace: the name with the types around it.
 // Written: members that the user wrote, such as CompareTo(object).
 // Checks: null when the values aren't checked.
+// HasNullAttributes: whether the project can use NotNullWhen and MaybeNullWhen.
 // Taken: names that mean something else where the type is, so they can't be shortened.
 internal sealed record ValueType(
     string Name,
@@ -57,6 +58,7 @@ internal sealed record ValueType(
     string PathInNamespace,
     bool IsStruct,
     bool HasUtf8,
+    bool HasNullAttributes,
     ValueFeatures Features,
     EquatableArray<ValueMember> Values,
     bool HasConstructor,
@@ -114,6 +116,9 @@ internal sealed record ValueType(
         {
             if (checks is not null)
             {
+                // Otherwise a misspelled name would turn a check off without anyone noticing.
+                problems.AddRange(checks.Unknown(compilation).Select(static name =>
+                    new ValueProblem(ValueCheck.What, $"the generator looks for '{name}', which doesn't exist")));
                 check = TypeCheck.From(type, members, values, checks, problems);
             }
 
@@ -160,6 +165,18 @@ internal sealed record ValueType(
             features &= ~ValueFeatures.Json;
         }
 
+        if ((features & ValueFeatures.Json) != 0)
+        {
+            foreach (var (member, attribute) in JsonAttributes(members))
+            {
+                // Always an error: the user would otherwise believe that it works.
+                problems.Add(new ValueProblem(
+                    "a JSON converter", $"it can't use [{MetadataName.ShortAttribute(MetadataName.Of(attribute))}] on '{member.Name}'",
+                    LocationInfo.From(member.Locations.FirstOrDefault())));
+                features &= ~ValueFeatures.Json;
+            }
+        }
+
         return new ValueType(
             type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() : "",
@@ -168,6 +185,8 @@ internal sealed record ValueType(
             PathOf(type),
             type.IsValueType,
             Exists(compilation, "System.IUtf8SpanParsable`1"),
+            compilation.GetTypesByMetadataName("System.Diagnostics.CodeAnalysis.NotNullWhenAttribute")
+                .Any(found => compilation.IsSymbolAccessibleWithin(found, compilation.Assembly)),
             features,
             EquatableArray.From(values),
             constructor,
@@ -240,6 +259,36 @@ internal sealed record ValueType(
                 _ => false,
             })
             .ToArray();
+    }
+
+    // The attributes for System.Text.Json that the generated converter can't follow.
+    private static IEnumerable<(ISymbol Member, INamedTypeSymbol Attribute)> JsonAttributes(ISymbol[] members)
+    {
+        foreach (var member in members)
+        {
+            foreach (var found in member.GetAttributes().Select(static attribute => attribute.AttributeClass).OfType<INamedTypeSymbol>())
+            {
+                if (IsForJson(found) && found.ToDisplayString() is var name
+                    && name is not ("System.Text.Json.Serialization.JsonPropertyNameAttribute" or "System.Text.Json.Serialization.JsonIncludeAttribute")
+                    && (members.Length == 1 || name != "System.Text.Json.Serialization.JsonIgnoreAttribute"))
+                {
+                    yield return (member, found);
+                }
+            }
+        }
+
+        static bool IsForJson(INamedTypeSymbol? attribute)
+        {
+            for (; attribute is not null; attribute = attribute.BaseType)
+            {
+                if (attribute.ToDisplayString() == "System.Text.Json.Serialization.JsonAttribute")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private static ITypeSymbol TypeOf(ISymbol member) =>
