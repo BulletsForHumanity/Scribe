@@ -56,7 +56,8 @@ public sealed record ValueChecks
 
     /// <summary>
     ///     The smallest and the largest number, both allowed. Reads the arguments whose names start with <c>min</c>
-    ///     and <c>max</c>. The default of the type is then allowed when it is in the range.
+    ///     and <c>max</c>. A name that ends in <c>exclusive</c>, such as <c>maxExclusive</c>, leaves out the number
+    ///     itself. The default of the type is then allowed when it is in the range.
     /// </summary>
     public string? Range { get; init; }
 
@@ -71,6 +72,12 @@ public sealed record ValueChecks
 
     /// <summary>Keeps white space at the start and the end of text.</summary>
     public string? DisableTrim { get; init; }
+
+    /// <summary>
+    ///     Gives the format that a type with one value uses for text when nobody asks for another one:
+    ///     <c>[Format("yyyy-MM")]</c>. Reads the first text argument.
+    /// </summary>
+    public string? Format { get; init; }
 
     /// <summary>Allows empty text.</summary>
     public string? AllowEmpty { get; init; }

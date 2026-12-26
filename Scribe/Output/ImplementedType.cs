@@ -18,6 +18,15 @@ namespace Scribe;
 ///     wrong to the list. With several values, there is a parameter for each. The member is the name of the value, or
 ///     empty when the type has only one value or the whole object is wrong.
 /// </param>
+/// <param name="Features">
+///     What was written. With <see cref="ValueFeatures.WherePossible"/>, that can be less than you asked for. A record
+///     has its own equality, so <see cref="ValueFeatures.Equality"/> is missing there.
+/// </param>
+/// <param name="Members">
+///     What the user wrote: other members by their name, and methods with the complete types of their parameters, such
+///     as <c>Create(System.Guid)</c>. A conversion also has the type it returns: <c>op_Implicit(Shop.Key)~int</c>. Look
+///     here before you write a member that may exist.
+/// </param>
 public sealed record ImplementedType(
     string Name,
     string Namespace,
@@ -25,7 +34,9 @@ public sealed record ImplementedType(
     string FileName,
     bool IsStruct,
     EquatableArray<ImplementedValue> Values,
-    bool IsChecked);
+    bool IsChecked,
+    ValueFeatures Features,
+    EquatableArray<string> Members);
 
 /// <summary>A value in an <see cref="ImplementedType"/>.</summary>
 /// <param name="Name">The name of the field or property, as code writes it.</param>
@@ -35,4 +46,5 @@ public sealed record ImplementedType(
 ///     The type of that parameter in <c>TryCreate</c>, and of the first one in the check method. It ends in <c>?</c>
 ///     when the check refuses <see langword="null"/> instead of the compiler.
 /// </param>
-public sealed record ImplementedValue(string Name, string Type, string Parameter, string InputType);
+/// <param name="AllowsEmpty">Whether it is text that may be empty. The user's own rules can still refuse that.</param>
+public sealed record ImplementedValue(string Name, string Type, string Parameter, string InputType, bool AllowsEmpty);

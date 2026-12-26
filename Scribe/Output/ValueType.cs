@@ -170,7 +170,7 @@ internal sealed record ValueType(
             constructor,
             members.Length == 1 && ValidatesValue(type, TypeOf(members[0])),
             check,
-            EquatableArray.From(type.GetMembers().OfType<IMethodSymbol>().Where(static method => !method.IsImplicitlyDeclared).Select(Signature)),
+            EquatableArray.From(type.GetMembers().Where(static member => !member.IsImplicitlyDeclared).Select(Signature)),
             EquatableArray.From(TakenNames(type)),
             EquatableArray.From(problems),
             LocationInfo.From(DeterministicLocations.PrimaryLocation(type)));
@@ -338,9 +338,14 @@ internal sealed record ValueType(
     private static bool Exists(Compilation compilation, string metadataName) =>
         !compilation.GetTypesByMetadataName(metadataName).IsEmpty;
 
-    private static string Signature(IMethodSymbol method) =>
-        method.Name + "(" + string.Join(", ", method.Parameters.Select(static parameter =>
-            parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", ""))) + ")";
+    // Only conversions can differ in nothing but what they return.
+    private static string Signature(ISymbol member) =>
+        member is not IMethodSymbol method ? member.Name
+        : method.Name + "(" + string.Join(", ", method.Parameters.Select(static parameter => InSignature(parameter.Type))) + ")"
+            + (method.MethodKind == MethodKind.Conversion ? "~" + InSignature(method.ReturnType) : "");
+
+    private static string InSignature(ITypeSymbol type) =>
+        type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
 
     // A type in the same namespace, or in one around it, wins over a using.
     private static IEnumerable<string> TakenNames(INamedTypeSymbol type)

@@ -77,11 +77,12 @@ public static class ValueImplementations
         return written.Select(static (type, _) => new ImplementedType(
             type.Name, type.Namespace, type.Types, type.FileName, type.IsStruct,
             EquatableArray.From(Enumerable.Range(0, type.Values.Count).Select(i => Describe(type, i))),
-            type.Checks is not null));
+            type.Checks is not null, type.Features, type.Written));
 
         static ImplementedValue Describe(ValueType type, int i) =>
             new(type.Values[i].Name, type.Values[i].Type,
                 type.Checks?.Values[i].Parameter ?? type.Values[i].Name,
-                type.Checks is { } checks ? ValueRenderer.InputOf(type.Values[i], checks.Values[i]) : type.Values[i].Type);
+                type.Checks is { } checks ? ValueRenderer.InputOf(type.Values[i], checks.Values[i]) : type.Values[i].Type,
+                type.Values[i].IsText && type.Checks?.Values[i] is null or { AllowsEmpty: true });
     }
 }

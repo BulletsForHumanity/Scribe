@@ -28,7 +28,7 @@ internal sealed partial class ValueRenderer(ValueType type)
     private string AndIsValid => _check is not null ? $" && {_check.MethodName}(value, out value, out _)"
         : type.HasIsValid ? " && IsValid(value)" : "";
 
-    private string DefaultFormat => _value.IsTime ? "\"O\"" : "null";
+    private string DefaultFormat => _check?.Format ?? (_value.IsTime ? "\"O\"" : "null");
 
     private bool Has(ValueFeatures feature) => (type.Features & feature) != 0;
 
@@ -401,9 +401,9 @@ internal sealed partial class ValueRenderer(ValueType type)
         yield return ("ToString(string, System.IFormatProvider)", $"""
             /// <inheritdoc/>
             public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()"
-                : $"{_value.Name}{(_value.IsNullable ? "?" : "")}.ToString({(_value.IsTime ? "string.IsNullOrEmpty(format) ? \"O\" : format" : "format")}, formatProvider){(_value.IsNullable ? " ?? \"\"" : "")}")};
+                : $"{_value.Name}{(_value.IsNullable ? "?" : "")}.ToString({(DefaultFormat != "null" ? $"string.IsNullOrEmpty(format) ? {DefaultFormat} : format" : "format")}, formatProvider){(_value.IsNullable ? " ?? \"\"" : "")}")};
             """);
-        var format = _value.IsTime ? "format.IsEmpty ? \"O\" : format" : "format";
+        var format = DefaultFormat != "null" ? $"format.IsEmpty ? {DefaultFormat} : format" : "format";
         if (_value.Can(ValueAbilities.SpanFormattable))
         {
             yield return ("TryFormat(System.Span<char>, int, System.ReadOnlySpan<char>, System.IFormatProvider)",

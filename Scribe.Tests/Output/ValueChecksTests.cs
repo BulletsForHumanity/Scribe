@@ -19,13 +19,14 @@ public class ValueChecksTests
         class OrderAttribute(int position = 0) : Attribute { public int Position => position; public bool Descending { get; set; } }
         class NormalizeAttribute : Attribute;
         class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
-        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } }
+        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } public RangeAttribute(string unit, int min, int maxExclusive) { } }
         class PatternAttribute(string pattern) : Attribute { public string Pattern => pattern; }
         class CharactersAttribute : Attribute { public bool Lower { get; set; } public bool Upper { get; set; } public bool Digits { get; set; } public string? Extra { get; set; } }
         class DisableTrimAttribute : Attribute;
         class AllowEmptyAttribute : Attribute;
         class AllowWhiteSpaceAttribute : Attribute;
         class AllowDefaultAttribute : Attribute;
+        class FormatAttribute(string format) : Attribute { public string Format => format; }
 
         """;
 
@@ -65,6 +66,8 @@ public class ValueChecksTests
     [InlineData("new Slug(\"a-1\").Value == \"a-1\" && Message<ArgumentException>(() => new Slug(\"a-B_\")).StartsWith(\"Must not contain 'B'.\")")]
     [InlineData("Message<ArgumentException>(() => new Pin(\"12\")).StartsWith(\"Must have 4 characters.\") && new Pin(\"1234\").Value == \"1234\"")]
     [InlineData("Read<Unset>(\"null\") == default && Json(default(Unset)) == \"\\\"\\\"\" && !Unset.TryCreate(null, out _) && new Unset(\" \") == default && default(Unset).Value == \"\" && new Unset(\"a\").Value == \"a\"")]
+    [InlineData("$\"{new Month(new(2027, 1, 5))}\" == \"2027-01\" && new Month(new(2027, 1, 5)).ToString(\"dd\", null) == \"05\" && Month.Parse(\"2027-01-05\", null).ToString() == \"2027-01\"")]
+    [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     // Several values.
     [InlineData("Book().Room.Value == \"B204\" && Book().Guest == \"Ada L\" && Book() == Book() && Book().GetHashCode() == Book().GetHashCode() && Book().ToString().Contains(\"Guest = Ada L\")")]
     [InlineData("Message<ArgumentException>(() => new Booking(new(\"b204\"), \"Ada\", 3, 2)) == \"Guest: Please enter first and last name.\"")]
@@ -179,6 +182,8 @@ public class ValueChecksTests
         #pragma warning disable CS0657 // the generated property takes the attribute over
         [Thing, Length(8), Pattern("[A-Z][0-9]+")] public readonly partial record struct Code([property: Obsolete("x", DiagnosticId = "X1")] string Value)
         {
+            public const int Floors = 8;
+            public static implicit operator int(Code code) => code.Value[1] - '0';
             [Normalize] static string Upper(string value) => value.ToUpperInvariant();
             [Rule] static string? NoFloor9(string value) => value[1] == '9' ? "There is no floor 9." : null;
             [Rule] static string? NoRoom13(string value) => value.EndsWith("13") ? "There is no room 13." : null;
@@ -191,6 +196,8 @@ public class ValueChecksTests
         [Thing, AllowDefault] readonly partial record struct Zero(int Value);
         [Thing] readonly partial record struct Token(Guid Value);
         [Thing] readonly partial record struct Maybe(int? Value) { [Rule] static string? Small(int value) => value > 5 ? "Too big." : null; }
+        [Thing, Format("yyyy-MM")] readonly partial record struct Month(DateOnly Value);
+        [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         enum Day { Never, Today } enum Hour { One = 1 }
         [Thing] readonly partial record struct Later(Day Value);
         [Thing] readonly partial record struct Soon(Hour Value);
@@ -284,10 +291,13 @@ public class ValueChecksTests
                 AllowEmpty = "AllowEmptyAttribute",
                 AllowWhiteSpace = "AllowWhiteSpaceAttribute",
                 AllowDefault = "AllowDefaultAttribute",
+                Format = "FormatAttribute",
             });
 
             // What a library adds for its own types.
-            context.RegisterSourceOutput(found.Where(static type => type.IsChecked && type.Name == "Code"), static (output, type) =>
+            context.RegisterSourceOutput(found.Where(static type =>
+                type.IsChecked && type.Name == "Code" && (type.Features & ValueFeatures.Parsing) != 0 && !type.Values[0].AllowsEmpty
+                && type.Members.Contains("Upper(string)") && type.Members.Contains("Floors") && type.Members.Contains("op_Implicit(Code)~int")), static (output, type) =>
                 output.AddSource(type.FileName + ".Explain.g.cs", $$"""
                     #nullable enable
                     {{type.Types[0]}}

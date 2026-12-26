@@ -64,6 +64,7 @@ internal sealed record TypeCheck(
 // Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
 // Characters: a condition on the character 'c', or null.
 // Normalizers, Rules: names of the user's methods.
+// Format: the default format as code, or null.
 // Order: where the value comes when objects are compared, or null.
 internal sealed record ValueCheck(
     string MethodName,
@@ -85,6 +86,7 @@ internal sealed record ValueCheck(
     string PatternHolder,
     EquatableArray<string> Normalizers,
     EquatableArray<string> Rules,
+    string? Format,
     int? Order,
     bool IsDescending)
 {
@@ -205,6 +207,8 @@ internal sealed class ValueCheckReader(
             Free(property.Name + "Pattern"),
             EquatableArray.From(_normalizers[property.Name]),
             EquatableArray.From(_rules[property.Name]),
+            Find(names.Format) is { } format && Arguments(format).Select(static argument => argument.Value).OfType<string>().FirstOrDefault() is { } text
+                ? Quote(text) : null,
             order is null ? null
                 : Arguments(order).FirstOrDefault(static argument => argument.Value is int).Value as int? ?? 0,
             order is not null && Arguments(order).Any(static argument =>
@@ -242,7 +246,7 @@ internal sealed class ValueCheckReader(
 
         void ReadLength(AttributeData attribute)
         {
-            var (min, max) = Bounds(attribute);
+            var (min, max, _, _) = Bounds(attribute);
             var least = min is int from and > 0 ? from : (int?)null;
             var most = max is int to and < int.MaxValue ? to : (int?)null;
             if (least is not null && least == most)
@@ -266,7 +270,7 @@ internal sealed class ValueCheckReader(
 
         void ReadRange(AttributeData attribute)
         {
-            var (min, max) = Bounds(attribute);
+            var (min, max, overMin, underMax) = Bounds(attribute);
             var number = underlying.SpecialType;
             if (number is < SpecialType.System_SByte or > SpecialType.System_Double)
             {
@@ -283,30 +287,32 @@ internal sealed class ValueCheckReader(
             // Written this way round, NaN is out of every range.
             var inside = string.Join(" && ", new[]
             {
-                min is null ? null : $"checking >= {Literal(min, number)}",
-                max is null ? null : $"checking <= {Literal(max, number)}",
+                min is null ? null : $"checking >{(overMin ? "" : "=")} {Literal(min, number)}",
+                max is null ? null : $"checking <{(underMax ? "" : "=")} {Literal(max, number)}",
             }.OfType<string>());
             if (inside.Length > 0)
             {
+                var least = min is null ? null : (overMin ? "more than " : "at least ") + Number(min);
+                var most = max is null ? null : (underMax ? "less than " : "at most ") + Number(max);
                 conditions.Add(($"!({inside})", Quote(
-                    max is null ? $"Must be at least {Number(min)}."
-                    : min is null ? $"Must be at most {Number(max)}."
-                    : $"Must be between {Number(min)} and {Number(max)}.")));
+                    least is not null && most is not null && !overMin && !underMax
+                        ? $"Must be between {Number(min)} and {Number(max)}."
+                        : $"Must be {string.Join(" and ", new[] { least, most }.OfType<string>())}.")));
             }
         }
 
-        (object? Min, object? Max) Bounds(AttributeData attribute)
+        (object? Min, object? Max, bool OverMin, bool UnderMax) Bounds(AttributeData attribute)
         {
             var bounds = Arguments(attribute)
                 .Where(static argument => argument.Value is not (null or string or bool or char)).ToArray();
-            var min = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase)).Value;
-            var max = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("max", StringComparison.OrdinalIgnoreCase)).Value;
-            if (min is null && max is null)
+            var min = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase));
+            var max = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("max", StringComparison.OrdinalIgnoreCase));
+            if (min.Value is null && max.Value is null)
             {
                 Refuse(problems, $"[{MetadataName.ShortAttribute(MetadataName.Of(attribute.AttributeClass!))}] needs a number whose name starts with 'min' or 'max'");
             }
 
-            return (min, max);
+            return (min.Value, max.Value, IsExclusive(min.Name), IsExclusive(max.Name));
         }
 
         string? ReadPattern(AttributeData attribute)
@@ -382,8 +388,11 @@ internal sealed class ValueCheckReader(
         return Find(names.Range) is { } range
             && Arguments(range).Where(static argument => argument.Value is not (null or string or bool or char)).ToArray() is { Length: > 0 } bounds
             && bounds.All(static bound => Convert.ToDouble(bound.Value, CultureInfo.InvariantCulture) is var number
-                && (bound.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase) ? number <= 0 : number >= 0));
+                && ((number == 0 && !IsExclusive(bound.Name))
+                    || (bound.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase) ? number < 0 : number > 0)));
     }
+
+    private static bool IsExclusive(string? name) => name?.EndsWith("exclusive", StringComparison.OrdinalIgnoreCase) == true;
 
     private static ITypeSymbol Underlying(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
