@@ -92,7 +92,7 @@ public sealed class CallModels<TModel>
     // In a chain, the last call contains the others, so Roslyn finds it first. It is read together with them instead.
     private bool IsContinued(InvocationExpressionSyntax call)
     {
-        for (ExpressionSyntax inner = call; inner.Parent is ExpressionSyntax outer && StartOf(outer) == inner; inner = outer)
+        for (ExpressionSyntax inner = call; inner.Parent is ExpressionSyntax outer && StartsOf(outer).Contains(inner); inner = outer)
         {
             if (outer is InvocationExpressionSyntax next && MayMatch(next))
             {
@@ -103,27 +103,41 @@ public sealed class CallModels<TModel>
         return false;
     }
 
-    private static ExpressionSyntax? StartOf(ExpressionSyntax expression) =>
+    // What runs before the expression itself and can give it its value, in the order it runs.
+    private static ExpressionSyntax[] StartsOf(ExpressionSyntax expression) =>
         expression switch
         {
-            InvocationExpressionSyntax call => call.Expression,
-            MemberAccessExpressionSyntax access => access.Expression,
-            ElementAccessExpressionSyntax access => access.Expression,
-            ParenthesizedExpressionSyntax inner => inner.Expression,
-            PostfixUnaryExpressionSyntax notNull => notNull.Operand,
-            AwaitExpressionSyntax awaited => awaited.Expression,
-            CastExpressionSyntax cast => cast.Expression,
-            _ => null,
+            InvocationExpressionSyntax call => [call.Expression],
+            MemberAccessExpressionSyntax access => [access.Expression],
+            ElementAccessExpressionSyntax access => [access.Expression],
+            ConditionalAccessExpressionSyntax access => [access.Expression, access.WhenNotNull],
+            ParenthesizedExpressionSyntax inner => [inner.Expression],
+            PostfixUnaryExpressionSyntax notNull => [notNull.Operand],
+            AwaitExpressionSyntax awaited => [awaited.Expression],
+            CastExpressionSyntax cast => [cast.Expression],
+            AssignmentExpressionSyntax assignment => [assignment.Right],
+            ConditionalExpressionSyntax choice => [choice.WhenTrue, choice.WhenFalse],
+            BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } either => [either.Left, either.Right],
+            BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } cast => [cast.Left],
+            _ => [],
         };
 
     private EquatableArray<TModel> ReadChain(GeneratorSyntaxContext context, CancellationToken cancellation)
     {
         var models = new List<TModel>();
-        for (var code = (ExpressionSyntax?)context.Node; code is not null; code = StartOf(code))
+        var open = new Stack<ExpressionSyntax>([(ExpressionSyntax)context.Node]);
+        while (open.Count > 0)
         {
+            // The last one comes first here, so everything is in the opposite order until the end.
+            var code = open.Pop();
             if (code is InvocationExpressionSyntax call && MayMatch(call) && Read(call, context.SemanticModel, cancellation) is { HasValue: true } found)
             {
                 models.Add(found.Value);
+            }
+
+            foreach (var start in StartsOf(code))
+            {
+                open.Push(start);
             }
         }
 

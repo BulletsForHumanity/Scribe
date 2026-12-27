@@ -88,7 +88,7 @@ internal sealed record ValueCheck(
     bool AllowsWhiteSpace,
     bool AllowsDefault,
     EquatableArray<(string Condition, string Message)> Conditions,
-    string? Characters,
+    (string Single, string Pair)? Characters,
     string? Pattern,
     string PatternHolder,
     EquatableArray<string> Normalizers,
@@ -146,6 +146,7 @@ internal sealed class ValueCheckReader(
         foreach (var name in new[]
         {
             names.Length, names.Range, names.Pattern, names.Characters, names.DisableTrim, names.AllowEmpty, names.AllowWhiteSpace, names.Format,
+            names.Order,
         })
         {
             if (name is not null && AttributeSchema.Has(type, name))
@@ -172,6 +173,11 @@ internal sealed class ValueCheckReader(
             else if (found is not { IsStatic: false, IsGenericMethod: false, Parameters.IsEmpty: true, ReturnType.SpecialType: SpecialType.System_String })
             {
                 Refuse(problems, $"'{found.Name}' has to look like 'string? {found.Name}()'", found);
+            }
+            else if (!type.IsSealed && !found.IsSealed && (found.IsVirtual || found.IsOverride))
+            {
+                // The values are checked before a derived record has set its own, so its version could only see half of them.
+                Refuse(problems, $"'{found.Name}' can't be virtual, because the version of a derived record would never run", found);
             }
             else if (CopyConstructor() is { } copy)
             {
@@ -200,7 +206,7 @@ internal sealed class ValueCheckReader(
         var allowsNull = isNullableStruct || (property.Type.IsReferenceType && property.NullableAnnotation == NullableAnnotation.Annotated);
         var conditions = new List<(string, string)>();
         var range = Find(names.Range);
-        string? characters = null;
+        (string, string)? characters = null;
         string? pattern = null;
 
         if (range is not null)
@@ -334,7 +340,18 @@ internal sealed class ValueCheckReader(
                 return;
             }
 
-            if ((min is not null && Literal(min, number) is null) || (max is not null && Literal(max, number) is null))
+            var (lowest, highest) = LimitsOf(number);
+            if ((min is not null && highest is not null && Compare(min, highest) > 0)
+                || (max is not null && lowest is not null && Compare(max, lowest) < 0))
+            {
+                Refuse(problems, "the range allows no number");
+                return;
+            }
+
+            // Every number of the type passes such a limit, and the compiler warns about comparing with it.
+            var checksMin = min is not null && (lowest is null || Compare(min, lowest) >= 0);
+            var checksMax = max is not null && (highest is null || Compare(max, highest) <= 0);
+            if ((checksMin && Literal(min!, number) is null) || (checksMax && Literal(max!, number) is null))
             {
                 Refuse(problems, $"the range doesn't fit '{property.Type.ToDisplayString()}'");
                 return;
@@ -350,8 +367,8 @@ internal sealed class ValueCheckReader(
             // Written this way round, NaN is out of every range.
             var inside = string.Join(" && ", new[]
             {
-                min is null ? null : $"checking >{(overMin ? "" : "=")} {Literal(min, number)}",
-                max is null ? null : $"checking <{(underMax ? "" : "=")} {Literal(max, number)}",
+                checksMin ? $"checking >{(overMin ? "" : "=")} {Literal(min!, number)}" : null,
+                checksMax ? $"checking <{(underMax ? "" : "=")} {Literal(max!, number)}" : null,
             }.OfType<string>());
             if (inside.Length > 0)
             {
@@ -410,7 +427,7 @@ internal sealed class ValueCheckReader(
             return Quote(whole);
         }
 
-        string? ReadCharacters(AttributeData attribute)
+        (string Single, string Pair)? ReadCharacters(AttributeData attribute)
         {
             var arguments = Arguments(attribute).ToArray();
             var allowed = new List<string>();
@@ -426,18 +443,30 @@ internal sealed class ValueCheckReader(
             }
 
             var others = string.Concat(arguments.Select(static argument => argument.Value).OfType<string>());
+            var pairs = "";
+            for (var i = 0; i < others.Length - 1; i++)
+            {
+                if (char.IsSurrogatePair(others, i))
+                {
+                    pairs += others.Substring(i, 2);
+                    others = others.Remove(i--, 2);
+                }
+            }
+
             if (others.Length > 0)
             {
                 allowed.Add($"{Quote(others)}.IndexOf(c) >= 0");
             }
 
-            if (allowed.Count == 0)
+            if (allowed.Count == 0 && pairs.Length == 0)
             {
                 Refuse(problems, $"[{MetadataName.ShortAttribute(names.Characters!)}] allows no character");
                 return null;
             }
 
-            return string.Join(" || ", allowed);
+            return (
+                allowed.Count == 0 ? "true" : $"!({string.Join(" || ", allowed)})",
+                pairs.Length == 0 ? "true" : $"{Quote(pairs)}.IndexOf(checking.Substring(i, 2), global::System.@StringComparison.Ordinal) < 0");
         }
     }
 
@@ -475,6 +504,20 @@ internal sealed class ValueCheckReader(
             ? ignore.NamedArguments.FirstOrDefault(static argument => argument.Key == "Condition").Value.Value as int? ?? always
             : null;
     }
+
+    // The smallest and the largest number of a type for whole numbers.
+    private static (object? Lowest, object? Highest) LimitsOf(SpecialType number) => number switch
+    {
+        SpecialType.System_SByte => (sbyte.MinValue, sbyte.MaxValue),
+        SpecialType.System_Byte => (byte.MinValue, byte.MaxValue),
+        SpecialType.System_Int16 => (short.MinValue, short.MaxValue),
+        SpecialType.System_UInt16 => (ushort.MinValue, ushort.MaxValue),
+        SpecialType.System_Int32 => (int.MinValue, int.MaxValue),
+        SpecialType.System_UInt32 => (uint.MinValue, uint.MaxValue),
+        SpecialType.System_Int64 => (long.MinValue, long.MaxValue),
+        SpecialType.System_UInt64 => (ulong.MinValue, ulong.MaxValue),
+        _ => (null, null),
+    };
 
     // As decimals where possible, because a double can't tell large whole numbers apart.
     private static int Compare(object left, object right)

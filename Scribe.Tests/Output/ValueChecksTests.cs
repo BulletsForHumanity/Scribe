@@ -42,7 +42,7 @@ public class ValueChecksTests
     [InlineData("Code.TryCreate(\" a1\", out var code) && code.Value == \"A1\" && !Code.TryCreate(\"\", out _) && !Code.TryCreate(null, out _)")]
     [InlineData("Code.CheckValue(\" a1\", out var value, out var issues) && value == \"A1\" && issues is null")]
     // Every rule reports, but only when the built-in checks found nothing.
-    [InlineData("Issues(\"b913\") == \"There is no floor 9.|There is no room 13.\" && Issues(\"913131313\") == \"Must have at most 8 characters.|Has the wrong format.\"")]
+    [InlineData("Issues(\"b913\") == \"There is no floor 9.|There is no room 13.\" && Issues(\"913131313\") == \"Must have at most 8 characters.\" && Issues(\"9131\") == \"Has the wrong format.\"")]
     // Parsing and JSON say what is wrong.
     [InlineData("Code.Parse(\" a1\", null).Value == \"A1\" && Code.Parse(\" a1\".AsSpan(), null).Value == \"A1\" && Code.Parse(\" a1\"u8, null).Value == \"A1\"")]
     [InlineData("Message<FormatException>(() => Code.Parse(\"b13\", null)) == \"'b13' is not a valid Code. There is no room 13.\"")]
@@ -110,6 +110,19 @@ public class ValueChecksTests
     [InlineData("Constant.First.Value == \"a1\"")]
     [InlineData("Changed() == 7 && new Outer<string>.Inner(3).Number == 3 && !Outer<string>.Inner.TryCreate(0, out _) && new Shop.Json(3).@int == 3 && !Shop.Json.TryCreate(0, out _)")]
     [InlineData("typeof(Code).GetProperty(\"Value\")!.IsDefined(typeof(ObsoleteAttribute), false)")]
+    // A slow pattern gives up, and text with the wrong length doesn't get there.
+    [InlineData("Within(10, () => !Slow.TryCreate(new string('a', 40) + \"!\", out _)) && Within(10, () => Message<JsonException>(() => Read<Slow>($\"\\\"{new string('a', 40)}!\\\"\")).Contains(\"Has the wrong format.\"))")]
+    [InlineData("Within(2, () => !Slow.TryCreate(new string('a', 50) + \"!\", out _)) && Slow.TryCreate(\"aaa\", out _)")]
+    // A character that takes two chars is one character.
+    [InlineData("Message<ArgumentException>(() => new Slug(\"a\U0001F600\")).StartsWith(\"Must not contain '\U0001F600'.\") && Message<ArgumentException>(() => new Slug(\"a\\uD83D\")).StartsWith(\"Must not contain '\\uD83D'.\")")]
+    [InlineData("Faces.TryCreate(\"\U0001F600a\U0001F680\", out _) && !Faces.TryCreate(\"\U0001F601\", out _) && !Faces.TryCreate(\"\U0001F601a\", out _) && !Faces.TryCreate(\"b\", out _) && Face.TryCreate(\"\U0001F600\", out _) && !Face.TryCreate(\"a\", out _)")]
+    // A normalizing method can say that nothing is left.
+    [InlineData("!Cleared.TryCreate(\"x\", out _) && Message<ArgumentException>(() => new Cleared(\"x\")).StartsWith(\"Must not be empty.\") && new Cleared(\"y\").Value == \"yy\"")]
+    [InlineData("new Optional(\"x\").Value is null && new Optional(\"y\").Value == \"y\" && Message<ArgumentException>(() => new Moved(new(\"http://x\"))).StartsWith(\"Must be set.\")")]
+    // The options for JSON mean the same as for an ordinary record.
+    [InlineData("SameJson<int, OrderId>(\"\\\"5\\\"\", \"\\\"-5\\\"\", \"\\\" 5\\\"\", \"\\\"5.0\\\"\", \"\\\"\\\"\", \"\\\"1,000\\\"\", \"\\\"x\\\"\", \"5\", \"true\", \"\\\"99999999999\\\"\")")]
+    [InlineData("SameJson<double, Double>(\"\\\"5\\\"\", \"\\\"-5.5e1\\\"\", \"\\\" 5\\\"\", \"\\\"1,000\\\"\", \"\\\"\\\"\") && SameJson<decimal, Rate>(\"\\\"5.10\\\"\", \"\\\"(5)\\\"\") && SameJson<byte, Small>(\"\\\"5\\\"\", \"\\\"256\\\"\")")]
+    [InlineData("SameJson<PlainPlayer, Player>(\"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":\\\"5\\\",\\\"Best\\\":\\\"6\\\",\\\"Rank\\\":\\\"7\\\"}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"X\\\":[1]}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Secret\\\":{}}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Written\\\":\\\"b\\\"}\")")]
     public void The_generated_checks_work(string check) => Evaluate(check).ShouldBeTrue(check);
 
     [Fact]
@@ -145,7 +158,13 @@ public class ValueChecksTests
     [InlineData("[Thing, Length(3)] partial record struct A(int Value);", "[Length] is only for text")]
     [InlineData("[Thing, Length] partial record struct A(string Value);", null)]
     [InlineData("[Thing, Range(1, 2)] partial record struct A(string Value);", "[Range] is only for numbers")]
-    [InlineData("[Thing, Range(-1, 2)] partial record struct A(ulong Value);", "the range doesn't fit 'ulong'")]
+    [InlineData("[Thing, Range(-1, 2)] partial record struct A(ulong Value);", null)]
+    [InlineData("[Thing, Range(300, 400)] partial record struct A(byte Value);", "the range allows no number")]
+    [InlineData("[Thing, Range(-3, -1)] partial record struct A(ulong Value);", "the range allows no number")]
+    [InlineData("[Thing, Order(1)] partial record A(string X, string Y);", "[Order] is for one value, so it has to be on a parameter")]
+    [InlineData("[Thing] partial record A(int X, int Y) { [Invariant] protected virtual string? {|No|}() => null; }",
+        "'No' can't be virtual, because the version of a derived record would never run")]
+    [InlineData("[Thing] sealed partial record A(int X, int Y) : IChecked { [Invariant] public string? No() => null; } interface IChecked { string? No(); }", null)]
     [InlineData("[Thing, Characters] partial record struct A(string Value);", "[Characters] allows no character")]
     [InlineData("[Thing, Range(2, 1)] partial record struct A(int Value);", "the range allows no number")]
     [InlineData("[Thing, Range(\"\", 1, 1)] partial record struct A(int Value);", "the range allows no number")]
@@ -167,6 +186,26 @@ public class ValueChecksTests
             (span.End.Character - span.Start.Character).ShouldBe(name.Length);
         }
     }
+
+    [Theory]
+    [InlineData("sbyte", "-129", "128")]
+    [InlineData("byte", "-1", "256")]
+    [InlineData("short", "-32769", "32768")]
+    [InlineData("ushort", "-1", "65536")]
+    [InlineData("int", "int.MinValue - 1L", "int.MaxValue + 1L")]
+    [InlineData("uint", "-1", "uint.MaxValue + 1L")]
+    [InlineData("long", "long.MinValue", "long.MaxValue")]
+    [InlineData("ulong", "-1", "long.MaxValue")]
+    public void A_limit_that_every_number_passes_is_not_compared_with(string type, string min, string max) =>
+        new TestProject($"""
+            #nullable enable
+            {Attributes}
+            [Thing, Range({min}, {max})] partial record struct A({type} Value);
+            [Thing, Range({min}, 5)] partial record struct B({type} Value);
+            [Thing, Range(5, {max})] partial record struct C({type} Value);
+            """)
+            .Generate(new Generator()).AssertCompiles().Compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(static found => found.Severity >= DiagnosticSeverity.Warning).ShouldBeEmpty();
 
     [Theory]
     [InlineData("[Thing] partial record struct A([property: JsonConverter(typeof(JsonStringEnumConverter))] DayOfWeek X, int Y);", "[JsonConverter]", "X")]
@@ -273,6 +312,20 @@ public class ValueChecksTests
         [Thing, AllowDefault] readonly partial record struct Unset(string Value);
         [Thing, Characters(Lower = true, Digits = true, Extra = "-")] readonly partial record struct Slug(string Value);
         [Thing, Length(4, MinLength = 4)] readonly partial record struct Pin(string Value);
+        [Thing, Length(45), Pattern("(a+)+")] readonly partial record struct Slow(string Value);
+        [Thing, Characters(Extra = "\U0001F600a\U0001F680")] readonly partial record struct Faces(string Value);
+        [Thing, Characters(Extra = "\U0001F600")] readonly partial record struct Face(string Value);
+        [Thing] readonly partial record struct Cleared(string Value) { [Normalize] static string? Clear(string value) => value == "x" ? null : value; [Normalize] static string Double(string value) => value + value; }
+        [Thing] sealed partial record Optional(string? Value) { [Normalize] static string? Clear(string value) => value == "x" ? null : value; }
+        [Thing] sealed partial record Moved(Uri Value) { [Normalize] static Uri Clear(Uri value) => null!; }
+        [Thing, AllowDefault] readonly partial record struct Double(double Value);
+        [Thing, AllowDefault] readonly partial record struct Small(byte Value);
+        [Thing] sealed partial record Player(string Name, [AllowDefault] int Level, int? Best, [AllowDefault] decimal Rank,
+            [property: System.Text.Json.Serialization.JsonIgnore] string? Secret,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWriting)] string? Written);
+        sealed record PlainPlayer(string Name, int Level, int? Best, decimal Rank,
+            [property: System.Text.Json.Serialization.JsonIgnore] string? Secret,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWriting)] string? Written);
         [Thing] partial record Name(string Value);
         [Thing] sealed partial record Copied(string Value) { private Copied(Copied other) => Value = other.Value; }
         [Thing] sealed partial record Link(Uri Value);
@@ -344,6 +397,32 @@ public class ValueChecksTests
                 static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
                 static string Issues(string text) => Code.CheckValue(text, out _, out var issues) ? "" : string.Join("|", issues);
+                static bool Within(int seconds, Func<bool> check)
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    return check() && clock.Elapsed.TotalSeconds < seconds;
+                }
+                static bool SameJson<TPlain, TValue>(params string[] texts)
+                {
+                    foreach (var text in texts)
+                    foreach (var number in new[] { System.Text.Json.Serialization.JsonNumberHandling.Strict, System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString })
+                    foreach (var unknown in new[] { System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip, System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
+                    {
+                        var options = new JsonSerializerOptions { NumberHandling = number, UnmappedMemberHandling = unknown };
+                        var (plain, value) = (Try<TPlain>(text, options), Try<TValue>(text, options));
+                        if (plain != value)
+                        {
+                            throw new InvalidOperationException($"{text} with {number} and {unknown}: {plain}, but {value}");
+                        }
+                    }
+
+                    return true;
+                }
+                static string Try<T>(string text, JsonSerializerOptions options)
+                {
+                    try { return JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text, options)); }
+                    catch (JsonException) { return "refused"; }
+                }
                 static string Message<TException>(Func<object?> action) where TException : Exception
                 {
                     try { action(); return ""; }

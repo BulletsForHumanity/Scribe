@@ -540,9 +540,39 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     private static string TypeInfoOf(ValueMember value) =>
         $"(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{value.JsonType}>)options.GetTypeInfo(typeof({value.JsonType}))";
 
-    private static string ReadJson(ValueMember value) => value.Json is { } method
-        ? $"reader.Get{method}()"
+    private static string ReadJson(ValueMember value) =>
+        IsJsonNumber(value) ? $"Read{value.Json}(ref reader, options)"
+        : value.Json is { } method ? $"reader.Get{method}()"
         : $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {TypeInfoOf(value)})";
+
+    private static bool IsJsonNumber(ValueMember value) =>
+        value.Json is not (null or "String" or "Boolean" or "Guid" or "DateTime" or "DateTimeOffset");
+
+    // The options can allow "5" for 5, which web applications do by default.
+    private void WriteNumberReaders()
+    {
+        foreach (var value in type.Values.Where(IsJsonNumber).GroupBy(static value => value.Json).Select(static values => values.First()))
+        {
+            const string styles = "global::System.Globalization.@NumberStyles";
+            var style = value.Json is "Single" or "Double" or "Decimal"
+                ? $"{styles}.AllowLeadingSign | {styles}.AllowDecimalPoint | {styles}.AllowExponent"
+                : $"{styles}.AllowLeadingSign";
+            quill.Lines($$"""
+                private static {{value.Type}} Read{{value.Json}}(ref global::System.Text.Json.@Utf8JsonReader reader, {{JsonOptions}})
+                {
+                    if (reader.TokenType != global::System.Text.Json.@JsonTokenType.String
+                        || (options.NumberHandling & global::System.Text.Json.Serialization.@JsonNumberHandling.AllowReadingFromString) == 0)
+                    {
+                        return reader.Get{{value.Json}}();
+                    }
+
+                    return {{value.Type}}.TryParse(reader.GetString(), {{style}}, {{Invariant}}, out var number)
+                        ? number
+                        : throw new {{JsonException}}("The value is not a valid {{Self}}.");
+                }
+                """).Padded();
+        }
+    }
 
     private static string WriteJson(ValueMember value, string mayBeNull = "") => value.Json switch
     {
@@ -569,6 +599,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         var fail = $"throw new {JsonException}(\"The value is not a valid {Self}.\");";
         using (JsonConverter("Reads and writes the value alone."))
         {
+            WriteNumberReaders();
             using (JsonReader(Other, "Read"))
             {
                 // The default of a struct has no text, and has to survive being written and read.
@@ -620,7 +651,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             }
 
             // Not in the user's format, which may leave something out.
-            var name = _value.IsText ? $"value.{_value.Name}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
+            var name = _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : "")}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
             quill.Lines($"""
                 /// <inheritdoc />
                 {JsonWriter("WriteAsPropertyName")} =>

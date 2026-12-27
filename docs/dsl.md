@@ -347,7 +347,7 @@ public static readonly LambdaShape LostError =
 | `MustNotBeDeclaredThrough(relations)` | The opposite: this declaration is the wrong one |
 | `MustBeStatic()`, `MustNotBeAsync()` | For lambdas and local functions |
 
-`Sometimes()` looks at what a method can also get around, because it happens in one branch of an `if`, `switch`, `??` or `catch` and not in the others. `Always()` looks at the rest, which includes what both sides of an `if` or every arm of a `switch` do. Together with a relation, they check that a declaration tells the truth. This one finds an event that is declared as certain and only created in some cases:
+`Sometimes()` looks at what a method can also get around, because it happens in one branch of an `if`, `switch`, `??` or `catch` and not in the others, or after an early `return`. `Always()` looks at the rest, which includes what both sides of an `if` or every arm of a `switch` do. Together with a relation, they check that a declaration tells the truth. This one finds an event that is declared as certain and only created in some cases:
 
 ```csharp
 public static readonly Relation Raises =
@@ -364,7 +364,7 @@ public static readonly Relation MayRaise = Command.RelatedTo(
     Event, via => via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \""));
 ```
 
-A branch that ends in `throw` doesn't count, and a local function counts where it is called. Otherwise they don't follow the flow: a loop or a lambda counts as if it ran, and an early `return` before a use doesn't matter.
+An early `return` counts as a way around everything after it. A way that ends in `throw` doesn't count, and a local function counts where it is called. A loop or a lambda counts as if it ran.
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
 
@@ -494,7 +494,7 @@ public sealed class RouteGenerator : IIncrementalGenerator
 }
 ```
 
-`found.Call` is the call with its arguments, and `found.Container` the member it is in. `ToCollectedProvider` lists equal models once. In a chain such as `app.Map("/a").Map("/b")`, the first call comes first.
+`found.Call` is the call with its arguments, and `found.Container` the member it is in. `ToCollectedProvider` lists equal models once. Calls that build on each other come in the order they run, as in `app.Map("/a").Map("/b")` and `(app = app.Map("/a")).Map("/b")`.
 
 Always add `Named`. The meaning of a call can depend on any file, so Scribe has to look at the calls again after every edit, and the name lets it skip most of them. Reading one call takes Roslyn about a third of a millisecond, so a name that thousands of calls share still makes typing slower.
 

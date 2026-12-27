@@ -65,7 +65,7 @@ Count with `MustHaveExactly`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustHaveBetw
 
 `MustBeAccompaniedBy(Key, named: static type => type.Name + "Key", "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
 
-For code inside methods, `Always()` and `Sometimes()` separate what an `if`, `switch` or other branch can leave out from the rest.
+For code inside methods, `Always()` and `Sometimes()` separate what an `if`, `switch`, early `return` or other branch can leave out from the rest.
 
 If you do need an analyzer of your own, for example for cycles, let it find its types with `Command.FindIn(compilation)`, `Command.IsMatch(symbol, compilation)` and `Handles.TargetsOf(handler, compilation)`.
 

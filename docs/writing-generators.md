@@ -455,18 +455,18 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 1. `null` is refused, and text is trimmed.
 2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
-4. The attributes for the length, range, characters and pattern.
+4. The attributes for the length, range, characters and pattern. The pattern comes last, and only when the others found nothing.
 5. The methods marked with `Rule`.
 
 | Name in `ValueChecks` | What the attribute does | Arguments it needs |
 | --- | --- | --- |
 | `Rule` | Marks a static method that returns what is wrong, or `null` | |
-| `Normalize` | Marks a static method that returns the cleaned-up value | |
+| `Normalize` | Marks a static method that returns the cleaned-up value. `null` means that there is no value | |
 | `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
 | `Invariant` | Marks a method that checks several values together, see below | |
 | `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
-| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
-| `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule` | The first text |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
+| `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `Format` | Sets the default format of `ToString`, with one value | The first text |
 | `DisableTrim` | Keeps white space around text | |
@@ -478,6 +478,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
+- **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.
 
@@ -498,10 +499,11 @@ public readonly partial record struct Rental([Order(1, Descending = true)] DateT
 
 - **An `Invariant` runs last,** on the whole object, when each value is fine.
 - **It turns off `with`,** which sets one value after the other and would check a half-changed object. The setters become private, so the type changes only through methods like `ExtendTo`.
+- **An `Invariant` can't be virtual.** It runs before a derived record has set its own values, so the version of the derived record would never run.
 - **`Create`, `new` and JSON report everything that is wrong,** with the name of each value.
 - **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
   If a value can't be compared, the user gets `SCRIBE494`. When another `Implement` makes types comparable, put its shape into `ValueChecks.Comparable`, because generators don't see generated code.
-- **JSON is an object** with a property for each value. It follows the naming policy, `[JsonPropertyName]` and `[JsonIgnore]` with all its conditions. A value that is never read has to allow `null` or its default.
+- **JSON is an object** with a property for each value. It follows the naming policy, `[JsonPropertyName]`, `[JsonIgnore]` with all its conditions, and `UnmappedMemberHandling` in the options. A value that is never read has to allow `null` or its default.
   Any other JSON attribute on a value, such as `[JsonConverter]`, gets `SCRIBE494`. Put the converter on the type of the value instead.
 - **A struct with an `Invariant`** needs `[method: JsonConstructor]` when a `JsonSerializerContext` in the same project uses it. The context doesn't compile otherwise, because it can't see that the setters are private. See [JSON source generation](#json-source-generation) for the converter.
 - **A class with an `Invariant`** can't have its own copy constructor.
