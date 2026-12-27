@@ -121,7 +121,7 @@ public class ValueChecksTests
     [InlineData("new Optional(\"x\").Value is null && new Optional(\"y\").Value == \"y\" && Message<ArgumentException>(() => new Moved(new(\"http://x\"))).StartsWith(\"Must be set.\")")]
     // The options for JSON mean the same as for an ordinary record.
     [InlineData("SameJson<int, OrderId>(\"\\\"5\\\"\", \"\\\"-5\\\"\", \"\\\" 5\\\"\", \"\\\"5.0\\\"\", \"\\\"\\\"\", \"\\\"1,000\\\"\", \"\\\"x\\\"\", \"5\", \"true\", \"\\\"99999999999\\\"\")")]
-    [InlineData("SameJson<double, Double>(\"\\\"5\\\"\", \"\\\"-5.5e1\\\"\", \"\\\" 5\\\"\", \"\\\"1,000\\\"\", \"\\\"\\\"\") && SameJson<decimal, Rate>(\"\\\"5.10\\\"\", \"\\\"(5)\\\"\") && SameJson<byte, Small>(\"\\\"5\\\"\", \"\\\"256\\\"\")")]
+    [InlineData("SameJson<double, Double>(\"\\\"5\\\"\", \"\\\"-5.5e1\\\"\", \"\\\"nan\\\"\", \"\\\"1e999\\\"\", \"\\\"-1e999\\\"\", \"\\\"infinity\\\"\", \"\\\" 5\\\"\", \"\\\"1,000\\\"\", \"\\\"\\\"\") && SameJson<decimal, Rate>(\"\\\"5.10\\\"\", \"\\\"(5)\\\"\") && SameJson<byte, Small>(\"\\\"5\\\"\", \"\\\"256\\\"\")")]
     [InlineData("SameJson<PlainPlayer, Player>(\"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":\\\"5\\\",\\\"Best\\\":\\\"6\\\",\\\"Rank\\\":\\\"7\\\"}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"X\\\":[1]}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Secret\\\":{}}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Written\\\":\\\"b\\\"}\")")]
     public void The_generated_checks_work(string check) => Evaluate(check).ShouldBeTrue(check);
 
@@ -211,6 +211,8 @@ public class ValueChecksTests
     [InlineData("[Thing] partial record struct A([property: JsonConverter(typeof(JsonStringEnumConverter))] DayOfWeek X, int Y);", "[JsonConverter]", "X")]
     [InlineData("[Thing] partial record struct A(int X, [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] int Y);", "[JsonNumberHandling]", "Y")]
     [InlineData("[Thing] partial record struct A([property: JsonIgnore] int X);", "[JsonIgnore]", "X")]
+    [InlineData("[Thing, JsonNumberHandling(JsonNumberHandling.WriteAsString)] partial record struct A(int X);", "[JsonNumberHandling]", "A")]
+    [InlineData("[Thing, JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)] partial record struct A(int X, int Y);", "[JsonUnmappedMemberHandling]", "A")]
     public void A_json_attribute_is_never_dropped_silently(string source, string attribute, string value) =>
         new TestProject("#nullable enable\nusing System.Text.Json.Serialization;\n" + Attributes + source)
             .Generate(new Generator()).AssertCompiles().Result.Diagnostics.ShouldHaveSingleItem()

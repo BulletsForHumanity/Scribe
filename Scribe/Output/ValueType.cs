@@ -175,7 +175,10 @@ internal sealed record ValueType(
 
         if ((features & ValueFeatures.Json) != 0)
         {
-            foreach (var (member, attribute) in JsonAttributes(members))
+            // System.Text.Json throws for an attribute on a type that has a converter.
+            var onType = type.GetAttributes().Select(static attribute => attribute.AttributeClass).OfType<INamedTypeSymbol>()
+                .Where(IsForJson).Select(attribute => ((ISymbol)type, attribute));
+            foreach (var (member, attribute) in JsonAttributes(members).Concat(onType).ToArray())
             {
                 // Always an error: the user would otherwise believe that it works.
                 problems.Add(new ValueProblem(
@@ -296,19 +299,19 @@ internal sealed record ValueType(
                 }
             }
         }
+    }
 
-        static bool IsForJson(INamedTypeSymbol? attribute)
+    private static bool IsForJson(INamedTypeSymbol? attribute)
+    {
+        for (; attribute is not null; attribute = attribute.BaseType)
         {
-            for (; attribute is not null; attribute = attribute.BaseType)
+            if (attribute.ToDisplayString() == "System.Text.Json.Serialization.JsonAttribute")
             {
-                if (attribute.ToDisplayString() == "System.Text.Json.Serialization.JsonAttribute")
-                {
-                    return true;
-                }
+                return true;
             }
-
-            return false;
         }
+
+        return false;
     }
 
     private static ITypeSymbol TypeOf(ISymbol member) =>

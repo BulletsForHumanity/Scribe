@@ -328,7 +328,7 @@ public sealed partial class Relation : RuleSource
 
     // Only for what the code fix can do: move it within the file, or wrap it in another part of the outer type.
     private static ImmutableDictionary<string, string?>? Nest(INamedTypeSymbol? inner, INamedTypeSymbol? outer) =>
-        inner is { ContainingType: null, IsFileLocal: false, DeclaringSyntaxReferences.Length: 1 }
+        inner is { ContainingType: null, IsFileLocal: false, MightContainExtensionMethods: false, DeclaringSyntaxReferences.Length: 1 }
         && outer?.DeclaringSyntaxReferences.FirstOrDefault() is { } declaration
         && outer.Name != inner.Name
         && outer.TypeParameters.All(parameter => parameter.Name != inner.Name)

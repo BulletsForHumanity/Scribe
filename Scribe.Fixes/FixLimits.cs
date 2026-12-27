@@ -23,12 +23,21 @@ internal static class FixLimits
         }
 
         return symbol is not INamedTypeSymbol type
-            ? AllowsForMember(kind, symbol, diagnostic, model.Compilation, ct)
+            ? !(IsModifier(kind) && HasTwoParts(symbol, declaration)) && AllowsForMember(kind, symbol, diagnostic, model.Compilation, ct)
             : AllowsForType(kind, type, declaration, diagnostic, model.Compilation, ct)
                 && (!NeedsNoDerivedClass(kind, type, diagnostic)
                     || !(await SymbolFinder.FindDerivedClassesAsync(type, document.Project.Solution, transitive: false, cancellationToken: ct)
                         .ConfigureAwait(false)).Any());
     }
+
+    private static bool IsModifier(FixKind kind) => kind is FixKind.SetVisibility
+        or FixKind.AddStaticModifier or FixKind.RemoveStaticModifier or FixKind.AddVirtualModifier or FixKind.RemoveVirtualModifier
+        or FixKind.AddSealedModifier or FixKind.RemoveSealedModifier or FixKind.AddRequiredModifier or FixKind.RemoveRequiredModifier;
+
+    // Both parts of a partial member need the same modifiers, and a fix changes only one.
+    private static bool HasTwoParts(ISymbol member, MemberDeclarationSyntax declaration) =>
+        declaration.Modifiers.Any(SyntaxKind.PartialKeyword)
+        && member is not IMethodSymbol { PartialDefinitionPart: null, PartialImplementationPart: null };
 
     // Nothing can derive from a sealed or static class or a struct, and only records can derive from records.
     private static bool NeedsNoDerivedClass(FixKind kind, INamedTypeSymbol type, Diagnostic diagnostic) =>
@@ -80,15 +89,16 @@ internal static class FixLimits
         FixKind.AddVirtualModifier => member is { IsStatic: false, IsOverride: false, IsAbstract: false, IsSealed: false }
             && member.DeclaredAccessibility != Accessibility.Private
             && member.ContainingType is { TypeKind: TypeKind.Class, IsSealed: false },
-        FixKind.AddStaticModifier => member is { IsVirtual: false, IsOverride: false, IsAbstract: false } && !IsExplicit(member)
+        FixKind.AddStaticModifier => member is { IsVirtual: false, IsOverride: false, IsAbstract: false } && !IsExplicit(member) && !IsForInterface(member)
             && !member.DeclaringSyntaxReferences.Any(reference => UsesInstance(reference.GetSyntax(ct), compilation, ct)),
         FixKind.AddSealedModifier => member is { IsOverride: true },
         FixKind.AddAbstractModifier or FixKind.RemoveAbstractModifier => false, // The body has to come or go too.
-        FixKind.AddRequiredModifier => IsVisibleWithItsType(member) && (member is IFieldSymbol { IsReadOnly: false, IsStatic: false }
+        FixKind.AddRequiredModifier => member.ContainingType.TypeKind != TypeKind.Interface && IsVisibleWithItsType(member) && (member is IFieldSymbol { IsReadOnly: false, IsStatic: false }
             || (member is IPropertySymbol { SetMethod: { } set, IsStatic: false } && IsVisibleWithItsType(set))),
         FixKind.SetVisibility => !IsExplicit(member)
             && !member.IsOverride
             && member is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor or MethodKind.Destructor or MethodKind.UserDefinedOperator or MethodKind.Conversion }
+            && (ShapeFixes.Value(diagnostic, "visibility") == "public" || !IsForInterface(member))
             && !(ShapeFixes.Value(diagnostic, "visibility") == "private" && (member.IsVirtual || member.IsAbstract))
             && !(ShapeFixes.Value(diagnostic, "visibility") == "protected" && member.ContainingType is { IsValueType: true } or { IsStatic: true })
             && AreVisible(TypesIn(member), AudienceOf(ShapeFixes.Value(diagnostic, "visibility")) & AudienceOf(member.ContainingType)),
@@ -100,8 +110,12 @@ internal static class FixLimits
 
     // Whoever can create the object has to be able to set it.
     private static bool IsVisibleWithItsType(ISymbol member) =>
-        (AudienceOf(member.ContainingType.DeclaredAccessibility) & ~AudienceOf(member.DeclaredAccessibility)) == 0
-        && member.DeclaredAccessibility != Accessibility.Private;
+        ((AudienceOf(member.ContainingType) | AudienceOf(Accessibility.Internal)) & ~AudienceOf(member.DeclaredAccessibility)) == 0;
+
+    private static bool IsForInterface(ISymbol member) =>
+        member.ContainingType is { TypeKind: not TypeKind.Interface } type
+        && type.AllInterfaces.SelectMany(static found => found.GetMembers())
+            .Any(wanted => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(wanted), member));
 
     /// <summary>Who can use a symbol. The code in the same type always can.</summary>
     [Flags]
@@ -164,12 +178,19 @@ internal static class FixLimits
         _ => true,
     });
 
+    // Or has a modifier that only instance members can have.
     private static bool UsesInstance(SyntaxNode declaration, Compilation compilation, CancellationToken ct)
     {
+        if (declaration is MemberDeclarationSyntax member && member.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
+        {
+            return true;
+        }
+
         var model = compilation.GetSemanticModel(declaration.SyntaxTree);
         return declaration.DescendantNodes(static node => !IsNameOf(node)).Any(node => node switch
         {
             ThisExpressionSyntax or BaseExpressionSyntax => true,
+            AccessorDeclarationSyntax accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
             // Of a member that is used without 'this', or of a parameter of the primary constructor.
             SimpleNameSyntax name when !IsPartOfAnother(name) => model.GetSymbolInfo(name, ct).Symbol switch
             {
@@ -195,13 +216,14 @@ internal static class FixLimits
         };
     }
 
-    // 'this = …' or 'ref this'. A constructor and an 'init' accessor can still do that in a readonly struct.
+    // 'this = …', '(this, x) = …' or 'ref this'. A constructor and an 'init' accessor can still do that in a readonly struct.
     private static bool ReplacesItself(SyntaxNode type) =>
         type.DescendantNodes(node => node == type || node is not (TypeDeclarationSyntax or ConstructorDeclarationSyntax))
             .OfType<ThisExpressionSyntax>()
-            .Any(static self => self.Parent is AssignmentExpressionSyntax assignment && assignment.Left == self
+            .Any(static self => self.AncestorsAndSelf().TakeWhile(static node => node is ThisExpressionSyntax or ArgumentSyntax or TupleExpressionSyntax)
+                    .LastOrDefault() is { Parent: AssignmentExpressionSyntax assignment } target && assignment.Left == target
                 ? !self.Ancestors().OfType<AccessorDeclarationSyntax>().Any(static accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration))
-                : self.Parent is ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword });
+                : self.Parent is RefExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword });
 
     private static bool AllowsVisibility(INamedTypeSymbol type, MemberDeclarationSyntax declaration, string? visibility) =>
         (type.ContainingType is { } outer

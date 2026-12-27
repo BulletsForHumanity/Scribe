@@ -68,7 +68,16 @@ public class CodeFixTests
         { s_type.MustBeReadOnly(), "struct Widget { public event System.Action? Changed; }" },
         { s_type.MustBeReadOnly(), "struct Widget { public void Clear() { this = default; } }" },
         { s_type.MustBeReadOnly(), "struct Widget { public void Clear() => Clear(ref this); static void Clear(ref Widget other) => other = default; }" },
+        { s_type.MustBeReadOnly(), "struct Widget { public void Clear() => (this, _) = (default, 1); }" },
+        { s_type.MustBeReadOnly(), "struct Widget { public void Clear() { ref Widget self = ref this; self = default; } }" },
         { s_type.MustBeStatic(), "class Widget; class Special : Widget;" },
+        { s_member.MustBeStatic(), "interface IRun { void Run(); } class Widget : IRun { public void Run() { } }" },
+        { s_member.MustBeStatic(), "struct Widget { public readonly void Run() { } }" },
+        { Stencil.Properties().Named("^Run$").MustBeStatic(), "class Widget { public int Run { get; init; } }" },
+        { s_member.DeclaredIn(s_type).MustBePrivate(), "interface IRun { void Run(); } class Widget : IRun { public void Run() { } }" },
+        { s_member.MustBePublic(), "partial class Widget { private partial void Run(); private partial void Run() { } }" },
+        { Stencil.Properties().Named("^Run$").MustBeRequired(), "interface IWidget { int Run { get; set; } }" },
+        { Stencil.Properties().Named("^Run$").MustBeRequired(), "public class Other { protected class Widget { protected int Run { get; set; } } }" },
         { s_type.MustBeStruct(), "class Widget; class Special : Widget;" },
         { s_type.MustBeRecord(), "class Widget; class Special : Widget;" },
         { s_type.MustBeClass(), "record Widget; record Special : Widget;" },
@@ -112,6 +121,9 @@ public class CodeFixTests
         { s_member.MustBePublic(), "public class Widget { class Inner { private class Hidden; internal void Run<T>(Inner inner, T[] all) { } } }",
             "public class Widget { class Inner { private class Hidden; public void Run<T>(Inner inner, T[] all) { } } }" },
         { s_member.MustBeInternal(), "public class Widget { void Run(Other other) { } } class Other;", "public class Widget { internal void Run(Other other) { } } class Other;" },
+        { Stencil.Properties().Named("^Run$").MustBeRequired(), "class Other { public class Widget { public int Run { get; internal set; } } }",
+            "class Other { public class Widget { public required int Run { get; internal set; } } }" },
+        { s_member.MustBePublic(), "partial class Widget { partial void Other(); void Run() { } }", "partial class Widget { partial void Other(); public void Run() { } }" },
         { Stencil.Properties().Named("^Run$").MustBeRequired(), "class Widget { internal int Run { get; init; } }", "class Widget { internal required int Run { get; init; } }" },
     };
 
@@ -528,6 +540,17 @@ public class RelationFixTests
         var rules = s_handles.SourceMustBeNestedInTarget();
 
         (await Should.ThrowAsync<TestFailedException>(() => Project(source).FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer())))
+            .Message.ShouldContain("there are 0");
+    }
+
+    [Fact]
+    public async Task A_class_with_extension_methods_can_not_move()
+    {
+        var rules = Stencil.Types().OfKind(TypeKinds.Class).RelatedTo(s_command, via => via.Attribute("Shop.ForAttribute`1").TypeArgument(0))
+            .SourceMustBeNestedInTarget();
+        var project = Project("class ForAttribute<T> : System.Attribute; class Pay : ICommand { } [For<Pay>] static class PayExtensions { public static void Run(this Pay pay) { } }");
+
+        (await Should.ThrowAsync<TestFailedException>(() => project.FixAsync(rules.ToCodeFixes(), rules.ToAnalyzer())))
             .Message.ShouldContain("there are 0");
     }
 

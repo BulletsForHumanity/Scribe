@@ -29,6 +29,7 @@ public sealed class CallModelsTests
     [InlineData("class C { void M(Router r) { (r = r.Map(\"a\", M)).MapAll(\"b\"); (r.Map(\"c\", M) ?? r).MapAll(\"d\"); } }", "M:a", "M:b", "M:c", "M:d")]
     [InlineData("class C { void M(Router? r) { (r?.Map(\"a\", M) ?? r!.MapAll(\"b\"))?.Map(\"c\", M); (r == null ? r!.MapAll(\"d\") : r.MapAll(\"e\")).Map(\"f\", M); } }", "M:a", "M:b", "M:c", "M:d", "M:e", "M:f")]
     [InlineData("class C { void M(Router? r) { ((r ??= r!.MapAll(\"a\"))?.MapAll(\"b\") as Router)!.MapAll(\"c\"); r = r.MapAll(\"d\"); } }", "M:a", "M:b", "M:c", "M:d")]
+    [InlineData("class C { void M(Router r) => (r.ToString() switch { \"x\" => r.Map(\"a\", M), _ => r.MapAll(\"b\") }).MapAll(\"c\"); }", "M:a", "M:b", "M:c")]
     [InlineData("class C { object A { get; } = new Router().Map(\"a\", () => 1); }", "A:a")]
     [InlineData("class C { void M(Router r) { Action a = () => { L(); void L() => r.Map(\"a\", () => 1); }; } }", "M:a")]
     [InlineData("class C { void M(Other o) => o.Map(\"a\"); } class Other { public void Map(string path) { } }")]

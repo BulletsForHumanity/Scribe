@@ -364,7 +364,7 @@ public static readonly Relation MayRaise = Command.RelatedTo(
     Event, via => via.Attribute("Shop.MayRaiseAttribute`1").TypeArgument(0).FixWithArguments("\"when \""));
 ```
 
-An early `return` counts as a way around everything after it. A way that ends in `throw` doesn't count, and a local function counts where it is called. A loop or a lambda counts as if it ran.
+An early `return` counts as a way around everything after it. A way that ends in `throw` doesn't count, and a local function counts where it is called. A loop or a lambda counts as if it ran. A `catch` counts as another way on from the end of its `try`: when it returns, everything after the `try` can be left out, but nothing inside of it.
 
 `On` and `NotInside` take several types or shapes, and any of them will do. `On("Shop.IStore")` means the members that `IStore` has. `On(Store)` with a shape means every member of the types that match, such as a static `Create` of each type that implements an interface.
 

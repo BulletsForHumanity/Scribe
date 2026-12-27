@@ -44,7 +44,7 @@ public sealed class WidgetFixes() : ShapeCodeFixProvider(WidgetRules.Widget);
 | `MustBeAccompaniedBy` | Creates the missing type in the expected shape |
 | Any rule about what a named type looks like | Creates a type that doesn't exist yet, in that shape |
 
-Some rules only report. `MustHaveAttribute` and `MustImplement` with a generic type don't know the type argument, and `MustReturn` can't know what to return instead. A fix is also left out in the common cases where its result wouldn't compile, such as `sealed` on a class that others derive from, or a second base class. Some remain, because the rest is a decision for the user: a new base class whose constructor needs arguments, for example, leaves an error to resolve.
+Some rules only report. `MustHaveAttribute` and `MustImplement` with a generic type don't know the type argument, and `MustReturn` can't know what to return instead. A fix is also left out in the common cases where its result wouldn't compile, such as `sealed` on a class that others derive from, or a second base class. Some remain, because the rest is a decision for the user: a new base class whose constructor needs arguments, for example, leaves an error to resolve. So does `public` on a type that uses an internal one, because Fix All may make both public.
 
 A missing member needs to know what to write. Tell it with `FixByAdding`:
 

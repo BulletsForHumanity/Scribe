@@ -19,7 +19,10 @@ namespace Scribe;
 ///         answer can be yes, no, or both. Every <c>return</c>, <c>break</c> and <c>goto</c> notes the answer at
 ///         the place it leads to.
 ///     </para>
-///     <para>Loops and lambdas count as if they ran once, and exceptions from calls are ignored.</para>
+///     <para>
+///         Loops and lambdas count as if they ran once. A <c>catch</c> counts as another way on from the end of
+///         its <c>try</c>, so an exception in the middle of the <c>try</c> doesn't leave out what is there.
+///     </para>
 /// </remarks>
 internal sealed class CodePaths
 {
@@ -177,16 +180,20 @@ internal sealed class CodePaths
                 return ways;
 
             case IBlockOperation block:
-                foreach (var local in block.Operations.OfType<ILocalFunctionOperation>())
-                {
-                    _localFunctions[local.Symbol] = local;
-                }
-
+                FindLocalFunctions(block.Operations);
                 return WalkStatements(block.Operations, ways);
 
             default:
                 ways = WalkAll(code.ChildOperations, ways);
                 return LocalFunctionOf(code) is { } called ? Call(called, ways) : ways;
+        }
+    }
+
+    private void FindLocalFunctions(IEnumerable<IOperation> statements)
+    {
+        foreach (var local in statements.OfType<ILocalFunctionOperation>())
+        {
+            _localFunctions[local.Symbol] = local;
         }
     }
 
@@ -209,6 +216,7 @@ internal sealed class CodePaths
     private Ways WalkSwitch(ISwitchOperation choice, Ways ways)
     {
         ways = Walk(choice.Value, ways);
+        FindLocalFunctions(choice.Cases.SelectMany(static section => section.Body));
         var after = CoversEveryValue(choice) ? Ways.None : ways;
         bool jumped;
         do
@@ -248,14 +256,13 @@ internal sealed class CodePaths
     {
         if (attempt.Finally is null)
         {
-            // Exceptions are ignored, and so is what a catch does.
-            return Walk(attempt.Body, ways) | JumpsTo(attempt.ExitLabel);
+            return WalkBody();
         }
 
         // Every way out of the body leads through the finally.
         var (jumps, returned, thrown) = (_jumps, _returned, _thrown);
         (_jumps, _returned, _thrown) = (new(SymbolEqualityComparer.Default), Ways.None, Ways.None);
-        ways = Walk(attempt.Body, ways) | JumpsTo(attempt.ExitLabel);
+        ways = WalkBody();
         var (inner, innerReturned, innerThrown) = (_jumps, _returned, _thrown);
         (_jumps, _returned, _thrown) = (jumps, returned, thrown);
 
@@ -268,6 +275,12 @@ internal sealed class CodePaths
         }
 
         return After(ways, ends);
+
+        Ways WalkBody()
+        {
+            var end = Walk(attempt.Body, ways);
+            return attempt.Catches.Aggregate(end, (all, handler) => all | Walk(handler, end)) | JumpsTo(attempt.ExitLabel);
+        }
     }
 
     private Ways Call(IMethodSymbol localFunction, Ways ways)

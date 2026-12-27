@@ -478,7 +478,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
-- **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default.
+- **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default. They are always written as numbers, also with `WriteAsString`.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.
 
@@ -504,7 +504,7 @@ public readonly partial record struct Rental([Order(1, Descending = true)] DateT
 - **Comparing is up to the user.** Without an `Order`, a rental has no `CompareTo`. With one, those values count first, and the others break ties, so only equal rentals compare as equal.
   If a value can't be compared, the user gets `SCRIBE494`. When another `Implement` makes types comparable, put its shape into `ValueChecks.Comparable`, because generators don't see generated code.
 - **JSON is an object** with a property for each value. It follows the naming policy, `[JsonPropertyName]`, `[JsonIgnore]` with all its conditions, and `UnmappedMemberHandling` in the options. A value that is never read has to allow `null` or its default.
-  Any other JSON attribute on a value, such as `[JsonConverter]`, gets `SCRIBE494`. Put the converter on the type of the value instead.
+  Any other JSON attribute on a value, such as `[JsonConverter]`, gets `SCRIBE494`, and so does one on the type, such as `[JsonNumberHandling]`. Put the converter on the type of the value instead.
 - **A struct with an `Invariant`** needs `[method: JsonConstructor]` when a `JsonSerializerContext` in the same project uses it. The context doesn't compile otherwise, because it can't see that the setters are private. See [JSON source generation](#json-source-generation) for the converter.
 - **A class with an `Invariant`** can't have its own copy constructor.
 - **`Parsing` and `Formatting`** can't be written for several values. Add `WherePossible`, or the user gets an error.

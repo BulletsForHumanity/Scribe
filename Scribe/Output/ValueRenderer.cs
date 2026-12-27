@@ -557,6 +557,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             var style = value.Json is "Single" or "Double" or "Decimal"
                 ? $"{styles}.AllowLeadingSign | {styles}.AllowDecimalPoint | {styles}.AllowExponent"
                 : $"{styles}.AllowLeadingSign";
+            // An ordinary double refuses "nan" and "1e999", which TryParse accepts.
+            var isInRange = value.Json is not ("Single" or "Double") ? ""
+                : $" && ((!{value.Type}.IsNaN(number) && !{value.Type}.IsInfinity(number)) || text is \"NaN\" or \"Infinity\" or \"-Infinity\")";
             quill.Lines($$"""
                 private static {{value.Type}} Read{{value.Json}}(ref global::System.Text.Json.@Utf8JsonReader reader, {{JsonOptions}})
                 {
@@ -566,7 +569,8 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                         return reader.Get{{value.Json}}();
                     }
 
-                    return {{value.Type}}.TryParse(reader.GetString(), {{style}}, {{Invariant}}, out var number)
+                    var text = reader.GetString();
+                    return {{value.Type}}.TryParse(text, {{style}}, {{Invariant}}, out var number){{isInRange}}
                         ? number
                         : throw new {{JsonException}}("The value is not a valid {{Self}}.");
                 }

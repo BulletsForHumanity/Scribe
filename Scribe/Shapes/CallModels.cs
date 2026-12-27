@@ -92,7 +92,7 @@ public sealed class CallModels<TModel>
     // In a chain, the last call contains the others, so Roslyn finds it first. It is read together with them instead.
     private bool IsContinued(InvocationExpressionSyntax call)
     {
-        for (ExpressionSyntax inner = call; inner.Parent is ExpressionSyntax outer && StartsOf(outer).Contains(inner); inner = outer)
+        for (ExpressionSyntax inner = call; Around(inner) is ExpressionSyntax outer && StartsOf(outer).Contains(inner); inner = outer)
         {
             if (outer is InvocationExpressionSyntax next && MayMatch(next))
             {
@@ -101,6 +101,8 @@ public sealed class CallModels<TModel>
         }
 
         return false;
+
+        static SyntaxNode? Around(ExpressionSyntax inner) => inner.Parent is SwitchExpressionArmSyntax arm ? arm.Parent : inner.Parent;
     }
 
     // What runs before the expression itself and can give it its value, in the order it runs.
@@ -117,6 +119,7 @@ public sealed class CallModels<TModel>
             CastExpressionSyntax cast => [cast.Expression],
             AssignmentExpressionSyntax assignment => [assignment.Right],
             ConditionalExpressionSyntax choice => [choice.WhenTrue, choice.WhenFalse],
+            SwitchExpressionSyntax choice => [.. choice.Arms.Select(static arm => arm.Expression)],
             BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } either => [either.Left, either.Right],
             BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } cast => [cast.Left],
             _ => [],
