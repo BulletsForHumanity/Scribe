@@ -135,6 +135,10 @@ public sealed record ValueChecks
     ///         <item><c>SCRIBE408</c>, an error: <c>with</c> inside a type with an <see cref="Invariant"/>, which would
     ///         be skipped. Elsewhere the compiler refuses it already.</item>
     ///         <item><c>SCRIBE409</c>, a warning: calling a method that returns a changed object, and ignoring it.</item>
+    ///         <item><c>SCRIBE410</c>, a warning: a <c>JsonSerializerContext</c> in the same project as the type, which
+    ///         can't see its generated converter. Not when code in the project uses that converter, such as
+    ///         <c>new OrderId.ValueJsonConverter()</c>, or has another one for the type. Generated code counts too, so a
+    ///         generator that gives the converters to the context turns the warning off.</item>
     ///     </list>
     /// </summary>
     /// <param name="shape">The shape that you pass to <see cref="ValueImplementations.Implement"/>.</param>
@@ -171,7 +175,8 @@ public sealed record ValueChecks
                 .Ignored()
                 .Report(
                     new DiagnosticSpec("SCRIBE409", "Changed object is ignored", "'{0}' returns a new '{1}' and doesn't change the old one. Use what it returns"),
-                    DiagnosticSeverity.Warning));
+                    DiagnosticSeverity.Warning),
+            JsonContextRule.For(shape, HasInvariant));
     }
 
     private bool HasInvariant(ITypeSymbol? type) =>
