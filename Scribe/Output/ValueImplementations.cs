@@ -86,4 +86,13 @@ public static class ValueImplementations
                 type.Values[i].IsText && type.Checks?.Values[i] is null or { AllowsEmpty: true },
                 type.Values[i].Text);
     }
+
+    /// <summary>
+    ///     <c>SCRIBE410</c> alone, a warning for a <c>JsonSerializerContext</c> that can't see the generated converters. Put
+    ///     it into a class with <see cref="ScribeRulesAttribute"/>. For types with checks, use
+    ///     <see cref="ValueChecks.RulesFor"/> instead, which has this rule too.
+    /// </summary>
+    /// <param name="shape">The shape that you pass to <see cref="Implement"/>.</param>
+    public static ShapeSet JsonRulesFor(TypeShape shape) =>
+        new(JsonContextRule.For(shape ?? throw new ArgumentNullException(nameof(shape)), static _ => false));
 }

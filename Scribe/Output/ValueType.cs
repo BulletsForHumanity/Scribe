@@ -74,7 +74,10 @@ internal sealed record ValueType(
     EquatableArray<ValueProblem> Problems,
     LocationInfo? Location)
 {
-    public string HintName => FileName + ".Values.g.cs";
+    /// <summary>The end of each file with implementations, by which <see cref="JsonContextRule"/> knows them.</summary>
+    public const string HintEnding = ".Values.g.cs";
+
+    public string HintName => FileName + HintEnding;
 
     /// <summary>Every name that <see cref="ValueRenderer"/> marks for Quill to shorten.</summary>
     private static readonly HashSet<string> s_shortened = new(StringComparer.Ordinal)

@@ -421,19 +421,26 @@ A `JsonSerializerContext` in another project than the types works without any se
 var context = new ShopContext(new JsonSerializerOptions { Converters = { new OrderId.ValueJsonConverter() } });
 ```
 
-Say so in the docs of your library. You can also warn about such a context with a rule. It can't see whether the user passed the converters, and doesn't find types that are only used inside another type:
+Naming the converter in `[JsonSourceGenerationOptions]` or `[JsonConverter]` doesn't help, because the context can't see it there either.
+
+Without the converter, everything compiles and only the JSON is wrong. So let your library warn about it: `SCRIBE410` is one of the [rules for code that uses your types](#catching-what-generated-code-cant). If your types have no checks, add it alone:
 
 ```csharp
 [ScribeRules]
-public static class JsonRules
+public static class KeyRules
 {
-    public static readonly TypeOfShape Context = Stencil.TypeOfs().Of(Key)
-        .Matching(static use =>
-            use.Syntax.FirstAncestorOrSelf<AttributeSyntax>()?.Name.ToString().EndsWith("JsonSerializable", StringComparison.Ordinal) == true
-            && SymbolEqualityComparer.Default.Equals(use.TypeOperand.ContainingAssembly, use.SemanticModel!.Compilation.Assembly))
-        .ShouldNotExist("SHOP1001", "Pass the converter of '{0}' to this context, which can't see it");
+    public static readonly ShapeSet Json = ValueImplementations.JsonRulesFor(Stencil.Types().WithAttribute("Shop.KeyAttribute"));
 }
 ```
+
+The warning points at the `[JsonSerializable]` that leads to the type, also when the type is only used inside another one.
+
+There is no warning for a type when the project
+
+- uses its converter anywhere outside of an attribute, such as `new OrderId.ValueJsonConverter()`. Generated code counts too: if your generator writes a class that passes the converters on, your users don't get the warning, and you have nothing to set up.
+- has another converter for it, a `JsonConverter<OrderId>`.
+
+The rule can't see which context gets a converter, so one use counts for all contexts of the project. It also can't see other projects: if the converters are only passed on there, turn the warning off for that context with `#pragma warning disable`.
 
 ### Checked values
 
@@ -552,7 +559,7 @@ context.RegisterSourceOutput(keys.Where(static key => key.IsChecked), static (ou
 
 #### Catching what generated code can't
 
-C# creates `default(OrderCode)` without running any code. `RulesFor` reports that and two more mistakes. Put it into a class with [`[ScribeRules]`](dsl.md#shipping-the-rules):
+C# creates `default(OrderCode)` without running any code. `RulesFor` reports that and three more mistakes. Put it into a class with [`[ScribeRules]`](dsl.md#shipping-the-rules):
 
 ```csharp
 [ScribeRules]
@@ -567,6 +574,7 @@ public static class KeyRules
 | `SCRIBE407` | An error for `default` and `new OrderCode()` of a struct. A type passes when its only value can be the default, or when it has the `AllowDefault` attribute itself. Comparing with `default` and setting an `out` parameter to it are fine |
 | `SCRIBE408` | An error for `with` inside a type with an `Invariant`, because it skips that check |
 | `SCRIBE409` | A warning for `code.Next();`, when `Next` returns a new `OrderCode` and nobody uses it |
+| `SCRIBE410` | A warning for a `JsonSerializerContext` that can't see the converter of a type, because both are in the same project. See [JSON source generation](#json-source-generation) |
 
 An array of structs and a field that is never set also hold defaults. No rule finds those.
 
