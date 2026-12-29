@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -43,36 +44,75 @@ internal static class JsonContextRule
         // Generated code keeps several checked values in one tuple.
         return value.GetMembers().OfType<IFieldSymbol>().Where(static field => !field.IsStatic).ToArray() is [{ Type.IsTupleType: false }]
             ? "It writes an object instead of the value alone, and can't read the value"
-            : "It treats the type like any other, without what the converter does";
+            : "It reads the type without the converter, so bad values throw an ArgumentException instead of a JsonException";
     }
 
     private static IEnumerable<(INamedTypeSymbol Value, Location? Location)> Find(
         INamedTypeSymbol context, ShapeDefinition values, Compilation compilation, CancellationToken ct)
     {
-        var attributes = context.GetAttributes();
-        var includesFields = attributes.Any(static attribute =>
-            Is(attribute, "JsonSourceGenerationOptionsAttribute")
-            && attribute.NamedArguments.Any(static argument => argument is { Key: "IncludeFields", Value.Value: true }));
+        var settings = Settings.Of(context);
+        if (!Walk(settings).Any())
+        {
+            return [];
+        }
+
+        // Only now, because this reads the whole project.
+        var provided = Provided.In(compilation, ct);
+        return Walk(settings with { Converted = [.. settings.Converted, .. provided.Converted] })
+            .Where(found => !provided.Used.Contains(found.Value));
 
         // One warning for each value, at the first attribute that leads to it.
-        var reached = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        foreach (var attribute in attributes)
+        IEnumerable<(INamedTypeSymbol Value, Location? Location)> Walk(Settings settings)
         {
-            if (!Is(attribute, "JsonSerializableAttribute")
-                || attribute.ConstructorArguments.FirstOrDefault() is not { Kind: TypedConstantKind.Type, Value: ITypeSymbol root })
-            {
-                continue;
-            }
+            var reached = new HashSet<ITypeSymbol>(settings.Converted, SymbolEqualityComparer.Default);
+            return context.GetAttributes()
+                .Where(static attribute => Is(attribute, "JsonSerializableAttribute"))
+                .SelectMany(attribute => attribute.ConstructorArguments.FirstOrDefault() is { Kind: TypedConstantKind.Type, Value: ITypeSymbol root }
+                    ? ReachableFrom(root, reached, settings, compilation.Assembly, ct)
+                        .Where(type => IsImplemented(type) && values.AppliesTo(type, compilation))
+                        .Select(type => (type, LocationOf(attribute, ct)))
+                    : []);
+        }
+    }
 
-            foreach (var value in ReachableFrom(root, reached, includesFields, compilation.Assembly, ct)
-                .Where(type => IsImplemented(type) && values.AppliesTo(type, compilation)))
+    /// <summary>What the options of a context say about the types it writes code for.</summary>
+    /// <param name="IncludesFields">Whether public fields count.</param>
+    /// <param name="IgnoresReadOnly">Whether properties without a public setter don't count.</param>
+    /// <param name="Converted">Types with a converter that the user wrote. The context doesn't look into them.</param>
+    private sealed record Settings(bool IncludesFields, bool IgnoresReadOnly, ITypeSymbol[] Converted)
+    {
+        public static Settings Of(INamedTypeSymbol context)
+        {
+            var options = context.GetAttributes().Where(static attribute => Is(attribute, "JsonSourceGenerationOptionsAttribute"))
+                .SelectMany(static attribute => attribute.NamedArguments)
+                .ToArray();
+            return new Settings(
+                options.Any(static option => option is { Key: "IncludeFields", Value.Value: true }),
+                options.Any(static option => option is { Key: "IgnoreReadOnlyProperties", Value.Value: true }),
+                [
+                    .. options.Where(static option => option is { Key: "Converters", Value: { Kind: TypedConstantKind.Array, IsNull: false } })
+                        .SelectMany(static option => option.Value.Values)
+                        .Select(static converter => converter.Value)
+                        .OfType<INamedTypeSymbol>()
+                        .Where(static converter => !converter.Locations.Any(IsGenerated))
+                        .Select(ConvertedBy)
+                        .OfType<ITypeSymbol>(),
+                ]);
+        }
+    }
+
+    /// <summary>The <c>T</c> of the <c>JsonConverter&lt;T&gt;</c> that <paramref name="converter"/> is.</summary>
+    private static ITypeSymbol? ConvertedBy(INamedTypeSymbol converter)
+    {
+        for (var type = converter; type is not null; type = type.BaseType)
+        {
+            if (type.OriginalDefinition.ToDisplayString() == Json + "JsonConverter<T>")
             {
-                if (!Provided.In(compilation, ct).Contains(value))
-                {
-                    yield return (value, LocationOf(attribute, ct));
-                }
+                return type.TypeArguments[0];
             }
         }
+
+        return null;
     }
 
     private static Location? LocationOf(AttributeData attribute, CancellationToken ct) =>
@@ -85,7 +125,7 @@ internal static class JsonContextRule
     ///     same properties and elements as the generator of System.Text.Json.
     /// </summary>
     private static IEnumerable<INamedTypeSymbol> ReachableFrom(
-        ITypeSymbol root, HashSet<ITypeSymbol> reached, bool includesFields, IAssemblySymbol project, CancellationToken ct)
+        ITypeSymbol root, HashSet<ITypeSymbol> reached, Settings settings, IAssemblySymbol project, CancellationToken ct)
     {
         var open = new Stack<ITypeSymbol>();
         open.Push(root);
@@ -108,16 +148,17 @@ internal static class JsonContextRule
             }
 
             yield return type;
-            foreach (var used in UsedBy(type, includesFields))
+            foreach (var used in UsedBy(type, settings))
             {
                 open.Push(used);
             }
         }
     }
 
-    private static IEnumerable<ITypeSymbol> UsedBy(INamedTypeSymbol type, bool includesFields)
+    private static IEnumerable<ITypeSymbol> UsedBy(INamedTypeSymbol type, Settings settings)
     {
-        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            || type.OriginalDefinition.ToDisplayString() is "System.Memory<T>" or "System.ReadOnlyMemory<T>")
         {
             return type.TypeArguments;
         }
@@ -139,10 +180,10 @@ internal static class JsonContextRule
                 || face.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IAsyncEnumerable<T>")
             .Select(static face => face.TypeArguments[0])
             .ToArray();
-        return derived.Concat(elements.Length > 0 ? elements : MembersOf(type, includesFields));
+        return derived.Concat(elements.Length > 0 ? elements : MembersOf(type, settings));
     }
 
-    private static IEnumerable<ITypeSymbol> MembersOf(INamedTypeSymbol type, bool includesFields)
+    private static IEnumerable<ITypeSymbol> MembersOf(INamedTypeSymbol type, Settings settings)
     {
         // A member that is overridden or hidden doesn't count again.
         var names = new HashSet<string>();
@@ -151,7 +192,7 @@ internal static class JsonContextRule
         {
             var used = member switch
             {
-                IPropertySymbol { IsStatic: false, IsIndexer: false } property => property.Type,
+                IPropertySymbol { IsStatic: false, IsIndexer: false, Type: var of } => of,
                 IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field => field.Type,
                 _ => null,
             };
@@ -161,7 +202,8 @@ internal static class JsonContextRule
             }
 
             var attributes = member.GetAttributes();
-            var isIncluded = (member.DeclaredAccessibility == Accessibility.Public && (member is IPropertySymbol || includesFields))
+            var isIncluded = (member.DeclaredAccessibility == Accessibility.Public
+                    && (member is IPropertySymbol property ? !settings.IgnoresReadOnly || CanBeSet(property) : settings.IncludesFields))
                 || attributes.Any(static attribute => Is(attribute, "JsonIncludeAttribute"));
             var isIgnored = attributes.Any(static attribute => Is(attribute, "JsonIgnoreAttribute")
                 && attribute.NamedArguments.All(static argument => argument is not { Key: "Condition", Value.Value: not Always }));
@@ -170,6 +212,12 @@ internal static class JsonContextRule
                 yield return used;
             }
         }
+
+        // JSON can also set a property through the parameter of a constructor.
+        static bool CanBeSet(IPropertySymbol property) =>
+            property.SetMethod is { DeclaredAccessibility: Accessibility.Public }
+            || property.ContainingType.InstanceConstructors.SelectMany(static constructor => constructor.Parameters)
+                .Any(parameter => string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase));
 
         static IEnumerable<INamedTypeSymbol> BasesOf(INamedTypeSymbol type)
         {
@@ -201,26 +249,39 @@ internal static class JsonContextRule
     private static bool IsGenerated(SyntaxTree tree) => tree.FilePath.EndsWith(ValueType.HintEnding, StringComparison.Ordinal);
 
     /// <summary>
-    ///     The types whose converter some code of the project uses, or that have another one. Which context gets it can't be
-    ///     seen, so this counts for all of them. Generated code counts too: a library can write a resolver that has the
-    ///     converters.
+    ///     The types that already get a converter somewhere in the project. Which context gets it can't be seen, so this
+    ///     counts for all of them. Generated code counts too: a library can write a resolver that has the converters.
     /// </summary>
-    private static class Provided
+    /// <param name="used">Types whose generated converter is used.</param>
+    /// <param name="converted">Types with a converter that the user wrote.</param>
+    private sealed class Provided(HashSet<ISymbol> used, HashSet<ITypeSymbol> converted)
     {
-        private static readonly ConditionalWeakTable<Compilation, HashSet<ISymbol>> s_types = new();
+        private static readonly ConditionalWeakTable<Compilation, Provided> s_known = new();
 
         // After an edit, only the file that changed is read again.
         private static readonly ConditionalWeakTable<SyntaxTree, SimpleNameSyntax[]> s_names = new();
 
-        public static HashSet<ISymbol> In(Compilation compilation, CancellationToken ct) =>
-            s_types.GetValue(compilation, _ => Read(compilation, ct));
+        public HashSet<ISymbol> Used { get; } = used;
 
-        private static HashSet<ISymbol> Read(Compilation compilation, CancellationToken ct)
+        public HashSet<ITypeSymbol> Converted { get; } = converted;
+
+        public static Provided In(Compilation compilation, CancellationToken ct) =>
+            s_known.GetValue(compilation, _ => Read(compilation, ct));
+
+        private static Provided Read(Compilation compilation, CancellationToken ct)
         {
-            var types = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var tree in compilation.SyntaxTrees.Where(static tree => !IsGenerated(tree)))
+            var used = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var converted = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var trees = compilation.SyntaxTrees.Where(static tree => !IsGenerated(tree)).ToArray();
+
+            // Such as KeyConverter, for class KeyConverter<T> : JsonConverter<T>.
+            var ownConverters = new HashSet<string>(
+                BaseListIndex.Follow(trees.Select(tree => BaseListIndex.Read(tree, ct)).ToImmutableArray(), ["JsonConverter"], ct).Select(MetadataName.Short));
+            foreach (var tree in trees)
             {
-                var names = s_names.GetValue(tree, _ => NamesIn(tree, ct));
+                var names = s_names.GetValue(tree, _ => NamesIn(tree, ct))
+                    .Where(name => name is IdentifierNameSyntax || IsOfPackage(name) || ownConverters.Contains(name.Identifier.ValueText))
+                    .ToArray();
                 if (names.Length == 0)
                 {
                     continue;
@@ -231,23 +292,37 @@ internal static class JsonContextRule
 #pragma warning restore RS1030
                 foreach (var name in names)
                 {
-                    if (model.GetSymbolInfo(name, ct).Symbol is INamedTypeSymbol converter
-                        && (name is GenericNameSyntax ? converter.TypeArguments[0] : converter.ContainingType) is { } type)
+                    if (model.GetSymbolInfo(name, ct).Symbol is not INamedTypeSymbol converter)
                     {
-                        types.Add(type);
+                        continue;
+                    }
+
+                    if (name is IdentifierNameSyntax)
+                    {
+                        used.Add(converter.ContainingType ?? converter);
+                    }
+                    else if (ConvertedBy(converter) is { } type and not ITypeParameterSymbol)
+                    {
+                        converted.Add(type);
                     }
                 }
             }
 
-            return types;
+            return new Provided(used, converted);
         }
 
-        // In an attribute, the name of the converter doesn't help: System.Text.Json can't see it there either.
+        // A generic converter from a package, by the usual ending of its name.
+        private static bool IsOfPackage(SimpleNameSyntax name) => name.Identifier.ValueText.EndsWith("Converter", StringComparison.Ordinal);
+
+        // In an attribute, the name of the generated converter doesn't help: System.Text.Json can't see it there either.
+        // JsonConverter<T> itself says something only as a base type. Elsewhere it can be any converter.
         private static SimpleNameSyntax[] NamesIn(SyntaxTree tree, CancellationToken ct) =>
-            tree.GetRoot(ct).DescendantNodes(static node => node is not AttributeListSyntax)
+            tree.GetRoot(ct).DescendantNodes(static node =>
+                    node is not (AttributeListSyntax or InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } }))
                 .OfType<SimpleNameSyntax>()
                 .Where(static name => name is IdentifierNameSyntax { Identifier.ValueText: "ValueJsonConverter" }
-                    or GenericNameSyntax { Identifier.ValueText: "JsonConverter", Arity: 1 })
+                    || (name is GenericNameSyntax
+                        && (name.Identifier.ValueText != "JsonConverter" || name.FirstAncestorOrSelf<BaseListSyntax>() is not null)))
                 .ToArray();
     }
 }

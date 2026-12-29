@@ -438,9 +438,9 @@ The warning points at the `[JsonSerializable]` that leads to the type, also when
 There is no warning for a type when the project
 
 - uses its converter anywhere outside of an attribute, such as `new OrderId.ValueJsonConverter()`. Generated code counts too: if your generator writes a class that passes the converters on, your users don't get the warning, and you have nothing to set up.
-- has another converter for it, a `JsonConverter<OrderId>`.
+- has another converter for it, such as `class OrderIdConverter : JsonConverter<OrderId>` or `new KeyConverter<OrderId>()`. The same goes for a type that contains it: the context doesn't look into a type with a converter of its own.
 
-The rule can't see which context gets a converter, so one use counts for all contexts of the project. It also can't see other projects: if the converters are only passed on there, turn the warning off for that context with `#pragma warning disable`.
+The rule can't see which context gets a converter, so one use counts for all contexts of the project. It also can't see other projects, or which types a `JsonConverterFactory` handles. If one of them takes care of the type, turn the warning off for that context with `#pragma warning disable`.
 
 ### Checked values
 
