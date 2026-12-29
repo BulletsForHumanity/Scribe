@@ -8,6 +8,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 {
     private const string Invariant = "global::System.Globalization.@CultureInfo.InvariantCulture";
     private const string Provider = "global::System.@IFormatProvider?";
+    private const string TimeStyles = "global::System.Globalization.@DateTimeStyles";
     private const string JsonOptions = "global::System.Text.Json.@JsonSerializerOptions options";
     private const string JsonException = "global::System.Text.Json.@JsonException";
     private const string FormatException = "global::System.@FormatException";
@@ -368,7 +369,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         {
             WriteSpanParsing("byte", "utf8Text", () =>
             {
-                if (_value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText && !HasOwnTimeFormat)
+                if (_value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText && !HasOwnTimeFormat && !HasOwnNumberFormat)
                 {
                     WriteCreateIf(Helper("TryParseUtf8", _value.Type, "utf8Text") + AndIsValid);
                 }
@@ -468,37 +469,11 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         }
     }
 
-    // A date or time in a format of the user's own, such as "dd.MM.yyyy". The usual parsing refuses it, or swaps day and month.
-    private bool HasOwnTimeFormat => _check?.Format is not null && (_value.IsTime || _value.Type == "global::System.TimeSpan");
-
-    // Without a provider in the invariant culture, because that is how ToString() writes it.
-    private string TryParseValue(string text, string helper)
-    {
-        if (_value.IsParsedAsText)
-        {
-            return OwnPattern is { } own ? _value.Text!.TryRead(text, "value", own) : _value.Text!.TryRead(text, "value");
-        }
-
-        if (!HasOwnTimeFormat)
-        {
-            return TryParseUsual(text, helper);
-        }
-
-        var style = _value.Type switch
-        {
-            "global::System.TimeSpan" => "",
-            "global::System.DateTime" => "global::System.Globalization.@DateTimeStyles.RoundtripKind, ",
-            _ => "global::System.Globalization.@DateTimeStyles.None, ",
-        };
-        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {style}out var value)"
-            + $" || {TryParseUsual(text, helper, "value")})";
-    }
-
     // The usual parsing turns a UTC time into a local one.
-    private string TryParseUsual(string text, string helper, string result = "var value", string provider = "provider") =>
-        _value.Type == "global::System.DateTime"
-            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out {result})"
-            : Helper(helper, _value.Type, text, result, provider);
+    private string TryParseUsual(string text, string helper, string provider = "provider") =>
+        IsDateTime
+            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
+            : Helper(helper, _value.Type, text, provider: provider);
 
     // Going through a type parameter also reaches interfaces that the value implements explicitly.
     private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")
@@ -782,6 +757,27 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             public static bool TryParseSpan<T>(
                 global::System.@ReadOnlySpan<char> text, global::System.@IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out T value)
                 where T : global::System.@ISpanParsable<T> => T.TryParse(text, provider, out value);
+            """,
+        ["TryParsePercent"] = """
+            public static bool TryParsePercent<T>(
+                string? text, global::System.@IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out T value)
+                where T : global::System.Numerics.@INumberBase<T>
+            {
+                const global::System.Globalization.@NumberStyles styles = global::System.Globalization.@NumberStyles.Number | global::System.Globalization.@NumberStyles.AllowExponent;
+                var symbol = global::System.Globalization.@NumberFormatInfo.GetInstance(provider).PercentSymbol;
+                var isPercent = text is not null && text.Contains(symbol, global::System.@StringComparison.Ordinal);
+                if (!T.TryParse(isPercent ? text!.Replace(symbol, "").Trim() : text, styles, provider, out value))
+                {
+                    return false;
+                }
+
+                if (isPercent)
+                {
+                    value /= T.CreateChecked(100);
+                }
+
+                return true;
+            }
             """,
         ["TryParseUtf8"] = """
             public static bool TryParseUtf8<T>(
