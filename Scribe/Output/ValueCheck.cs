@@ -66,7 +66,8 @@ internal sealed record TypeCheck(
 // IsObject: null is possible, but refused.
 // AllowsNull: null is fine and isn't checked further.
 // IsRequiredInJson: the default is fine, but only when somebody sent it.
-// JsonDefault: what the user wrote as the parameter's default, as code, or null. It is the value when JSON has none.
+// JsonDefault: what the user wrote as the parameter's default, as code, or null when that is the default of the type
+// anyway. It is the value when JSON has none.
 // Attributes: the ones that the user put on the property, which C# drops when the property is generated.
 // Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
 // JsonIgnore: the number of the JsonIgnoreCondition that the user put on the property, or null.
@@ -269,6 +270,7 @@ internal sealed class ValueCheckReader(
             names.RefuseMissingJson && !allowsNull && !allowsDefault && !underlying.IsReferenceType && !AllowsItsDefault(underlying, names)
                 && !parameter.HasExplicitDefaultValue && (limits is not null || HasMeaningfulDefault(underlying, names)),
             parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is { } preset
+                && (isNullableStruct || preset is string || !preset.Equals(Convert.ChangeType(0, preset.GetType(), CultureInfo.InvariantCulture)))
                 ? Code(preset, underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)) : null,
             EquatableArray.From(conditions),
             characters,

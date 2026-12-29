@@ -492,7 +492,7 @@ With `RefuseMissingJson`, this JSON of `Invitation(string Email, Role Role)` no 
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
-- **A default that the user writes,** as in `bool News = true`, is the value when JSON has none. It is checked like any other.
+- **A default that the user writes,** as in `bool News = true`, is the value when JSON has none. It is checked like any other. `false` is then always written, also when `[JsonIgnore]` or the options leave out defaults or `null`, because it would be read as `true`.
 - **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default. They are always written as numbers, also with `WriteAsString`.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.

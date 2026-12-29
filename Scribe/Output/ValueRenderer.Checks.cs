@@ -587,6 +587,8 @@ internal sealed partial class ValueRenderer
         var skip = check.JsonIgnore switch
         {
             IgnoreAlways or IgnoreWriting => "true",
+            // A missing value is read as the user's own default, so any other has to be there.
+            _ when check.JsonDefault is not null => null,
             IgnoreNever or IgnoreReading => null,
             IgnoreNull => value.IsNullable ? isDefault : null,
             IgnoreDefault => isDefault,
