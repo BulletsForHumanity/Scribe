@@ -88,6 +88,14 @@ public class ValueChecksTests
     [InlineData("new Plain(Noon.UtcDateTime) is var time && Plain.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
     [InlineData("new Full(Noon.UtcDateTime) is var time && Full.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
     [InlineData("SortableOffset.Parse(new SortableOffset(Noon).ToString(), null).Value == Noon && SortableOffset.Parse(\"2026-02-01 12:00:00Z\", null).Value.Offset == TimeSpan.Zero")]
+    [InlineData("new Hex(16).ToString() == \"10\" && Hex.Parse(\"10\", null).Value == 16 && Hex.Parse(\"10\".AsSpan(), null).Value == 16 && Hex.Parse(\"10\"u8, null).Value == 16 && Hex.Parse(new Hex(-1).ToString(), null).Value == -1 && !Hex.TryParse(\"1G\", null, out _)")]
+    [InlineData("new Bits(5).ToString() == \"00000101\" && Bits.Parse(\"00000101\", null).Value == 5 && !Bits.TryParse(\"2\", null, out _)")]
+    [InlineData("new Portion(0.29).ToString() == \"29 %\" && Portion.Parse(\"29 %\", null).Value == 0.29 && Portion.Parse(\"29%\"u8, null).Value == 0.29 && Portion.Parse(\"0.29\".AsSpan(), null).Value == 0.29 && Portion.Parse(\"-29 %\", null).Value == -0.29 && !Portion.TryParse(\"%\", null, out _) && !Portion.TryParse((string?)null, null, out _)")]
+    [InlineData("Portion.Parse(new Portion(0.29).ToString(null, new System.Globalization.CultureInfo(\"fr-FR\")), new System.Globalization.CultureInfo(\"fr-FR\")).Value == 0.29")]
+    [InlineData("Discount.Parse(new Discount(0.125m).ToString(), null).Value == 0.125m && new Quoted100(5m).ToString() == \"5%\" && !Quoted100.TryParse(\"5%\", null, out _)")]
+    [InlineData("InCulture(\"de-DE\", () => Cost.Parse(new Cost(1234.5m).ToString(), null).Value == 1234.5m && Grouped.Parse(new Grouped(1234567).ToString(), null).Value == 1234567 && Custom.Parse(new Custom(1234567).ToString(), null).Value == 1234567)")]
+    [InlineData("Science.Parse(new Science(1200m).ToString(), null).Value == 1200m && ScienceInt.Parse(new ScienceInt(1200).ToString(), null).Value == 1200 && Fixed.Parse(new Fixed(12).ToString(), null).Value == 12 && Money2.Parse(new Money2(-12.5m).ToString(), null).Value == -12.5m && Padded.Parse(new Padded(7).ToString(), null).Value == 7")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Hex, int> { [new(16)] = 1 }) is var hex && hex == \"{\\\"16\\\":1}\" && Read<Dictionary<Hex, int>>(hex).ContainsKey(new(16)) && Json(new Hex(16)) == \"16\"")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -378,6 +386,19 @@ public class ValueChecksTests
         [Thing, Format("dd.MM.yyyy HH:mm:ssZ")] readonly partial record struct Plain(DateTime Value);
         [Thing, Format("U")] readonly partial record struct Full(DateTime Value);
         [Thing, Format("u")] readonly partial record struct SortableOffset(DateTimeOffset Value);
+        [Thing, Format("X")] readonly partial record struct Hex(int Value);
+        [Thing, Format("B8")] readonly partial record struct Bits(byte Value);
+        [Thing, Format("P0")] readonly partial record struct Portion(double Value);
+        [Thing, Format("0.0%")] readonly partial record struct Discount(decimal Value);
+        [Thing, Format("0'%'")] readonly partial record struct Quoted100(decimal Value);
+        [Thing, Format("N2")] readonly partial record struct Cost(decimal Value);
+        [Thing, Format("N0")] readonly partial record struct Grouped(long Value);
+        [Thing, Format("#,##0")] readonly partial record struct Custom(int Value);
+        [Thing, Format("E2")] readonly partial record struct Science(decimal Value);
+        [Thing, Format("E2")] readonly partial record struct ScienceInt(int Value);
+        [Thing, Format("F2")] readonly partial record struct Fixed(System.Int128 Value);
+        [Thing, Format("C")] readonly partial record struct Money2(decimal Value);
+        [Thing, Format("D5")] readonly partial record struct Padded(ushort Value);
         [Thing, Format("mm\\:ss")] readonly partial record struct Lap(TimeSpan Value);
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
