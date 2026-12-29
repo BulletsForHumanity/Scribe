@@ -97,6 +97,9 @@ public class ValueChecksTests
     [InlineData("Science.Parse(new Science(1200m).ToString(), null).Value == 1200m && ScienceInt.Parse(new ScienceInt(1200).ToString(), null).Value == 1200 && Fixed.Parse(new Fixed(12).ToString(), null).Value == 12 && Money2.Parse(new Money2(-12.5m).ToString(), null).Value == -12.5m && Padded.Parse(new Padded(7).ToString(), null).Value == 7")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Hex, int> { [new(16)] = 1 }) is var hex && hex == \"{\\\"16\\\":1}\" && Read<Dictionary<Hex, int>>(hex).ContainsKey(new(16)) && Json(new Hex(16)) == \"16\"")]
     [InlineData("Lap.Parse(\"-00:05:30\", null).Value == -new TimeSpan(0, 5, 30) && Lap.Parse(\"-1.00:05:30.5\", null).Value == -new TimeSpan(1, 0, 5, 30, 500) && !Lap.TryParse(\"-5:30\", null, out _)")]
+    [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(1, 10000), i => new Exact(i / 10000.0) is var exact && Exact.Parse(exact.ToString(), null) == exact) && Tiny.Parse(new Tiny((Half)700).ToString(), null).Value == (Half)700")]
+    [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(0, 12), pattern => new System.Globalization.NumberFormatInfo { PercentNegativePattern = pattern } is var numbers && Exact.Parse(new Exact(-0.07).ToString(null, numbers), numbers).Value == -0.07)")]
+    [InlineData("new Booked(-1234).ToString() == \"(1,234)\" && Booked.Parse(\"(1,234)\", null).Value == -1234 && Booked.Parse(\"1,234\", null).Value == 1234")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -390,6 +393,9 @@ public class ValueChecksTests
         [Thing, Format("X")] readonly partial record struct Hex(int Value);
         [Thing, Format("B8")] readonly partial record struct Bits(byte Value);
         [Thing, Format("P0")] readonly partial record struct Portion(double Value);
+        [Thing, Format("P2")] readonly partial record struct Exact(double Value);
+        [Thing, Format("P0")] readonly partial record struct Tiny(Half Value);
+        [Thing, Format("#,##0;(#,##0)")] readonly partial record struct Booked(int Value);
         [Thing, Format("0.0%")] readonly partial record struct Discount(decimal Value);
         [Thing, Format("0'%'")] readonly partial record struct Quoted100(decimal Value);
         [Thing, Format("N2")] readonly partial record struct Cost(decimal Value);

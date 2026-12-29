@@ -80,6 +80,7 @@ internal sealed partial class ValueRenderer
             _ when isStandard => UsualStyles,
             _ => UsualStyles
                 + (format.Contains(',') ? $" | {NumberStyles}.AllowThousands" : "")
+                + (format.Contains('(') ? $" | {NumberStyles}.AllowParentheses" : "")
                 + (format.Contains('.') ? $" | {NumberStyles}.AllowDecimalPoint" : "")
                 + (format.Contains('E') || format.Contains('e') ? $" | {NumberStyles}.AllowExponent" : ""),
         };

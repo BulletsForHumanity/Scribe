@@ -763,20 +763,26 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 string? text, global::System.@IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out T value)
                 where T : global::System.Numerics.@INumberBase<T>
             {
-                const global::System.Globalization.@NumberStyles styles = global::System.Globalization.@NumberStyles.Number | global::System.Globalization.@NumberStyles.AllowExponent;
-                var symbol = global::System.Globalization.@NumberFormatInfo.GetInstance(provider).PercentSymbol;
-                var isPercent = text is not null && text.Contains(symbol, global::System.@StringComparison.Ordinal);
-                if (!T.TryParse(isPercent ? text!.Replace(symbol, "").Trim() : text, styles, provider, out value))
+                var symbols = global::System.Globalization.@NumberFormatInfo.GetInstance(provider);
+                if (text is not null && text.Contains(symbols.PercentSymbol, global::System.@StringComparison.Ordinal))
                 {
-                    return false;
+                    text = text.Replace(symbols.PercentSymbol, "").Trim();
+                    // Such as "-% 7" and "7-%", which some cultures write.
+                    if (text.StartsWith(symbols.NegativeSign, global::System.@StringComparison.Ordinal))
+                    {
+                        text = symbols.NegativeSign + text[symbols.NegativeSign.Length..].TrimStart();
+                    }
+                    else if (text.EndsWith(symbols.NegativeSign, global::System.@StringComparison.Ordinal))
+                    {
+                        text = symbols.NegativeSign + text[..^symbols.NegativeSign.Length].TrimEnd();
+                    }
+
+                    // Dividing by 100 would round a second time.
+                    text += "E-2";
                 }
 
-                if (isPercent)
-                {
-                    value /= T.CreateChecked(100);
-                }
-
-                return true;
+                return T.TryParse(
+                    text, global::System.Globalization.@NumberStyles.Number | global::System.Globalization.@NumberStyles.AllowExponent, provider, out value);
             }
             """,
         ["TryParseUtf8"] = """
