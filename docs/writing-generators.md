@@ -400,7 +400,11 @@ Some types have no parsing interface in .NET, or `System.Text.Json` writes them 
 | `ZonedDateTime`, `DateTimeZone` | `2026-12-27T18:30:00+07 Asia/Bangkok`, `Asia/Bangkok` |
 | `Duration`, `Period`, `YearMonth`, `AnnualDate` | `49:00:00`, `P2M3D`, `2026-12`, `12-27` |
 
-For NodaTime, this is the text of its own JSON converters, so the JSON is the same with or without them. A date in another calendar gets the calendar's name behind it, which those converters refuse. Zones come from `DateTimeZoneProviders.Tzdb`. Scribe has no dependency on NodaTime: the code only appears in projects whose types use it. `Interval` and `DateInterval` aren't covered, because they are two values. To read and write such a type in code of your own, use `TextForm.Of(type)`, or the `Text` of an `ImplementedValue`.
+For NodaTime, this is the text that its own JSON converters write by default. A date in another calendar gets the calendar's name behind it, which those converters refuse. Zones come from `DateTimeZoneProviders.Tzdb`. Scribe has no dependency on NodaTime: the code only appears in projects whose types use it. `Interval` and `DateInterval` aren't covered, because they are two values. To read and write such a type in code of your own, use `TextForm.Of(type)`, or the `Text` of an `ImplementedValue`.
+
+- **Converters in the user's `JsonSerializerOptions` aren't asked for these types.** JSON that another converter wrote, such as NodaTime's `RoundtripDurationConverter`, may not be readable any more. Users with such stored data have to convert it, or write the `JsonConverter` of the type themselves.
+- **Lists still use the options.** A `LocalDate` is always text, but a `LocalDate[]` or `List<LocalDate>` needs NodaTime's converters.
+- **`char`, `Version`, `Rune`, `IPAddress`, `Period` and `DateTimeZone` get no `Formatting`**, because .NET has no formats for them. With `WherePossible`, a record keeps its usual `ToString()`, such as `Term { Value = P2D }`, and a format attribute does nothing. `Parse` reads only the text of the value.
 
 A value can't always do everything. An `enum`, a `Version`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
@@ -465,7 +469,7 @@ public readonly partial record struct OrderCode(string Value)
 Each value gets a method like `CheckValue`, named after its property, and everything else goes through it. It works in this order, and stops after a step that found something:
 
 1. `null` is refused, and text is trimmed.
-2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
+2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, an enum can be 0 when it has a member for it, and NodaTime's `AnnualDate` can be January 1st. For other types whose default is a real value, use the `AllowDefault` attribute: midnight as `TimeOnly` or `LocalTime`, `TimeSpan.Zero`, `Duration.Zero`, or UTC as `Offset.Zero`.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
 4. The attributes for the length, range, characters and pattern, and whether an enum has such a member. The pattern comes last, and only when the others found nothing.
 5. The methods marked with `Rule`.

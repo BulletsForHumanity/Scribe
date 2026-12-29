@@ -65,6 +65,7 @@ public class TextFormTests
         ("Symbol", "new Rune('a')", "a", ""),
         ("Letter", "'a'", "a", "ab"),
         ("Birthday", "new AnnualDate(2, 29)", "02-29", "02-30"),
+        ("Birthday", "new AnnualDate(1, 1)", "01-01", "1-1"),
         ("Zone", "DateTimeZoneProviders.Tzdb[\"Asia/Bangkok\"]", "Asia/Bangkok", "Asia/Nowhere"),
         ("Effort", "Duration.FromHours(49) + Duration.FromNanoseconds(5)", "49:00:00.000000005", "49"),
         ("Moment", "Instant.FromUtc(2026, 12, 27, 1, 2, 3).PlusNanoseconds(1)", "2026-12-27T01:02:03.000000001Z", "2026-12-27"),
@@ -160,6 +161,8 @@ public class TextFormTests
         Same(Message<JsonException>(() => JsonSerializer.Deserialize<Day>("\"2026-12-13\"")).Contains("Not on the 13th."), true);
         Same(Message<ArgumentException>(() => new Day(default)).StartsWith("Must be set."), true);
         Same(Message<JsonException>(() => JsonSerializer.Deserialize<Release>("null")).Contains("Must be set."), true);
+        Same(Message<JsonException>(() => JsonSerializer.Deserialize<Birthday>("null")).StartsWith("The value is not a valid Birthday."), true);
+        Same(Message<ArgumentException>(() => new Shift(Offset.Zero)).StartsWith("Must be set."), true);
         Same(JsonSerializer.Deserialize<Unset>("null"), default);
         Same(JsonSerializer.Serialize(default(Unset)), "null");
         Same(JsonSerializer.Deserialize<Maybe>("null").Value, null);
