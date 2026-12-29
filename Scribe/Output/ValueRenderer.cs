@@ -689,17 +689,20 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 {JsonWriter("Write")} =>
                     {WriteJson(_value)}
                 """).Padded();
-            if (_value.CanBeText)
-            {
-                WriteJsonPropertyName();
-            }
+            WriteJsonPropertyName();
         }
 
         void WriteJsonPropertyName()
         {
             using (JsonReader(Self, "ReadAsPropertyName"))
             {
-                if (_value.IsText)
+                if (!_value.CanBeText)
+                {
+                    quill.Line($"var value = {KeyConverter()}.ReadAsPropertyName(ref reader, typeof({_value.JsonType}), options){(_value.IsNullable ? "!" : "")};");
+                    WriteCheck();
+                    quill.Line($"return {Create};");
+                }
+                else if (_value.IsText)
                 {
                     quill.Line("var value = reader.GetString()!;");
                     WriteCheck();
@@ -728,6 +731,16 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 }
             }
 
+            if (!_value.CanBeText)
+            {
+                quill.Lines($"""
+                    /// <inheritdoc />
+                    {JsonWriter("WriteAsPropertyName")} =>
+                        {KeyConverter()}.WriteAsPropertyName(writer, value.{_value.Name}{(_value.IsNullable ? "!" : "")}, options);
+                    """).Padded();
+                return;
+            }
+
             // Not in the user's format, which may leave something out.
             var name = _value.Text is { } written ? written.Write($"value.{_value.Name}{(_value.IsNullable ? "!" : "")}")
                 : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : type.IsStruct ? " ?? \"\"" : "")}"
@@ -739,6 +752,10 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                     writer.WritePropertyName({name});
                 """).Padded();
         }
+
+        // It knows whether the value can be a key, as an enum or a Uri can.
+        string KeyConverter() =>
+            $"((global::System.Text.Json.Serialization.@JsonConverter<{_value.JsonType}>)options.GetTypeInfo(typeof({_value.JsonType})).Converter)";
 
         void WriteCheck()
         {
@@ -788,8 +805,8 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                         text = symbols.NegativeSign + text[..^symbols.NegativeSign.Length].TrimEnd();
                     }
 
-                    // Dividing by 100 would round a second time.
-                    text += "E-2";
+                    // Dividing by 100 would round a second time. Some cultures have their own minus sign.
+                    text += "E" + symbols.NegativeSign + "2";
                 }
 
                 return T.TryParse(

@@ -386,7 +386,7 @@ Your user writes one line:
 | `Comparison` | `IComparable<T>`, `IComparable`, `<`, `>`, `<=`, `>=`. Text is compared by character code |
 | `Parsing` | `IParsable<T>`, `ISpanParsable<T>` and `IUtf8SpanParsable<T>`, as far as the framework and the value have them. Needs .NET 7 |
 | `Formatting` | `IFormattable`, `ISpanFormattable`, `IUtf8SpanFormattable`, and a `ToString()` that is the same in every culture |
-| `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary. Needs System.Text.Json 7 |
+| `Json` | A `System.Text.Json` converter that writes the value alone, also as the key of a dictionary when it can be one. Needs System.Text.Json 7 |
 
 The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. `Parsing` and `Formatting` need exactly one. So does `Json`, unless the values are [checked](#checked-values).
 
