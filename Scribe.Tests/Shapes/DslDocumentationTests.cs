@@ -26,6 +26,8 @@ public class DslDocumentationTests
             public class AppliesAttribute<T> : Attribute;
             public class AppliedByAttribute<T> : Attribute;
             public class RaisesAttribute<T> : Attribute;
+            public class PolymorphicAttribute : Attribute;
+            public class GenerateConvertersAttribute : Attribute { public string Namespace { get; set; } = ""; }
         }
 
         """;
@@ -86,7 +88,28 @@ public class DslDocumentationTests
                 System.Collections.{|SHOP1021:ArrayList|} Old = [];
                 {|SHOP1022:Task<Task>|} Nested(Task<int> fine) => null!;
             }
-            """).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
+            [Polymorphic] abstract class Shape;
+            {|SHOP1023:class|} Circle : Shape;
+            """)
+            .WithFile("Settings.cs", """[assembly: Shop.GenerateConverters(Namespace = {|SHOP1024:"Shop Json"|})]""")
+            .AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
+
+    [Theory]
+    [InlineData("SubtypeGenerator", "Shape.Subtypes.g.cs", "// Circle, Square", "IFast.Subtypes.g.cs", "// Square")]
+    [InlineData("ConverterGenerator", "Converters.g.cs", "// Shop.Json: global::Id")]
+    public void The_generators_write_what_the_page_says(string generator, params string[] files)
+    {
+        var project = new TestProject(Contracts + """
+            [Polymorphic] abstract class Shape; [Polymorphic] interface IFast;
+            class Circle : Shape; class Square : Shape, IFast; struct Id : IKey;
+            """).WithFile("Settings.cs", """[assembly: Shop.GenerateConverters(Namespace = "Shop.Json")]""");
+
+        project.Generate(Create<IIncrementalGenerator>(generator)).AssertCompiles().Files
+            .OrderBy(static file => file.Key).SelectMany(static file => new[] { file.Key, file.Value })
+            .ShouldBe(files.Chunk(2).OrderBy(static file => file[0]).SelectMany(static file => file));
+        project.AssertCached(Create<IIncrementalGenerator>(generator));
+        project.AssertCachedWhenMoved(Create<IIncrementalGenerator>(generator));
+    }
 
     [Fact]
     public void The_route_example_lists_every_route()

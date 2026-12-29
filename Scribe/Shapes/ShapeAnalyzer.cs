@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Scribe;
@@ -124,12 +125,61 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
 
         foreach (var shape in _shapes)
         {
+            if (shape is AssemblyDefinition)
+            {
+                RegisterForAssembly(shape, context);
+                continue;
+            }
+
             context.RegisterSymbolAction(ctx => Analyze(shape, ctx), shape.RegisteredKinds);
             if (shape.RequiredTypes().Any())
             {
                 context.RegisterCompilationStartAction(ctx => ReportUnresolvedTypes(shape, ctx));
             }
         }
+    }
+
+    // The compiler has no action for the assembly. What is wrong in a file with assembly attributes is reported with
+    // that file, so that an editor shows it while the user types. The rest has to wait for the whole project.
+    private static void RegisterForAssembly(ShapeDefinition shape, AnalysisContext context)
+    {
+        context.RegisterSemanticModelAction(ctx =>
+        {
+            if (HasAssemblyAttributes(ctx.SemanticModel.SyntaxTree, ctx.CancellationToken))
+            {
+                Report(
+                    ctx.SemanticModel.Compilation,
+                    location => location.SourceTree == ctx.SemanticModel.SyntaxTree,
+                    ctx.ReportDiagnostic,
+                    ctx.CancellationToken);
+            }
+        });
+        context.RegisterCompilationAction(ctx => Report(
+            ctx.Compilation,
+            location => location.SourceTree is not { } tree || !HasAssemblyAttributes(tree, ctx.CancellationToken),
+            ctx.ReportDiagnostic,
+            ctx.CancellationToken));
+
+        void Report(
+            Compilation compilation, Func<Location, bool> belongsHere, Action<Diagnostic> report, CancellationToken ct)
+        {
+            if (!shape.AppliesTo(compilation.Assembly, compilation))
+            {
+                return;
+            }
+
+            foreach (var violation in shape.Evaluate(compilation.Assembly, compilation, ct))
+            {
+                var diagnostic = ToDiagnostic(violation, compilation.Assembly, ct);
+                if (belongsHere(diagnostic.Location))
+                {
+                    report(diagnostic);
+                }
+            }
+        }
+
+        static bool HasAssemblyAttributes(SyntaxTree tree, CancellationToken ct) =>
+            tree.GetRoot(ct) is CompilationUnitSyntax { AttributeLists.Count: > 0 };
     }
 
     private static void ReportUnresolvedTypes(ShapeDefinition shape, CompilationStartAnalysisContext context)

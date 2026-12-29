@@ -44,6 +44,24 @@ public sealed partial class TypeShape
         => DerivedFrom(MetadataName.Of(typeof(T)));
 
     /// <summary>
+    ///     Look only at types that have a match of <paramref name="ancestor"/> among their base classes and
+    ///     interfaces, directly or through another type. Only the filters of <paramref name="ancestor"/> count. The
+    ///     match itself is skipped, unless it inherits from another one.
+    /// </summary>
+    /// <remarks>
+    ///     To know which one it is, use a relation: <c>RelatedTo(ancestor, via => via.AnyBaseType())</c>. This is
+    ///     fast when <paramref name="ancestor"/> has a <c>WithAttribute</c>, <c>Implementing</c> or
+    ///     <c>DerivedFrom</c> filter. Otherwise a generator looks at every type after every edit.
+    /// </remarks>
+    /// <example>
+    ///     <code>
+    ///         Stencil.Types().InheritingFrom(Stencil.Types().WithAttribute("Shop.PolymorphicAttribute"))
+    ///     </code>
+    /// </example>
+    public TypeShape InheritingFrom(TypeShape ancestor) =>
+        WithFilter(SymbolFilter.InheritingFrom(ancestor ?? throw new ArgumentNullException(nameof(ancestor))));
+
+    /// <summary>
     ///     Look only at types that carry the attribute named by <paramref name="metadataName"/>.
     ///     Use <see cref="MustHaveAttribute(string, DiagnosticSpec?)"/> to report types without it. A
     ///     second call asks for both attributes.

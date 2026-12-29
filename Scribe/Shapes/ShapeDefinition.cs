@@ -38,10 +38,9 @@ internal abstract class ShapeDefinition
     public abstract IEnumerable<string> NamedTypes { get; }
 
     /// <summary>
-    ///     Types of which a match has to inherit at least one, when that is enough to find every match
-    ///     through <see cref="BaseListIndex"/>. Otherwise empty.
+    ///     What every match inherits from, or <see langword="null"/> when no filter asks for that.
     /// </summary>
-    public virtual ImmutableArray<string> InheritedTypes => ImmutableArray<string>.Empty;
+    public virtual Ancestry? Ancestry => null;
 
     /// <summary>What a message calls one match, such as <c>method with [Applies]</c>.</summary>
     public abstract string Describe(bool plural);
@@ -75,6 +74,24 @@ internal abstract class ShapeDefinition
 
     /// <summary>Whether <paramref name="symbol"/> has the right kind and every filter.</summary>
     public abstract bool AppliesTo(ISymbol symbol, Compilation compilation);
+
+    /// <summary>Where a match is, for the location of its model.</summary>
+    public virtual Location? LocationOf(ISymbol symbol) => DeterministicLocations.PrimaryLocation(symbol);
+
+    /// <summary>
+    ///     The candidates in referenced projects and packages. It reads only assemblies that know one of
+    ///     <see cref="FilterTypes"/>, and never the project's own code.
+    /// </summary>
+    public virtual IEnumerable<ISymbol> CandidatesInReferences(Compilation compilation, CancellationToken ct)
+    {
+        var candidates = new List<ISymbol>();
+        ReferencedTypes.Visit(
+            compilation,
+            FilterTypes,
+            type => candidates.AddRange(SymbolsOf(type)),
+            ct);
+        return candidates;
+    }
 
     /// <summary>What is wrong with a match.</summary>
     public abstract List<ShapeViolation> Evaluate(ISymbol symbol, Compilation compilation, CancellationToken ct);

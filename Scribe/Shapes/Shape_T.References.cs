@@ -28,8 +28,7 @@ public sealed partial class Shape<TModel>
     public IncrementalValueProvider<EquatableArray<TModel>> ToReferencedProvider(
         IncrementalGeneratorInitializationContext context)
     {
-        var typeNames = Definition.FilterTypes;
-        if (typeNames.IsEmpty)
+        if (Definition.FilterTypes.IsEmpty)
         {
             throw new InvalidOperationException(
                 "A shape needs an Implementing, DerivedFrom or WithAttribute filter to read referenced projects.");
@@ -37,24 +36,15 @@ public sealed partial class Shape<TModel>
 
         return context.CompilationProvider
             .WithComparer(ReferenceSetComparer.Instance)
-            .Select((compilation, ct) => ReferencedModels(compilation, typeNames, ct));
+            .Select((compilation, ct) => ReferencedModels(compilation, ct));
     }
 
-    private EquatableArray<TModel> ReferencedModels(
-        Compilation compilation, ImmutableArray<string> typeNames, CancellationToken ct)
-    {
-        var models = new List<TModel>();
-        ReferencedTypes.Visit(
-            compilation,
-            typeNames,
-            type => models.AddRange(Definition.SymbolsOf(type)
-                .Where(symbol =>
-                    Definition.AppliesTo(symbol, compilation)
-                    && compilation.IsSymbolAccessibleWithin(Accessible(symbol), compilation.Assembly))
-                .Select(symbol => CreateModel(symbol, semanticModel: null, compilation, ct))),
-            ct);
-        return EquatableArray.From(models.Distinct());
-    }
+    private EquatableArray<TModel> ReferencedModels(Compilation compilation, CancellationToken ct) =>
+        EquatableArray.From(Definition.CandidatesInReferences(compilation, ct)
+            .Where(symbol => Definition.AppliesTo(symbol, compilation)
+                && compilation.IsSymbolAccessibleWithin(Accessible(symbol), compilation.Assembly))
+            .Select(symbol => CreateModel(symbol, semanticModel: null, compilation, ct))
+            .Distinct());
 
     // A parameter has no accessibility of its own.
     private static ISymbol Accessible(ISymbol symbol) =>

@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Scribe;
@@ -105,9 +106,16 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
                 .Select(static (s, _) => s!.Value);
         }
 
-        if (!Definition.InheritedTypes.IsEmpty)
+        if (Definition.Ancestry is { CanBeFound: true } ancestry)
         {
-            return FromBaseLists(context);
+            return FromBaseLists(context, ancestry);
+        }
+
+        if (Definition is AssemblyDefinition)
+        {
+            return context.CompilationProvider
+                .Select((compilation, ct) => BuildResult(compilation.Assembly, semanticModel: null, compilation, ct))
+                .SelectMany(static (found, _) => found is { } value ? ImmutableArray.Create(value) : ImmutableArray<ShapedSymbol<TModel>>.Empty);
         }
 
         return context.SyntaxProvider
@@ -120,22 +128,38 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
 
     // Reads only the edited file, and then loads the symbols of the candidates instead of every type.
     private IncrementalValuesProvider<ShapedSymbol<TModel>> FromBaseLists(
-        IncrementalGeneratorInitializationContext context)
+        IncrementalGeneratorInitializationContext context, Ancestry ancestry)
     {
-        var inherited = Definition.InheritedTypes;
         var files = context.CompilationProvider
             .SelectMany(static (compilation, _) => compilation.SyntaxTrees)
             .Select(BaseListIndex.Read)
             .Collect();
         var bases = context.CompilationProvider
             .WithComparer(ReferenceSetComparer.Instance)
-            .Select((compilation, ct) => ReferencedTypes.InheritorsOf(compilation, inherited, ct));
+            .Select((compilation, ct) => ReferencedTypes.InheritorsOf(compilation, ancestry, ct));
+        foreach (var attribute in ancestry.Attributes)
+        {
+            bases = bases.Combine(NamesWith(attribute, context))
+                .Select(static (names, _) => EquatableArray.From(names.Left.Concat(names.Right)));
+        }
+
         return files.Combine(bases)
             .Select((input, ct) => BaseListIndex.Follow(
-                input.Left, inherited.Select(MetadataName.Short).Concat(input.Right), ct))
+                input.Left, ancestry.Types.Select(MetadataName.Short).Concat(input.Right), ct))
             .Combine(context.CompilationProvider)
             .SelectMany((input, ct) => Load(input.Left, input.Right, ct));
     }
+
+    // Names of the types in this project that others can inherit from. The compiler's index finds them.
+    private static IncrementalValueProvider<EquatableArray<string>> NamesWith(
+        string attribute, IncrementalGeneratorInitializationContext context) =>
+        context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                attribute,
+                predicate: static (node, _) => node is TypeDeclarationSyntax,
+                transform: static (found, _) => ((TypeDeclarationSyntax)found.TargetNode).Identifier.ValueText)
+            .Collect()
+            .Select(static (names, _) => EquatableArray.From(names.Distinct().OrderBy(static name => name, StringComparer.Ordinal)));
 
     private IEnumerable<ShapedSymbol<TModel>> Load(
         EquatableArray<string> candidates, Compilation compilation, CancellationToken ct)
@@ -182,7 +206,7 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
         return new ShapedSymbol<TModel>(
             Fqn: SymbolNames.InCode(symbol),
             Model: CreateModel(symbol, semanticModel, compilation, ct),
-            Location: LocationInfo.From(DeterministicLocations.PrimaryLocation(symbol)),
+            Location: LocationInfo.From(Definition.LocationOf(symbol)),
             Violations: violations.Count == 0
                 ? EquatableArray<DiagnosticInfo>.Empty
                 : EquatableArray.From<DiagnosticInfo>(violations.ConvertAll(static v => v.ToInfo())));

@@ -33,6 +33,32 @@ public sealed class ReferencePaths
     public GenericPath Interface(string metadataName) =>
         new(Shape.ValidName(metadataName), AdditionKind.Interface, static type => type.AllInterfaces);
 
+    /// <summary>
+    ///     Every base class and interface, also the ones that come from another base type. Only those that match the
+    ///     target make a link: <c>Shape.RelatedTo(Marked, via => via.AnyBaseType())</c>.
+    /// </summary>
+    /// <remarks>
+    ///     A type has one link to a generic base, also when it implements <c>IHandler&lt;A&gt;</c> and
+    ///     <c>IHandler&lt;B&gt;</c>. The target is <c>IHandler&lt;T&gt;</c>.
+    /// </remarks>
+    public ReferencePath AnyBaseType() => new(static (symbol, ct) =>
+        symbol is INamedTypeSymbol type
+            ? Ancestry.Of(type).Where(static ancestor => ancestor.TypeKind != TypeKind.Error)
+                .Select(ancestor => new TypeReference(ancestor, InBaseList(type, ancestor, ct)))
+            : [])
+    {
+        IsAnyBaseType = true,
+    };
+
+    // Null when the type gets it from a base type, which leaves only its own name to point at.
+    private static Location? InBaseList(INamedTypeSymbol type, INamedTypeSymbol ancestor, CancellationToken ct) =>
+        type.DeclaringSyntaxReferences
+            .Select(reference => reference.GetSyntax(ct))
+            .OfType<BaseTypeDeclarationSyntax>()
+            .SelectMany(static declaration => declaration.BaseList?.Types ?? default)
+            .FirstOrDefault(entry => BaseListIndex.NameOf(entry.Type) == ancestor.Name)
+            ?.Type.GetLocation();
+
     /// <summary>The return type of a method.</summary>
     public ReferencePath ReturnType() => TypeOf(static symbol =>
         symbol is IMethodSymbol method ? [method.ReturnType] : []);
@@ -79,6 +105,9 @@ public sealed class ReferencePath
     }
 
     internal Func<ISymbol, CancellationToken, IEnumerable<TypeReference>> Find { get; }
+
+    /// <summary>Whether this is <see cref="ReferencePaths.AnyBaseType"/>.</summary>
+    internal bool IsAnyBaseType { get; init; }
 
     /// <summary>Writes a reference to a type, or <see langword="null"/> when that takes more than its name.</summary>
     internal Func<string, Addition>? Write { get; }

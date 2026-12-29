@@ -42,19 +42,23 @@ internal static class ReferencedTypes
     }
 
     /// <summary>
-    ///     Names of the referenced types that inherit from one of <paramref name="typeNames"/> and that
-    ///     a type in this project could inherit from in turn.
+    ///     Names of the referenced types that a type in this project can inherit from to get
+    ///     <paramref name="ancestry"/>.
     /// </summary>
     public static EquatableArray<string> InheritorsOf(
-        Compilation compilation, ImmutableArray<string> typeNames, CancellationToken ct)
+        Compilation compilation, Ancestry ancestry, CancellationToken ct)
     {
-        var filters = typeNames
+        var filters = ancestry.Types
             .SelectMany(static name => new[] { SymbolFilter.Implementing(name), SymbolFilter.DerivedFrom(name) })
+            .Concat(ancestry.Attributes.SelectMany(static name => new[]
+            {
+                SymbolFilter.WithAttribute(name), SymbolFilter.InheritingFrom(Stencil.Types().WithAttribute(name)),
+            }))
             .ToList();
         var names = new SortedSet<string>(StringComparer.Ordinal);
         Visit(
             compilation,
-            typeNames,
+            ancestry.Names,
             type =>
             {
                 if (!type.IsSealed && filters.Any(filter => filter.Passes(type, compilation)))

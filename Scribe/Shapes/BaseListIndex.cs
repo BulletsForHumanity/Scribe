@@ -124,7 +124,8 @@ internal static class BaseListIndex
             _ => null,
         };
 
-    private static string NameOf(TypeSyntax type) =>
+    /// <summary>The last name in <paramref name="type"/>, as it is written, without type arguments.</summary>
+    internal static string NameOf(TypeSyntax type) =>
         type switch
         {
             SimpleNameSyntax name => name.Identifier.ValueText,
