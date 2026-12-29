@@ -100,6 +100,9 @@ public class ValueChecksTests
     [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(1, 10000), i => new Exact(i / 10000.0) is var exact && Exact.Parse(exact.ToString(), null) == exact) && Tiny.Parse(new Tiny((Half)700).ToString(), null).Value == (Half)700")]
     [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(0, 12), pattern => new System.Globalization.NumberFormatInfo { PercentNegativePattern = pattern } is var numbers && Exact.Parse(new Exact(-0.07).ToString(null, numbers), numbers).Value == -0.07)")]
     [InlineData("new Booked(-1234).ToString() == \"(1,234)\" && Booked.Parse(\"(1,234)\", null).Value == -1234 && Booked.Parse(\"1,234\", null).Value == 1234")]
+    [InlineData("KeyIsValue(new Stamp(new(2026, 2, 1, 14, 5, 6))) && KeyIsValue(new Stamp(Noon.UtcDateTime.AddTicks(1200))) && KeyIsValue(new Moment(Noon)) && KeyIsValue(new Moment(Noon.ToOffset(TimeSpan.FromHours(7)))) && KeyIsValue(new Clock(new(14, 5))) && KeyIsValue(new Clock(new(14, 5, 6, 500))) && KeyIsValue(new GermanDay(new(2026, 2, 1)))")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Flag, int> { [new(true)] = 1 }) is var flags && flags == \"{\\\"True\\\":1}\" && Read<Dictionary<Flag, int>>(flags).ContainsKey(new(true)) && Read<Dictionary<Flag, int>>(\"{\\\"false\\\":1}\").ContainsKey(new(false))")]
+    [InlineData("Json(default(Empty)) == \"null\" && Read<Empty>(\"null\") == default && JsonSerializer.Serialize(new Dictionary<Empty, int> { [default] = 1 }) == \"{\\\"\\\":1}\" && Message<JsonException>(() => Read<Name>(\"\\\"\\\"\")).Length > 0")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -531,6 +534,13 @@ public class ValueChecksTests
                 static string Web<T>(T value) => JsonSerializer.Serialize(value, WebOptions);
                 static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
+                // Only in keys, System.Text.Json escapes the plus sign.
+                static bool KeyIsValue<T>(T value) where T : notnull
+                {
+                    var json = JsonSerializer.Serialize(new Dictionary<T, int> { [value] = 1 });
+                    return json.Replace("\\u002B", "+") == "{" + JsonSerializer.Serialize(value) + ":1}" && Read<Dictionary<T, int>>(json).ContainsKey(value);
+                }
+
                 static DateTimeOffset Noon => new(2026, 2, 1, 12, 0, 0, TimeSpan.Zero);
                 static bool InCulture(string name, Func<bool> isTrue)
                 {

@@ -40,7 +40,9 @@ internal sealed record ValueMember(
         or "global::System.DateOnly" or "global::System.TimeOnly";
 
     /// <summary>Whether it can be text and back, which the key of a JSON object has to be.</summary>
-    public bool CanBeText => IsText || (Text is not null && !JsonType.EndsWith("?", StringComparison.Ordinal)) || Can(ValueAbilities.Parsable | ValueAbilities.Formattable);
+    public bool CanBeText => IsText || (Text is not null && !JsonType.EndsWith("?", StringComparison.Ordinal)) || Can(ValueAbilities.Parsable | ValueAbilities.Formattable)
+        // It has no formats, but ToString() writes what it reads.
+        || (Type == "bool" && Can(ValueAbilities.Parsable));
 
     public bool Can(ValueAbilities abilities) => (Abilities & abilities) == abilities;
 }

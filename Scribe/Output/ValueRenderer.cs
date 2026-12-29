@@ -33,6 +33,15 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
     private string DefaultFormat => _check?.Format ?? (_value.IsTime ? "\"O\"" : "null");
 
+    // The same text as System.Text.Json writes for the value alone.
+    private string JsonFormat => _value.Type switch
+    {
+        "global::System.DateTime" or "global::System.DateTimeOffset" => "\"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK\"",
+        "global::System.TimeOnly" => $"value.{_value.Name}.Ticks % global::System.@TimeSpan.TicksPerSecond == 0 ? \"HH:mm:ss\" : \"O\"",
+        "global::System.DateOnly" => "\"O\"",
+        _ => "null",
+    };
+
     private bool Has(ValueFeatures feature) => (type.Features & feature) != 0;
 
     private string Helpers => type.Taken.Contains("ValueText") ? "GeneratedValueText" : "ValueText";
@@ -665,7 +674,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             using (JsonReader(Other, "Read"))
             {
                 // The default of a struct has no text, and has to survive being written and read.
-                if (_value.IsNullable && (_check is null || _check.AllowsDefault || _check.AllowsNull || !type.IsStruct))
+                if (_value.IsNullable && (_check is null || _check.AllowsDefault || _check.AllowsNull || _check.AllowsEmpty || !type.IsStruct))
                 {
                     WriteIf("reader.TokenType == global::System.Text.Json.@JsonTokenType.Null", $"return {(type.IsStruct ? "default" : "null")};");
                 }
@@ -721,7 +730,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
             // Not in the user's format, which may leave something out.
             var name = _value.Text is { } written ? written.Write($"value.{_value.Name}{(_value.IsNullable ? "!" : "")}")
-                : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : "")}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
+                : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : type.IsStruct ? " ?? \"\"" : "")}"
+                : _value.Type == "bool" ? $"value.{_value.Name}.ToString()"
+                : $"value.{_value.Name}.ToString({JsonFormat}, {Invariant})";
             quill.Lines($"""
                 /// <inheritdoc />
                 {JsonWriter("WriteAsPropertyName")} =>
