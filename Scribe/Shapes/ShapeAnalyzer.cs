@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Scribe;
@@ -124,6 +125,12 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
 
         foreach (var shape in _shapes)
         {
+            if (shape is AssemblyDefinition)
+            {
+                RegisterForAssembly(shape, context);
+                continue;
+            }
+
             context.RegisterSymbolAction(ctx => Analyze(shape, ctx), shape.RegisteredKinds);
             if (shape.RequiredTypes().Any())
             {
@@ -131,6 +138,53 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    // The compiler has no action for the assembly. What is wrong in a file with assembly attributes is reported with
+    // that file, so that an editor shows it while the user types. The rest has to wait for the whole project.
+    private static void RegisterForAssembly(ShapeDefinition shape, AnalysisContext context) =>
+        context.RegisterCompilationStartAction(start =>
+        {
+            // The files share one search, or a project with many assembly attributes would read all of them for each.
+            var gate = new object();
+            ILookup<SyntaxTree?, Diagnostic>? found = null;
+
+            start.RegisterSemanticModelAction(ctx =>
+            {
+                if (HasAssemblyAttributes(ctx.SemanticModel.SyntaxTree, ctx.CancellationToken))
+                {
+                    foreach (var diagnostic in Find(ctx.CancellationToken)[ctx.SemanticModel.SyntaxTree])
+                    {
+                        ctx.ReportDiagnostic(diagnostic);
+                    }
+                }
+            });
+            start.RegisterCompilationEndAction(ctx =>
+            {
+                foreach (var diagnostic in Find(ctx.CancellationToken)
+                    .Where(file => file.Key is null || !HasAssemblyAttributes(file.Key, ctx.CancellationToken))
+                    .SelectMany(static file => file))
+                {
+                    ctx.ReportDiagnostic(diagnostic);
+                }
+            });
+
+            // Not a Lazy, which would keep the exception of a cancelled search.
+            ILookup<SyntaxTree?, Diagnostic> Find(CancellationToken ct)
+            {
+                lock (gate)
+                {
+                    var assembly = start.Compilation.Assembly;
+                    return found ??= (shape.AppliesTo(assembly, start.Compilation)
+                            ? shape.Evaluate(assembly, start.Compilation, ct)
+                            : [])
+                        .Select(violation => ToDiagnostic(violation, assembly, ct))
+                        .ToLookup(static diagnostic => diagnostic.Location.SourceTree);
+                }
+            }
+
+            static bool HasAssemblyAttributes(SyntaxTree tree, CancellationToken ct) =>
+                tree.GetRoot(ct) is CompilationUnitSyntax { AttributeLists.Count: > 0 };
+        });
 
     private static void ReportUnresolvedTypes(ShapeDefinition shape, CompilationStartAnalysisContext context)
     {

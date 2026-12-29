@@ -108,7 +108,7 @@ public sealed class WidgetGenerator : IIncrementalGenerator
 
 The editor runs generators again as code changes, so a slow one is felt while typing. Three things decide how fast yours is.
 
-**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes, so a transform of your own looks at every type in the project after every edit. A shape with `Implementing` or `DerivedFrom` compares names in the source first and looks up only the likely types.
+**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes, so a transform of your own looks at every type in the project after every edit. A shape with `Implementing`, `DerivedFrom` or `InheritingFrom` compares names in the source first and looks up only the likely types.
 
 **Return models that compare by value.** Roslyn compares the new model with the last one and stops when they are equal. Two mistakes make every comparison fail, and nothing visibly breaks, so Scribe reports them:
 
@@ -359,7 +359,7 @@ context.RegisterSourceOutput(
 | `AssemblyReferenced(name)` | The project references the assembly, directly or through a package |
 | `TypeExists(name)` | The project or a reference has the type |
 | `ProjectProperty(name)` | The project file sets the property to anything but `false`. [`ScribeProjectProperty`](project-setup.md#settings) makes it readable |
-| `AssemblyHas(attribute)` | The project has the assembly attribute |
+| `AssemblyHas(attribute)` | The project has the assembly attribute. To read its arguments, see [Settings from the project](dsl.md#settings-from-the-project) |
 | `Any(shape)` | The project has a match of the shape |
 
 Combine them with `&`, `|` and `!`. To tell the user why something is missing, use `context.ReportUnless(signalR, "SHOP010", "Hubs need SignalR", "Reference Microsoft.AspNetCore.SignalR.Core to get hubs")`.

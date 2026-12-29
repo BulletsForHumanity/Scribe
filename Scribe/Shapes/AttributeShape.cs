@@ -16,7 +16,7 @@ namespace Scribe;
 /// </summary>
 /// <remarks>
 ///     <para>Give it to <c>WithAttribute</c> or <c>MustHaveAttribute</c> of any shape, as often as you like. On
-///     its own, it looks at every type, member and parameter with the attribute.</para>
+///     its own, it looks at every type, member and parameter with the attribute, and at the assembly.</para>
 ///     <para>What an attribute leaves out isn't checked: a missing optional argument breaks no rule.</para>
 /// </remarks>
 public sealed partial class AttributeShape : RuleSource
@@ -44,6 +44,7 @@ public sealed partial class AttributeShape : RuleSource
                 Stencil.Types().WithAttribute(this),
                 Stencil.Members().WithAttribute(this),
                 Stencil.Parameters().WithAttribute(this),
+                Stencil.Assembly().WithAttribute(this),
             }.Select(static shape => shape.Definition);
 
     /// <summary>Add these rules to a shape whose matches carry the attribute.</summary>

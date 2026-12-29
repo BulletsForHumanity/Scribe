@@ -86,7 +86,7 @@ public sealed partial class Relation : RuleSource
 
         var links = Links;
         return Shape<EquatableArray<TModel>>
-            .From<ISymbol>(links.Source.Definition, match => EquatableArray.From(
+            .From<ISymbol>(links.Candidates.Definition, match => EquatableArray.From(
                 links.From(match.Symbol, match.Compilation, match.CancellationToken)
                     .Select(link => selector(link.Source, link.Target))
                     .ToList()))
@@ -173,6 +173,12 @@ public sealed partial class Relation : RuleSource
 
     private Relation TargetMatches(DiagnosticSpec? spec, DiagnosticSeverity severity, TypeShape? shape)
     {
+        if (Links.LeadsToAllBases)
+        {
+            throw new InvalidOperationException(
+                "AnyBaseType leads to every base type, also to object, so they can't all match. Leave this rule out.");
+        }
+
         var target = shape ?? Links.Target;
         var what = target.Definition.DescribeOne();
         return Add(spec, severity, new DiagnosticSpec("SCRIBE311", "Wrong type", "'{0}' must be {1}"),

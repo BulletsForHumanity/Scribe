@@ -21,7 +21,7 @@ namespace Scribe;
 /// <param name="Phrase">
 ///     What a message says after the kind of symbol, such as <c>with [Applies]</c>.
 /// </param>
-/// <param name="IsInherited">Whether a passing type has one of <paramref name="AnyOfTypes"/> as a base type or interface.</param>
+/// <param name="Ancestry">What a passing type inherits from, if the filter asks for that.</param>
 /// <param name="Name">What the symbol's name has to match, so that syntax can rule a node out early.</param>
 /// <param name="Part">The code that makes a symbol pass, without its type arguments.</param>
 internal sealed record SymbolFilter(
@@ -29,7 +29,7 @@ internal sealed record SymbolFilter(
     ImmutableArray<string> AnyOfTypes,
     string? Attribute = null,
     string? Phrase = null,
-    bool IsInherited = false,
+    Ancestry? Ancestry = null,
     Regex? Name = null,
     Addition? Part = null)
 {
@@ -46,10 +46,10 @@ internal sealed record SymbolFilter(
                 : ImmutableArray<string>.Empty;
 
     /// <summary>
-    ///     Types of which a match has to inherit at least one, or empty when no filter asks for that.
+    ///     What every match inherits from, or <see langword="null"/> when no filter asks for that.
     /// </summary>
-    public static ImmutableArray<string> InheritedTypes(ImmutableArray<SymbolFilter> filters) =>
-        filters.FirstOrDefault(static filter => filter.IsInherited)?.AnyOfTypes ?? ImmutableArray<string>.Empty;
+    public static Ancestry? AncestryOf(ImmutableArray<SymbolFilter> filters) =>
+        filters.Select(static filter => filter.Ancestry).FirstOrDefault(static ancestry => ancestry is not null);
 
     public static SymbolFilter Where(Func<ISymbol, bool> predicate, string? phrase = null) =>
         Where((symbol, _) => predicate(symbol), phrase);
@@ -92,7 +92,7 @@ internal sealed record SymbolFilter(
         },
         ImmutableArray.Create(metadataName),
         Phrase: "implementing " + MetadataName.Short(metadataName),
-        IsInherited: true,
+        Ancestry: Ancestry.OfType(metadataName),
         Part: Addition.Of(AdditionKind.Interface, metadataName));
 
     public static SymbolFilter DerivedFrom(string metadataName) => new(
@@ -113,14 +113,26 @@ internal sealed record SymbolFilter(
         },
         ImmutableArray.Create(metadataName),
         Phrase: "derived from " + MetadataName.Short(metadataName),
-        IsInherited: true,
+        Ancestry: Ancestry.OfType(metadataName),
         Part: Addition.Of(AdditionKind.BaseType, metadataName));
+
+    /// <summary>Whether a type has a match of <paramref name="ancestor"/> among its base classes and interfaces.</summary>
+    public static SymbolFilter InheritingFrom(TypeShape ancestor) => new(
+        (symbol, compilation) => Ancestry.Of((INamedTypeSymbol)symbol)
+            .Any(type => ancestor.Definition.AppliesTo(type, compilation)),
+        ancestor.Definition.FilterTypes,
+        Phrase: "inheriting from " + ancestor.Definition.DescribeOne(),
+        Ancestry: Ancestry.Below(ancestor.Definition))
+    {
+        NamedTypes = ancestor.Definition.NamedTypes.ToImmutableArray(),
+    };
 
     // Exact, unlike MetadataName.HasAttribute: Roslyn's attribute index, which ToProvider
     // uses, only knows metadata names, and the analyzer has to skip the same symbols.
     public static SymbolFilter WithAttribute(string metadataName) => new(
         (symbol, _) => symbol.GetAttributes().Any(attribute =>
             attribute.AttributeClass is { } attributeClass
+            && metadataName.EndsWith(attributeClass.MetadataName, StringComparison.Ordinal)
             && string.Equals(MetadataName.Of(attributeClass), metadataName, StringComparison.Ordinal)),
         ImmutableArray.Create(metadataName),
         Attribute: metadataName,
@@ -147,16 +159,14 @@ internal sealed record SymbolFilter(
     public static SymbolFilter AnyOf(ImmutableArray<ImmutableArray<SymbolFilter>> alternatives)
     {
         // Only useful to narrow the search when every alternative names a type.
-        var inherited = alternatives.Select(InheritedTypes).ToList();
-        var isInherited = inherited.All(static names => !names.IsEmpty);
-        var types = isInherited ? inherited : alternatives.Select(FilterTypes).ToList();
+        var types = alternatives.Select(FilterTypes).ToList();
         return new SymbolFilter(
             (symbol, compilation) => alternatives.Any(filters =>
                 filters.All(filter => filter.Passes(symbol, compilation))),
             types.Any(static names => names.IsEmpty)
                 ? ImmutableArray<string>.Empty
                 : types.SelectMany(static names => names).Distinct().ToImmutableArray(),
-            IsInherited: isInherited)
+            Ancestry: Ancestry.AnyOf(alternatives.Select(AncestryOf)))
         {
             NamedTypes = alternatives.SelectMany(static filters => filters)
                 .SelectMany(static filter => filter.NamedTypes).ToImmutableArray(),

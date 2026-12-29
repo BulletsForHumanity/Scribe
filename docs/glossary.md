@@ -19,6 +19,7 @@ A description of some of the code in a project: which symbols you mean, and what
 | `TypeShape` | Types |
 | `MethodShape`, `PropertyShape`, … | Members and parameters |
 | `AttributeShape` | An attribute and its arguments |
+| `AssemblyShape` | The project itself, for attributes on the assembly |
 | `CallShape`, `CreationShape`, … | Calls, `new` and other code inside method bodies |
 | `TypeUseShape` | Places that name a type |
 | `Shape<TModel>` | Types, members or attributes with a model, for a generator. `Select` makes it |
@@ -27,7 +28,7 @@ A description of some of the code in a project: which symbols you mean, and what
 
 ### Source
 
-What a shape looks at: types or some kind of member, in this project or also in its references.
+What a shape looks at: types, some kind of member, or the project itself, in this project or also in its references.
 
 ### Filter
 
