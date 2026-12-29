@@ -27,6 +27,8 @@ public class DslDocumentationTests
             public class AppliedByAttribute<T> : Attribute;
             public class RaisesAttribute<T> : Attribute;
             public class PolymorphicAttribute : Attribute;
+            public interface IService;
+            [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)] public class RegisterAttribute(Type type) : Attribute;
             public class GenerateConvertersAttribute : Attribute { public string Namespace { get; set; } = ""; }
         }
 
@@ -90,8 +92,12 @@ public class DslDocumentationTests
             }
             [Polymorphic] abstract class Shape;
             {|SHOP1023:class|} Circle : Shape;
+            class Once : IService; class Twice : IService; class {|SHOP1026:Never|} : IService;
             """)
-            .WithFile("Settings.cs", """[assembly: Shop.GenerateConverters(Namespace = {|SHOP1024:"Shop Json"|})]""")
+            .WithFile("Settings.cs", """
+                [assembly: Shop.GenerateConverters(Namespace = {|SHOP1024:"Shop Json"|})]
+                [assembly: Shop.Register(typeof(Once)), Shop.Register(typeof(Twice)), {|SHOP1025:Shop.Register(typeof(Twice))|}]
+                """)
             .AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>("ShopRulesAnalyzer"));
 
     [Theory]

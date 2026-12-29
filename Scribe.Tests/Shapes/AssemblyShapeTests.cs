@@ -123,6 +123,25 @@ public class AssemblyShapeTests
                 "T1", "Any", "{0}", static (project, _) => EquatableArray.Create(project.Name), location: static place => place).ToAnalyzer());
 
     [Fact]
+    public async Task Many_files_share_one_search()
+    {
+        var searches = 0;
+        var rule = s_marked.CheckEach(
+            (project, _, _) =>
+            {
+                Interlocked.Increment(ref searches);
+                return project.GetAttributes().Where(static attribute => attribute.AttributeClass!.Name == "ConvertersAttribute");
+            },
+            "T1", "Any", "{0}", static (project, _) => EquatableArray.Create(project.Name),
+            location: static attribute => attribute.ApplicationSyntaxReference!.GetSyntax().GetLocation());
+        var project = Enumerable.Range(0, 20).Aggregate(
+            new TestProject(Contracts), static (all, i) => all.WithFile(i + ".cs", "[assembly: Shop.Converters]"));
+
+        (await project.AnalyzeAsync(rule.ToAnalyzer())).Select(static found => found.Location.SourceTree!.FilePath).Distinct().Count().ShouldBe(20);
+        searches.ShouldBe(1);
+    }
+
+    [Fact]
     public Task An_attribute_can_link_the_project_to_types()
     {
         var key = Stencil.Types().Implementing("Shop.IKey").CalledA("key");

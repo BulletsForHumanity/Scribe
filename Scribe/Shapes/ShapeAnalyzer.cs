@@ -141,46 +141,50 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
 
     // The compiler has no action for the assembly. What is wrong in a file with assembly attributes is reported with
     // that file, so that an editor shows it while the user types. The rest has to wait for the whole project.
-    private static void RegisterForAssembly(ShapeDefinition shape, AnalysisContext context)
-    {
-        context.RegisterSemanticModelAction(ctx =>
+    private static void RegisterForAssembly(ShapeDefinition shape, AnalysisContext context) =>
+        context.RegisterCompilationStartAction(start =>
         {
-            if (HasAssemblyAttributes(ctx.SemanticModel.SyntaxTree, ctx.CancellationToken))
-            {
-                Report(
-                    ctx.SemanticModel.Compilation,
-                    location => location.SourceTree == ctx.SemanticModel.SyntaxTree,
-                    ctx.ReportDiagnostic,
-                    ctx.CancellationToken);
-            }
-        });
-        context.RegisterCompilationAction(ctx => Report(
-            ctx.Compilation,
-            location => location.SourceTree is not { } tree || !HasAssemblyAttributes(tree, ctx.CancellationToken),
-            ctx.ReportDiagnostic,
-            ctx.CancellationToken));
+            // The files share one search, or a project with many assembly attributes would read all of them for each.
+            var gate = new object();
+            ILookup<SyntaxTree?, Diagnostic>? found = null;
 
-        void Report(
-            Compilation compilation, Func<Location, bool> belongsHere, Action<Diagnostic> report, CancellationToken ct)
-        {
-            if (!shape.AppliesTo(compilation.Assembly, compilation))
+            start.RegisterSemanticModelAction(ctx =>
             {
-                return;
-            }
-
-            foreach (var violation in shape.Evaluate(compilation.Assembly, compilation, ct))
-            {
-                var diagnostic = ToDiagnostic(violation, compilation.Assembly, ct);
-                if (belongsHere(diagnostic.Location))
+                if (HasAssemblyAttributes(ctx.SemanticModel.SyntaxTree, ctx.CancellationToken))
                 {
-                    report(diagnostic);
+                    foreach (var diagnostic in Find(ctx.CancellationToken)[ctx.SemanticModel.SyntaxTree])
+                    {
+                        ctx.ReportDiagnostic(diagnostic);
+                    }
+                }
+            });
+            start.RegisterCompilationEndAction(ctx =>
+            {
+                foreach (var diagnostic in Find(ctx.CancellationToken)
+                    .Where(file => file.Key is null || !HasAssemblyAttributes(file.Key, ctx.CancellationToken))
+                    .SelectMany(static file => file))
+                {
+                    ctx.ReportDiagnostic(diagnostic);
+                }
+            });
+
+            // Not a Lazy, which would keep the exception of a cancelled search.
+            ILookup<SyntaxTree?, Diagnostic> Find(CancellationToken ct)
+            {
+                lock (gate)
+                {
+                    var assembly = start.Compilation.Assembly;
+                    return found ??= (shape.AppliesTo(assembly, start.Compilation)
+                            ? shape.Evaluate(assembly, start.Compilation, ct)
+                            : [])
+                        .Select(violation => ToDiagnostic(violation, assembly, ct))
+                        .ToLookup(static diagnostic => diagnostic.Location.SourceTree);
                 }
             }
-        }
 
-        static bool HasAssemblyAttributes(SyntaxTree tree, CancellationToken ct) =>
-            tree.GetRoot(ct) is CompilationUnitSyntax { AttributeLists.Count: > 0 };
-    }
+            static bool HasAssemblyAttributes(SyntaxTree tree, CancellationToken ct) =>
+                tree.GetRoot(ct) is CompilationUnitSyntax { AttributeLists.Count: > 0 };
+        });
 
     private static void ReportUnresolvedTypes(ShapeDefinition shape, CompilationStartAnalysisContext context)
     {

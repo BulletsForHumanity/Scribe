@@ -232,11 +232,12 @@ internal sealed class AssemblyDefinition(AssemblyRules rules, string? name) : Sh
     public override List<ShapeViolation> Evaluate(ISymbol symbol, Compilation compilation, CancellationToken ct)
     {
         var violations = new List<ShapeViolation>();
+        Location? place = null;
         foreach (var check in rules.Checks)
         {
             ct.ThrowIfCancellationRequested();
             violations.AddRange(check.Find(symbol, compilation, ct).Select(finding => ShapeViolation.Of(
-                check, symbol, finding with { Location = finding.Location ?? LocationOf(symbol) ?? Location.None })));
+                check, symbol, finding with { Location = finding.Location ?? (place ??= LocationOf(symbol) ?? Location.None) })));
         }
 
         return violations;

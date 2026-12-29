@@ -295,7 +295,22 @@ public static readonly Relation HandlerPlacement =
 | `MustBeNamed(target => …)` | The name follows from the target |
 | `Check((source, target) => …)` | Your own condition for the two |
 
-`via.AnyBaseType()` links a type to every base class and interface that matches the target, however far up. `Stencil.Assembly()` can be the source too, for an attribute such as `[assembly: Register(typeof(Order))]`.
+`via.AnyBaseType()` links a type to every base class and interface that matches the target, however far up.
+
+`Stencil.Assembly()` can be the source too, for an attribute such as `[assembly: Register(typeof(Order))]`. Give it a name, so that messages say what is missing:
+
+```csharp
+private static readonly TypeShape s_service = Stencil.Types().Implementing("Shop.IService").CalledA("service");
+
+public static readonly Relation Registers =
+    Stencil.Assembly().CalledA("registration")
+        .RelatedTo(s_service, via => via.Attribute("Shop.RegisterAttribute").Argument(0))
+        .MustNotRepeat("SHOP1025");
+
+public static readonly TypeShape Service = s_service.MustHaveExactly(1, Registers, "SHOP1026");
+```
+
+The project is one source, however many attributes it has. So `MustHaveExactly(1, Registers)` finds a service that isn't registered, and `MustNotRepeat` one that is registered twice.
 
 `Through` is for a link that starts at a member. Here an event names the aggregate that applies it, and a method of that aggregate has to name the event:
 
@@ -438,7 +453,8 @@ public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
     ShopRules.Aggregate, ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy,
     ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes,
-    ShopRules.OldList, ShopRules.NestedTask, ShopRules.Subtype, ShopRules.Converters);
+    ShopRules.OldList, ShopRules.NestedTask, ShopRules.Subtype, ShopRules.Converters,
+    ShopRules.Registers, ShopRules.Service);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
