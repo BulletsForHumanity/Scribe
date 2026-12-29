@@ -134,6 +134,11 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
         if (Has(ValueFeatures.Parsing))
         {
+            if (OwnPattern is not null)
+            {
+                WriteOwnPattern();
+            }
+
             WriteParsing();
         }
 
@@ -335,6 +340,12 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         {
             WriteSpanParsing("char", "s", () =>
             {
+                if (_value.IsParsedAsText)
+                {
+                    quill.Line("return TryParse(s.ToString(), provider, out result);");
+                    return;
+                }
+
                 if (!_value.IsText)
                 {
                     WriteCreateIf(TryParseValue("s", "TryParseSpan") + AndIsValid);
@@ -444,9 +455,23 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         quill.Line("result = default;").Line("return false;");
     }
 
+    // The user's format first. Without the default one, text from somewhere else couldn't be read.
+    private string? OwnPattern => _value is { IsParsedAsText: true, Text.PatternType: not null } && _check?.Format is not null
+        ? "ValuePattern.Own" : null;
+
+    private void WriteOwnPattern()
+    {
+        // Not a field of the type: a constant that the user declares there may be created before it.
+        using (Member("private static class ValuePattern"))
+        {
+            quill.Line($"public static readonly {_value.Text!.PatternType} Own = {_value.Text.CreatePattern(_check!.Format!)};");
+        }
+    }
+
     // The usual parsing turns a UTC time into a local one.
     private string TryParseValue(string text, string helper, string provider = "provider") =>
-        _value.Type == "global::System.DateTime"
+        _value.IsParsedAsText ? OwnPattern is { } own ? _value.Text!.TryRead(text, "value", own) : _value.Text!.TryRead(text, "value")
+        : _value.Type == "global::System.DateTime"
             ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
             : Helper(helper, _value.Type, text, provider: provider);
 
@@ -462,20 +487,25 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         // "" when the value can't be null.
         var orNull = _value.IsNullable ? "?" : "";
         var orEmpty = _value.IsNullable ? " ?? \"\"" : "";
+        // The type's own default can depend on the culture, or be impossible to read again.
+        var usual = DefaultFormat == "null" && _value.Text is { } text
+            ? _value.IsNullable ? $"{_value.Name} is {{ }} known ? {text.Write("known")} : \"\"" : text.Write(_value.Name)
+            : null;
         if (IsMissing("ToString()"))
         {
             quill.Lines($"""
                 /// <summary>The value as text, the same in every culture.</summary>
-                public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : $"{_value.Name}{orNull}.ToString({DefaultFormat}, {Invariant}){orEmpty}")};
+                public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : usual ?? $"{_value.Name}{orNull}.ToString({DefaultFormat}, {Invariant}){orEmpty}")};
                 """).Padded();
         }
 
         if (IsMissing("ToString(string, System.IFormatProvider)"))
         {
             var format = DefaultFormat != "null" ? $"string.IsNullOrEmpty(format) ? {DefaultFormat} : format" : "format";
+            var own = $"{_value.Name}{orNull}.ToString({format}, formatProvider){orEmpty}";
             quill.Lines($"""
                 /// <inheritdoc />
-                public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()" : $"{_value.Name}{orNull}.ToString({format}, formatProvider){orEmpty}")};
+                public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()" : usual is null ? own : $"string.IsNullOrEmpty(format) ? {usual} : {own}")};
                 """).Padded();
         }
 
@@ -541,9 +571,33 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         $"(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{value.JsonType}>)options.GetTypeInfo(typeof({value.JsonType}))";
 
     private static string ReadJson(ValueMember value) =>
-        IsJsonNumber(value) ? $"Read{value.Json}(ref reader, options)"
+        value.Text is not null ? $"{TextReaderOf(value)}(ref reader)"
+        : IsJsonNumber(value) ? $"Read{value.Json}(ref reader, options)"
         : value.Json is { } method ? $"reader.Get{method}()"
         : $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {TypeInfoOf(value)})";
+
+    private static string TextReaderOf(ValueMember value) => $"Read{value.Text!.Name}{(value.IsNullable ? "OrNull" : "")}";
+
+    private void WriteTextReaders()
+    {
+        foreach (var value in type.Values.Where(static value => value.Text is not null).GroupBy(TextReaderOf).Select(static values => values.First()))
+        {
+            using (Member($"private static {value.JsonType}{(value.IsReference ? "?" : "")} {TextReaderOf(value)}(ref global::System.Text.Json.@Utf8JsonReader reader)"))
+            {
+                if (value.IsNullable)
+                {
+                    WriteIf("reader.TokenType == global::System.Text.Json.@JsonTokenType.Null", "return null;");
+                }
+
+                quill.Lines($"""
+                    var text = reader.GetString();
+                    return {value.Text!.TryRead("text", "value")}
+                        ? value
+                        : throw new {JsonException}("The value is not a valid {Self}.");
+                    """);
+            }
+        }
+    }
 
     private static bool IsJsonNumber(ValueMember value) =>
         value.Json is not (null or "String" or "Boolean" or "Guid" or "DateTime" or "DateTimeOffset");
@@ -580,6 +634,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
     private static string WriteJson(ValueMember value, string mayBeNull = "") => value.Json switch
     {
+        _ when value.Text is { } text => value.IsNullable
+            ? $"writer.WriteStringValue(value.{value.Name} is {{ }} known ? {text.Write("known")} : null);"
+            : $"writer.WriteStringValue({text.Write("value." + value.Name)});",
         null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, value.{value.Name}{mayBeNull}, {TypeInfoOf(value)});",
         "Boolean" => $"writer.WriteBooleanValue(value.{value.Name});",
         "String" or "Guid" or "DateTime" or "DateTimeOffset" => $"writer.WriteStringValue(value.{value.Name});",
@@ -604,6 +661,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         using (JsonConverter("Reads and writes the value alone."))
         {
             WriteNumberReaders();
+            WriteTextReaders();
             using (JsonReader(Other, "Read"))
             {
                 // The default of a struct has no text, and has to survive being written and read.
@@ -638,6 +696,13 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                     WriteCheck();
                     quill.Line($"return {Create};");
                 }
+                else if (_value.Text is { } form)
+                {
+                    quill.Line("var text = reader.GetString();");
+                    WriteIf($"!{form.TryRead("text", "value")}", fail);
+                    WriteCheck();
+                    quill.Line($"return {Create};");
+                }
                 else if (_check is not null)
                 {
                     WriteIf($"!{TryParseValue("reader.GetString()", "TryParse", Invariant)}", fail);
@@ -655,7 +720,8 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             }
 
             // Not in the user's format, which may leave something out.
-            var name = _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : "")}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
+            var name = _value.Text is { } written ? written.Write($"value.{_value.Name}{(_value.IsNullable ? "!" : "")}")
+                : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : "")}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
             quill.Lines($"""
                 /// <inheritdoc />
                 {JsonWriter("WriteAsPropertyName")} =>

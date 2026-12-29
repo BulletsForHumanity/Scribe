@@ -390,7 +390,19 @@ Your user writes one line:
 
 The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. `Parsing` and `Formatting` need exactly one. So does `Json`, unless the values are [checked](#checked-values).
 
-A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
+Some types have no parsing interface in .NET, or `System.Text.Json` writes them as an object. Generated code reads and writes these as text, so they work like the others:
+
+| Type | Text |
+| --- | --- |
+| `char`, `Version`, `Rune`, `IPAddress` | `a`, `1.2.3`, `😀`, `10.0.0.1` |
+| NodaTime's `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant` | `2026-12-27`, `18:30:00`, `2026-12-27T18:30:00`, `2026-12-27T18:30:00Z` |
+| `Offset`, `OffsetDate`, `OffsetTime`, `OffsetDateTime` | `+07`, `2026-12-27+07`, `18:30:00+07`, `2026-12-27T18:30:00+07:00` |
+| `ZonedDateTime`, `DateTimeZone` | `2026-12-27T18:30:00+07 Asia/Bangkok`, `Asia/Bangkok` |
+| `Duration`, `Period`, `YearMonth`, `AnnualDate` | `49:00:00`, `P2M3D`, `2026-12`, `12-27` |
+
+For NodaTime, this is the text of its own JSON converters, so the JSON is the same with or without them. A date in another calendar gets the calendar's name behind it, which those converters refuse. Zones come from `DateTimeZoneProviders.Tzdb`. Scribe has no dependency on NodaTime: the code only appears in projects whose types use it. `Interval` and `DateInterval` aren't covered, because they are two values. To read and write such a type in code of your own, use `TextForm.Of(type)`, or the `Text` of an `ImplementedValue`.
+
+A value can't always do everything. An `enum`, a `Version`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
 - **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
@@ -468,7 +480,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
-| `Format` | Sets the default format of `ToString`, with one value | The first text |
+| `Format` | Sets the default format of `ToString`, with one value. For NodaTime's types, parsing reads this format too, and still the usual one | The first text |
 | `DisableTrim` | Keeps white space around text | |
 | `AllowEmpty` | Allows empty text | |
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
