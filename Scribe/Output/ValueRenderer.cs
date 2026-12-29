@@ -368,7 +368,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         {
             WriteSpanParsing("byte", "utf8Text", () =>
             {
-                if (_value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText)
+                if (_value.Can(ValueAbilities.Utf8SpanParsable) && !_value.IsText && !HasOwnTimeFormat)
                 {
                     WriteCreateIf(Helper("TryParseUtf8", _value.Type, "utf8Text") + AndIsValid);
                 }
@@ -468,12 +468,37 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         }
     }
 
+    // A date or time in a format of the user's own, such as "dd.MM.yyyy". The usual parsing refuses it, or swaps day and month.
+    private bool HasOwnTimeFormat => _check?.Format is not null && (_value.IsTime || _value.Type == "global::System.TimeSpan");
+
+    // Without a provider in the invariant culture, because that is how ToString() writes it.
+    private string TryParseValue(string text, string helper)
+    {
+        if (_value.IsParsedAsText)
+        {
+            return OwnPattern is { } own ? _value.Text!.TryRead(text, "value", own) : _value.Text!.TryRead(text, "value");
+        }
+
+        if (!HasOwnTimeFormat)
+        {
+            return TryParseUsual(text, helper);
+        }
+
+        var style = _value.Type switch
+        {
+            "global::System.TimeSpan" => "",
+            "global::System.DateTime" => "global::System.Globalization.@DateTimeStyles.RoundtripKind, ",
+            _ => "global::System.Globalization.@DateTimeStyles.None, ",
+        };
+        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {style}out var value)"
+            + $" || {TryParseUsual(text, helper, "value")})";
+    }
+
     // The usual parsing turns a UTC time into a local one.
-    private string TryParseValue(string text, string helper, string provider = "provider") =>
-        _value.IsParsedAsText ? OwnPattern is { } own ? _value.Text!.TryRead(text, "value", own) : _value.Text!.TryRead(text, "value")
-        : _value.Type == "global::System.DateTime"
-            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
-            : Helper(helper, _value.Type, text, provider: provider);
+    private string TryParseUsual(string text, string helper, string result = "var value", string provider = "provider") =>
+        _value.Type == "global::System.DateTime"
+            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out {result})"
+            : Helper(helper, _value.Type, text, result, provider);
 
     // Going through a type parameter also reaches interfaces that the value implements explicitly.
     private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")
@@ -705,14 +730,14 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 }
                 else if (_check is not null)
                 {
-                    WriteIf($"!{TryParseValue("reader.GetString()", "TryParse", Invariant)}", fail);
+                    WriteIf($"!{TryParseUsual("reader.GetString()", "TryParse", provider: Invariant)}", fail);
                     WriteCheck();
                     quill.Line($"return {Create};");
                 }
                 else
                 {
                     quill.Lines($"""
-                        return {TryParseValue("reader.GetString()", "TryParse", Invariant)}{AndIsValid}
+                        return {TryParseUsual("reader.GetString()", "TryParse", provider: Invariant)}{AndIsValid}
                             ? {Create}
                             : {fail}
                         """);
