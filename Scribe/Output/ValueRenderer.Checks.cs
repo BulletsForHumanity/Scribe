@@ -448,7 +448,7 @@ internal sealed partial class ValueRenderer
                 {
                     var value = type.Values[i];
                     var canBeNull = value.IsNullable && !value.Type.EndsWith("?", StringComparison.Ordinal);
-                    quill.Line($"{value.Type}{(canBeNull ? "?" : "")} value{i} = default;");
+                    quill.Line($"{value.Type}{(canBeNull ? "?" : "")} value{i} = {checks.Values[i].JsonDefault ?? "default"};");
                     if (IsRequired(checks.Values[i]))
                     {
                         quill.Line($"var isSent{i} = false;");
@@ -530,10 +530,10 @@ internal sealed partial class ValueRenderer
         }
     }
 
-    // Whether JSON has to have it. A value that is never read can't be there, and one that is left out when it is the
-    // default is known without being there.
+    // Whether JSON has to have it. Not when [JsonIgnore] says that JSON can be without it, because the type has to be
+    // able to read what it wrote.
     private static bool IsRequired(ValueCheck check) =>
-        check.IsRequiredInJson && check.JsonIgnore is not (IgnoreAlways or IgnoreReading or IgnoreDefault);
+        check.IsRequiredInJson && check.JsonIgnore is not (IgnoreAlways or IgnoreReading or IgnoreWriting or IgnoreDefault);
 
     // Reports what else is wrong too, but doesn't check the whole object, which has a value that nobody sent.
     private void WriteMissingJson(TypeCheck checks)

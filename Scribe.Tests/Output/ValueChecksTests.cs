@@ -20,7 +20,7 @@ public class ValueChecksTests
         class OrderAttribute(int position = 0) : Attribute { public int Position => position; public bool Descending { get; set; } }
         class NormalizeAttribute : Attribute;
         class LengthAttribute(int max = int.MaxValue) : Attribute { public int Max => max; public int MinLength { get; set; } }
-        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } public RangeAttribute(double minimum, double maximum) { } public RangeAttribute(string unit, int min, int maxExclusive) { } public bool MinimumIsExclusive { get; set; } public bool MaximumIsExclusive { get; set; } }
+        class RangeAttribute : Attribute { public RangeAttribute(long min, long max) { } public RangeAttribute(double minimum) { } public RangeAttribute(double minimum, double maximum) { } public RangeAttribute(string unit, int min, int maxExclusive) { } public bool MinimumIsExclusive { get; set; } public bool MaximumIsExclusive { get; set; } public bool ExclusiveMaximum { get; set; } public bool IsMinExclusive { get; set; } public bool Exclusive { get; set; } }
         class MinAttribute : Attribute { public MinAttribute(long limit) { } public MinAttribute(double limit) { } public MinAttribute() { } public bool Exclusive { get; set; } }
         class MaxAttribute : Attribute { public MaxAttribute(long limit) { } public MaxAttribute(double limit) { } }
         class PatternAttribute(string pattern) : Attribute { public string Pattern => pattern; }
@@ -73,6 +73,7 @@ public class ValueChecksTests
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
     [InlineData("!Between.TryCreate(1, out _) && Between.TryCreate(2, out _) && Between.TryCreate(3, out _) && Message<ArgumentException>(() => new Between(4)).StartsWith(\"Must be more than 1 and at most 3.\")")]
+    [InlineData("!Inside.TryCreate(1, out _) && Inside.TryCreate(2, out _) && !Inside.TryCreate(3, out _)")]
     [InlineData("!Page.TryCreate(0, out _) && Page.TryCreate(1, out _) && Page.TryCreate(int.MaxValue, out _) && Message<ArgumentException>(() => new Page(-1)).StartsWith(\"Must be at least 1.\")")]
     [InlineData("AtMost.TryCreate(-5, out _) && AtMost.TryCreate(0, out _) && AtMost.TryCreate(1.5m, out _) && Message<ArgumentException>(() => new AtMost(1.6m)).StartsWith(\"Must be at most 1.5.\")")]
     [InlineData("Both.TryCreate(1, -1, out _) && Both.TryCreate(9, 0, out _) && Message<ArgumentException>(() => new Both(10, 1)) == \"X: Must be between 1 and 9. Y: Must be at most 0.\"")]
@@ -145,6 +146,9 @@ public class ValueChecksTests
     [InlineData("Json(new Conditions(true, false, false, false, false)) == \"{\\\"Out\\\":false,\\\"Never\\\":false,\\\"Plain\\\":false}\" && Read<Conditions>(\"{\\\"Never\\\":false,\\\"Plain\\\":false}\") == new Conditions(false, false, false, false, false)")]
     [InlineData("Message<JsonException>(() => Read<Conditions>(\"{}\")).StartsWith(\"The value is not a valid Conditions. Never: Must be set. Plain: Must be set.\")")]
     [InlineData("JsonSerializer.Serialize(new Conditions(false, false, false, false, false), NoDefaults) == \"{\\\"Out\\\":false,\\\"Never\\\":false}\" && JsonSerializer.Deserialize<Conditions>(\"{\\\"Never\\\":false}\", NoDefaults) == new Conditions(false, false, false, false, false)")]
+    [InlineData("Json(new Input(true, false)) == \"{\\\"IsNew\\\":false}\" && Read<Input>(\"{\\\"IsNew\\\":false}\") == new Input(false, false)")]
+    // The user's own default says what a missing value means.
+    [InlineData("SameJson<PlainPreset, Preset>(\"{\\\"Name\\\":\\\"a\\\",\\\"Unset\\\":1}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Unset\\\":1,\\\"News\\\":false,\\\"Role\\\":0,\\\"Next\\\":null,\\\"Note\\\":null}\") && Read<Preset>(\"{\\\"Name\\\":\\\"a\\\",\\\"Unset\\\":1}\").Hidden && Message<JsonException>(() => Read<Preset>(\"{\\\"Name\\\":\\\"a\\\"}\")).Contains(\"Unset: Must be set.\")")]
     // Enums, however the value gets there.
     [InlineData("new Access((Role)1).Value == Role.Member && new Access((Role)5).Value == (Role)5 && new Access(Role.@class).Value == (Role)6 && Message<ArgumentException>(() => new Access((Role)77)).StartsWith(\"Must be a known Role.\") && Message<JsonException>(() => Read<Access>(\"77\")).Contains(\"Must be a known Role.\")")]
     [InlineData("Granted.TryCreate(Rights.Read | Rights.Delete, out _) && !Granted.TryCreate((Rights)4, out _) && !Granted.TryCreate((Rights)5, out _) && !Granted.TryCreate(0, out _) && NoRights.TryCreate(0, out _)")]
@@ -153,7 +157,7 @@ public class ValueChecksTests
 
     [Fact]
     public void Missing_values_and_unknown_enums_are_fine_unless_refused() =>
-        Evaluate("Read<Invitation>(\"{\\\"Email\\\":\\\"a\\\",\\\"IsPaid\\\":true}\").Role == Role.Admin && new Access((Role)77).Value == (Role)77").ShouldBeTrue();
+        Evaluate("Read<Invitation>(\"{\\\"Email\\\":\\\"a\\\",\\\"IsPaid\\\":true}\").Role == Role.Admin && new Access((Role)77).Value == (Role)77 && Read<Preset>(\"{\\\"Name\\\":\\\"a\\\",\\\"Unset\\\":1}\").News").ShouldBeTrue();
 
     [Fact]
     public void An_exception_from_a_rule_is_not_hidden() =>
@@ -205,6 +209,7 @@ public class ValueChecksTests
     [InlineData("[Thing, Range(1, 2), Max(3)] partial record struct A(int Value);", "[Range] and [Max] both give the largest number")]
     [InlineData("[Thing, Range(0.5), Max(3)] partial record struct A(int Value);", null)]
     [InlineData("[Thing, Range(1, 1, MaximumIsExclusive = true)] partial record struct A(int Value);", "the range allows no number")]
+    [InlineData("[Thing, Range(1, 2, Exclusive = true)] partial record struct A(int Value);", "'Exclusive' of [Range] needs 'min' or 'max' in its name, to say which number it leaves out")]
     [InlineData("[Thing, Min(1)] partial record struct A(int X, int Y);", "[Min] is for one value, so it has to be on a parameter")]
     [InlineData("[Thing, Length(2, MinLength = 3)] partial record struct A(string Value);", "the length allows no text")]
     [InlineData("[Thing, Length(3)] partial record struct A(string X, string Y);", "[Length] is for one value, so it has to be on a parameter")]
@@ -345,6 +350,7 @@ public class ValueChecksTests
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
         [Thing, Range(1, 3, MinimumIsExclusive = true, MaximumIsExclusive = false)] readonly partial record struct Between(int Value);
+        [Thing, Range(1, 3, IsMinExclusive = true, ExclusiveMaximum = true)] readonly partial record struct Inside(int Value);
         [Thing, Min(1)] readonly partial record struct Page(int Value);
         [Thing, Max(1.5)] readonly partial record struct AtMost(decimal Value);
         [Thing] readonly partial record struct Both([Min(1), Max(9)] int X, [Max(0)] int Y);
@@ -427,6 +433,9 @@ public class ValueChecksTests
         {
             [Invariant] string? AdminPays() => Role == Role.Admin && !IsPaid ? "An admin has to pay." : null;
         }
+        [Thing] sealed partial record Input([property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWriting)] bool Accepted, bool IsNew);
+        [Thing] sealed partial record Preset(string Name, bool News = true, Role Role = Role.Member, Role? Next = Role.@class, int Count = 5, int? Most = int.MinValue, decimal Price = 1.10m, float Share = 0.1f, long Big = long.MinValue, char Sign = '\'', string? Note = "a\"b", bool Off = default, [property: System.Text.Json.Serialization.JsonIgnore] bool Hidden = true, int Unset = 0);
+        sealed record PlainPreset(string Name, bool News = true, Role Role = Role.Member, Role? Next = Role.@class, int Count = 5, int? Most = int.MinValue, decimal Price = 1.10m, float Share = 0.1f, long Big = long.MinValue, char Sign = '\'', string? Note = "a\"b", bool Off = default, [property: System.Text.Json.Serialization.JsonIgnore] bool Hidden = true, int Unset = 0);
         [Thing] readonly partial record struct Access(Role Value);
         [Thing] readonly partial record struct Granted(Rights Value);
         [Thing, AllowDefault] readonly partial record struct NoRights(Rights Value);

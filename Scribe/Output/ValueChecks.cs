@@ -65,15 +65,15 @@ public sealed record ValueChecks
 
     /// <summary>
     ///     The smallest and the largest number, both allowed. Reads the arguments whose names start with <c>min</c>
-    ///     and <c>max</c>. A name that ends in <c>exclusive</c>, such as <c>maxExclusive</c>, leaves out the number
-    ///     itself, and so does an option such as <c>MaximumIsExclusive = true</c>. The default of the type is then
+    ///     and <c>max</c>. A name with <c>exclusive</c> in it, such as <c>maxExclusive</c>, leaves out the number
+    ///     itself, and so does an option such as <c>MaximumIsExclusive = true</c> or <c>ExclusiveMaximum = true</c>. The default of the type is then
     ///     allowed when it is in the range.
     /// </summary>
     public string? Range { get; init; }
 
     /// <summary>
     ///     The smallest number, for an attribute that has only this one: <c>[Min(1)]</c>. Reads the first number. An
-    ///     argument whose name ends in <c>exclusive</c> works as for <see cref="Range"/>, and so does the default of
+    ///     argument with <c>exclusive</c> in its name works as for <see cref="Range"/>, and so does the default of
     ///     the type. Can be used together with <see cref="Max"/>.
     /// </summary>
     public string? Min { get; init; }
@@ -114,14 +114,15 @@ public sealed record ValueChecks
     /// <summary>
     ///     Refuses the JSON of a type with several values when it leaves out a value whose default is fine, such as a
     ///     <see langword="bool"/>, an enum or a number in a range with 0. Otherwise it silently becomes that default.
-    ///     A value can still be missing when it can be <see langword="null"/>, has <see cref="AllowDefault"/>, or when
-    ///     <c>[JsonIgnore]</c> or the options say that JSON leaves out defaults.
+    ///     A value can still be missing when it can be <see langword="null"/>, has <see cref="AllowDefault"/> or a
+    ///     default of its own, as in <c>bool News = true</c>, or when <c>[JsonIgnore]</c> or the options leave it out.
     /// </summary>
     public bool RefuseMissingJson { get; init; }
 
     /// <summary>
     ///     Refuses a number that isn't a member of its enum, such as <c>(Role)77</c>, everywhere and not only in JSON.
-    ///     An enum with <c>[Flags]</c> can have any combination of its members. An enum without members isn't checked.
+    ///     An enum with <c>[Flags]</c> can have any combination of its members. An enum without members isn't checked,
+    ///     and neither are the elements of a list.
     /// </summary>
     public bool RefuseUnknownEnums { get; init; }
 

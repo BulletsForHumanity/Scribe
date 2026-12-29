@@ -465,8 +465,8 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
 | `Invariant` | Marks a method that checks several values together, see below | |
 | `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
-| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive`, or an option like `MaximumIsExclusive = true`, leaves out the end itself |
-| `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument whose name ends in `exclusive` leaves out the end itself |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive`, or an option like `MaximumIsExclusive = true` or `ExclusiveMaximum = true`, leaves out the end itself |
+| `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument with `exclusive` in its name leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `Format` | Sets the default format of `ToString`, with one value | The first text |
@@ -479,8 +479,8 @@ Two more settings are `true` or `false`, and apply to every type. Both are off u
 
 | Setting | What it refuses |
 | --- | --- |
-| `RefuseMissingJson` | JSON of a type with several values that leaves out a value which would silently become its default: a `bool`, an enum, or a number in a range with 0. `false` and 0 are fine when they were sent. A value can be missing if it can be `null`, has the `AllowDefault` attribute, or if `[JsonIgnore]` or `DefaultIgnoreCondition` says that JSON leaves out defaults |
-| `RefuseUnknownEnums` | A number that isn't a member of its enum, such as `(Role)77`, in `new` and parsing as well as in JSON. An enum with `[Flags]` can have any combination of its members |
+| `RefuseMissingJson` | JSON of a type with several values that leaves out a value which would silently become its default: a `bool`, an enum, or a number in a range with 0. `false` and 0 are fine when they were sent. A value can be missing if it can be `null`, has the `AllowDefault` attribute or a default of its own, or if `[JsonIgnore]` or `DefaultIgnoreCondition` leaves it out |
+| `RefuseUnknownEnums` | A number that isn't a member of its enum, such as `(Role)77`, in `new` and parsing as well as in JSON. An enum with `[Flags]` can have any combination of the bits in its members, so with only `ReadWrite = 3`, 1 is fine too. The elements of a list, such as `Role[]`, aren't checked |
 
 With `RefuseMissingJson`, this JSON of `Invitation(string Email, Role Role)` no longer gives an invitation for the first role. It says `Role: Must be set.`:
 
@@ -492,6 +492,7 @@ With `RefuseMissingJson`, this JSON of `Invitation(string Email, Role Role)` no 
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
+- **A default that the user writes,** as in `bool News = true`, is the value when JSON has none. It is checked like any other.
 - **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default. They are always written as numbers, also with `WriteAsString`.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.

@@ -66,6 +66,7 @@ internal sealed record TypeCheck(
 // IsObject: null is possible, but refused.
 // AllowsNull: null is fine and isn't checked further.
 // IsRequiredInJson: the default is fine, but only when somebody sent it.
+// JsonDefault: what the user wrote as the parameter's default, as code, or null. It is the value when JSON has none.
 // Attributes: the ones that the user put on the property, which C# drops when the property is generated.
 // Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
 // JsonIgnore: the number of the JsonIgnoreCondition that the user put on the property, or null.
@@ -89,6 +90,7 @@ internal sealed record ValueCheck(
     bool AllowsWhiteSpace,
     bool AllowsDefault,
     bool IsRequiredInJson,
+    string? JsonDefault,
     EquatableArray<(string Condition, string Message)> Conditions,
     (string Single, string Pair)? Characters,
     string? Pattern,
@@ -265,7 +267,9 @@ internal sealed class ValueCheckReader(
             Find(names.AllowWhiteSpace) is not null,
             allowsDefault || isNullableStruct || limits is not null || HasMeaningfulDefault(underlying, names),
             names.RefuseMissingJson && !allowsNull && !allowsDefault && !underlying.IsReferenceType && !AllowsItsDefault(underlying, names)
-                && (limits is not null || HasMeaningfulDefault(underlying, names)),
+                && !parameter.HasExplicitDefaultValue && (limits is not null || HasMeaningfulDefault(underlying, names)),
+            parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is { } preset
+                ? Code(preset, underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)) : null,
             EquatableArray.From(conditions),
             characters,
             pattern,
@@ -575,16 +579,26 @@ internal sealed class ValueCheckReader(
     {
         /// <summary>
         ///     Reads the first number whose name starts with <paramref name="side"/>. Its own name can say that it is
-        ///     left out, as in <c>maxExclusive</c>, or an option can, as in <c>MaximumIsExclusive = true</c>.
+        ///     left out, as in <c>maxExclusive</c>, or an option can, as in <c>MaximumIsExclusive = true</c>. Such a
+        ///     name can have the side anywhere, as in <c>ExclusiveMaximum</c>.
         /// </summary>
         public static Limit? Of(AttributeData attribute, string side)
         {
-            var arguments = Arguments(attribute).Where(argument => argument.Name.StartsWith(side, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var arguments = Arguments(attribute).Where(argument =>
+                argument.Name.StartsWith(side, StringComparison.OrdinalIgnoreCase)
+                || (SaysExclusive(argument.Name) && Has(argument.Name, side))).ToArray();
             var number = arguments.FirstOrDefault(static argument => argument.Value is not (null or string or bool or char));
             return number.Value is null ? null : new Limit(number.Value, arguments.Any(argument =>
-                argument.Name.EndsWith("exclusive", StringComparison.OrdinalIgnoreCase)
-                && (argument.Value is true || argument.Name == number.Name)));
+                SaysExclusive(argument.Name) && (argument.Value is true || argument.Name == number.Name)));
         }
+
+        /// <summary>An option such as <c>Exclusive = true</c>, which could be about either limit.</summary>
+        public static string? Unclear(AttributeData attribute) => Arguments(attribute).FirstOrDefault(static argument =>
+            argument.Value is true && SaysExclusive(argument.Name) && !Has(argument.Name, "min") && !Has(argument.Name, "max")).Name;
+
+        private static bool SaysExclusive(string name) => Has(name, "exclusive");
+
+        private static bool Has(string name, string part) => name.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     /// <summary>What the attributes for a range, a minimum and a maximum say together.</summary>
@@ -605,6 +619,11 @@ internal sealed class ValueCheckReader(
             if (range is not null && min is null && max is null)
             {
                 refuse(Missing(range));
+            }
+
+            if (range is not null && Limit.Unclear(range) is { } option)
+            {
+                refuse($"'{option}' of [{NameOf(range)}] needs 'min' or 'max' in its name, to say which number it leaves out");
             }
 
             return new Limits(Add(min, smallest, "smallest"), Add(max, largest, "largest"));
@@ -709,16 +728,23 @@ internal sealed class ValueCheckReader(
         {
             TypedConstantKind.Array => $"new {type} {{ {string.Join(", ", constant.Values.Select(Code))} }}",
             TypedConstantKind.Type => $"typeof({((ITypeSymbol)constant.Value!).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})",
-            _ => constant.Value switch
-            {
-                string or char or bool => SymbolDisplay.FormatPrimitive(constant.Value, quoteStrings: true, useHexadecimalNumbers: false)!,
-                double real when double.IsNaN(real) || double.IsInfinity(real) => "double." + NameOf(real),
-                float real when float.IsNaN(real) || float.IsInfinity(real) => "float." + NameOf(real),
-                double real => Number(real) + "d",
-                float real => Number(real) + "f",
-                int number when constant.Kind == TypedConstantKind.Primitive => Number(number),
-                var number => $"({type})({Number(number)})",
-            },
+            _ => Code(constant.Value!, type),
+        };
+    }
+
+    // The type is an enum's, when the number is one of its members.
+    private static string Code(object value, string type)
+    {
+        return value switch
+        {
+            string or char or bool => SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)!,
+            double real when double.IsNaN(real) || double.IsInfinity(real) => "double." + NameOf(real),
+            float real when float.IsNaN(real) || float.IsInfinity(real) => "float." + NameOf(real),
+            double real => Number(real) + "d",
+            float real => Number(real) + "f",
+            decimal real => Number(real) + "m",
+            int number when type == "int" => Number(number),
+            _ => $"({type})({Number(value)})",
         };
 
         static string NameOf(double real) => double.IsNaN(real) ? "NaN" : real > 0 ? "PositiveInfinity" : "NegativeInfinity";
