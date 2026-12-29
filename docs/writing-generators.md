@@ -402,7 +402,6 @@ Some types have no parsing interface in .NET, or `System.Text.Json` writes them 
 
 For NodaTime, this is the text that its own JSON converters write by default. A date in another calendar gets the calendar's name behind it, which those converters refuse. Zones come from `DateTimeZoneProviders.Tzdb`. Scribe has no dependency on NodaTime: the code only appears in projects whose types use it. `Interval` and `DateInterval` aren't covered, because they are two values. To read and write such a type in code of your own, use `TextForm.Of(type)`, or the `Text` of an `ImplementedValue`.
 
-- **Converters in the user's `JsonSerializerOptions` aren't asked for these types.** JSON that another converter wrote, such as NodaTime's `RoundtripDurationConverter`, may not be readable any more. Users with such stored data have to convert it, or write the `JsonConverter` of the type themselves.
 - **Lists still use the options.** A `LocalDate` is always text, but a `LocalDate[]` or `List<LocalDate>` needs NodaTime's converters.
 - **`char`, `Version`, `Rune`, `IPAddress`, `Period` and `DateTimeZone` get no `Formatting`**, because .NET has no formats for them. With `WherePossible`, a record keeps its usual `ToString()`, such as `Term { Value = P2D }`, and a format attribute does nothing. `Parse` reads only the text of the value.
 
@@ -410,6 +409,7 @@ A value can't always do everything. An `enum`, a `Version`, an `int?` or another
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
 - **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
+- **The user's `JsonSerializerOptions`:** `NumberHandling` works as for a plain number. A converter in `Converters` is used for a value of the types in the table above, `DateTime`, `DateTimeOffset`, `decimal`, and the integers other than `int` and `long`. The same goes for types that .NET's own JSON handles, such as `DateOnly` or an enum. It isn't used for `string`, `bool`, `Guid`, `int`, `long`, `float` and `double`, nor for the key of a JSON object. A `JsonSerializerContext` has to know the type that the converter is for.
 - **It is fast:** no reflection, no boxing, and it reads and writes text and UTF-8 without an extra string where the value can do that. It works with trimming, AOT and [JSON source generation](#json-source-generation).
 - **When something can't be written,** the type gets the error `SCRIBE494`, which says why. For example, it isn't partial, or has two values and should be parsed.
 

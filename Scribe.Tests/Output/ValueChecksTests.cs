@@ -169,6 +169,12 @@ public class ValueChecksTests
     [InlineData("SameJson<int, OrderId>(\"\\\"5\\\"\", \"\\\"-5\\\"\", \"\\\" 5\\\"\", \"\\\"5.0\\\"\", \"\\\"\\\"\", \"\\\"1,000\\\"\", \"\\\"x\\\"\", \"5\", \"true\", \"\\\"99999999999\\\"\")")]
     [InlineData("SameJson<double, Double>(\"\\\"5\\\"\", \"\\\"-5.5e1\\\"\", \"\\\"nan\\\"\", \"\\\"1e999\\\"\", \"\\\"-1e999\\\"\", \"\\\"infinity\\\"\", \"\\\" 5\\\"\", \"\\\"1,000\\\"\", \"\\\"\\\"\") && SameJson<decimal, Rate>(\"\\\"5.10\\\"\", \"\\\"(5)\\\"\") && SameJson<byte, Small>(\"\\\"5\\\"\", \"\\\"256\\\"\")")]
     [InlineData("SameJson<PlainPlayer, Player>(\"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":\\\"5\\\",\\\"Best\\\":\\\"6\\\",\\\"Rank\\\":\\\"7\\\"}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"X\\\":[1]}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Secret\\\":{}}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Written\\\":\\\"b\\\"}\")")]
+    [InlineData("SameJson<PlainTrip, Trip>(\"{\\\"Start\\\":\\\"2026-02-01T00:00:00Z\\\",\\\"Price\\\":1.50,\\\"Seats\\\":2,\\\"Weight\\\":1E+20,\\\"App\\\":null,\\\"Row\\\":\\\"A\\\"}\")")]
+    // Converters in the options.
+    [InlineData("Converted(new Sent(DateTime.UnixEpoch.AddSeconds(5)), \"5\", new Odd<DateTime>(value => (long)(value - DateTime.UnixEpoch).TotalSeconds, value => DateTime.UnixEpoch.AddSeconds(value)))")]
+    [InlineData("Converted(new Rate(1.5m), \"150\", new Odd<decimal>(value => (long)(value * 100), value => value / 100m)) && Converted(new Small(5), \"-5\", new Odd<byte>(value => -value, value => (byte)-value))")]
+    [InlineData("Converted(new Letter('A'), \"65\", new Odd<char>(value => value, value => (char)value)) && Converted(new Release(new(3, 0)), \"3\", new Odd<Version>(value => value.Major, value => new((int)value, 0)))")]
+    [InlineData("Converted(new Trip(DateTime.UnixEpoch, 1.5m, 2, 0.5, new(3, 0), 'A'), \"{\\\"Start\\\":\\\"1970-01-01T00:00:00Z\\\",\\\"Price\\\":1.5,\\\"Seats\\\":2,\\\"Weight\\\":0.5,\\\"App\\\":3,\\\"Row\\\":\\\"A\\\"}\", new Odd<Version>(value => value.Major, value => new((int)value, 0)))")]
     public void The_generated_checks_work(string check) => Evaluate(check).ShouldBeTrue(check);
 
     [Theory]
@@ -447,6 +453,10 @@ public class ValueChecksTests
         [Thing] partial record Name(string Value);
         [Thing] sealed partial record Copied(string Value) { private Copied(Copied other) => Value = other.Value; }
         [Thing] sealed partial record Link(Uri Value);
+        [Thing] readonly partial record struct Letter(char Value);
+        [Thing] sealed partial record Release(Version Value);
+        [Thing] sealed partial record Trip(DateTime Start, decimal Price, int Seats, double Weight, Version? App, char Row);
+        sealed record PlainTrip(DateTime Start, decimal Price, int Seats, double Weight, Version? App, char Row);
         [Thing] readonly partial record struct Own(string Value) { public static Own Create(string value) => new("own"); }
         [Thing] readonly partial record struct Valid(int Value) { static bool IsValid(int value) => value % 2 == 0; }
         [Thing] readonly partial record struct Broken(string Value) { [Rule] static string? Fail(string value) => (1 / (value.Length - 1)).ToString(); }
@@ -568,7 +578,8 @@ public class ValueChecksTests
                 static bool SameJson<TPlain, TValue>(params string[] texts)
                 {
                     foreach (var text in texts)
-                    foreach (var number in new[] { System.Text.Json.Serialization.JsonNumberHandling.Strict, System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString })
+                    foreach (var number in new[] { System.Text.Json.Serialization.JsonNumberHandling.Strict, System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+                        System.Text.Json.Serialization.JsonNumberHandling.WriteAsString, System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString })
                     foreach (var unknown in new[] { System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip, System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
                     {
                         var options = new JsonSerializerOptions { NumberHandling = number, UnmappedMemberHandling = unknown };
@@ -583,8 +594,19 @@ public class ValueChecksTests
                 }
                 static string Try<T>(string text, JsonSerializerOptions options)
                 {
-                    try { return JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text, options)); }
+                    try { return JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text, options), options); }
                     catch (JsonException) { return "refused"; }
+                }
+                static bool Converted<T>(T value, string json, System.Text.Json.Serialization.JsonConverter converter) where T : notnull
+                {
+                    var options = new JsonSerializerOptions { Converters = { converter } };
+                    var written = JsonSerializer.Serialize(value, options);
+                    return written == json ? JsonSerializer.Deserialize<T>(json, options)!.Equals(value) : throw new InvalidOperationException(written);
+                }
+                sealed class Odd<T>(Func<T, long> write, Func<long, T> read) : System.Text.Json.Serialization.JsonConverter<T>
+                {
+                    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => read(reader.GetInt64());
+                    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteNumberValue(write(value));
                 }
                 static string Message<TException>(Func<object?> action) where TException : Exception
                 {
