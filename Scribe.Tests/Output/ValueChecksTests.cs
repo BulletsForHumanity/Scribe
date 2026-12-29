@@ -79,6 +79,15 @@ public class ValueChecksTests
     [InlineData("new Stamp(new(2026, 2, 1, 14, 5, 0)) is var stamp && Stamp.Parse(stamp.ToString(), null) == stamp && Stamp.Parse(\"2026-02-01T14:05:00Z\", null).Value.Kind == DateTimeKind.Utc")]
     [InlineData("new Moment(new(2026, 2, 1, 14, 5, 0, TimeSpan.FromHours(7))) is var moment && Moment.Parse(moment.ToString(), null) == moment && Moment.Parse(moment.ToString(), null).Value.Offset == TimeSpan.FromHours(7)")]
     [InlineData("new Lap(new(0, 5, 30)) is var lap && lap.ToString() == \"05:30\" && Lap.Parse(\"05:30\", null) == lap && Lap.Parse(\"05:30\"u8, null) == lap && Lap.Parse(\"00:05:30\", null) == lap")]
+    [InlineData("!GermanDay.TryParse(\"1.2.2026\", null, out _) && !GermanDay.TryParse(\"01.13.2026\", null, out _) && !Stamp.TryParse(\"1.2.2026 14:05\", null, out _) && !Lap.TryParse(\"5:30\", null, out _) && !Clock.TryParse(\"2 PM\", null, out _)")]
+    [InlineData("Stamp.Parse(\"2026-02-01\", null).Value.Day == 1 && Stamp.Parse(\"2026-02-01T14:05\", null).Value.Minute == 5 && Stamp.Parse(\"2026-02-01T14:05:00.1234567\", null).Value.Ticks % 10000000 == 1234567 && Clock.Parse(\"14:05:01.5\", null).Value.Millisecond == 500 && Lap.Parse(\"1.00:05:30.5\", null).Value == new TimeSpan(1, 0, 5, 30, 500)")]
+    [InlineData("Moment.Parse(\"2026-02-01T14:05:00+07:00\", null).Value.Offset.Hours == 7 && Moment.Parse(\"2026-02-01T14:05:00Z\", null).Value == Noon.AddMinutes(125)")]
+    [InlineData("new Sortable(Noon.UtcDateTime) is var time && Sortable.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
+    [InlineData("new Rfc(Noon.UtcDateTime) is var time && Rfc.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
+    [InlineData("new Quoted(Noon.UtcDateTime) is var time && Quoted.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
+    [InlineData("new Plain(Noon.UtcDateTime) is var time && Plain.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
+    [InlineData("new Full(Noon.UtcDateTime) is var time && Full.Parse(time.ToString(), null) is var again && again == time && again.Value.Kind == DateTimeKind.Utc")]
+    [InlineData("SortableOffset.Parse(new SortableOffset(Noon).ToString(), null).Value == Noon && SortableOffset.Parse(\"2026-02-01 12:00:00Z\", null).Value.Offset == TimeSpan.Zero")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -363,6 +372,12 @@ public class ValueChecksTests
         [Thing, Format("HH.mm")] readonly partial record struct Clock(TimeOnly Value);
         [Thing, Format("dd.MM.yyyy HH:mm")] readonly partial record struct Stamp(DateTime Value);
         [Thing, Format("dd.MM.yyyy HH:mm zzz")] readonly partial record struct Moment(DateTimeOffset Value);
+        [Thing, Format("u")] readonly partial record struct Sortable(DateTime Value);
+        [Thing, Format("R")] readonly partial record struct Rfc(DateTime Value);
+        [Thing, Format("dd.MM.yyyy HH:mm:ss'Z'")] readonly partial record struct Quoted(DateTime Value);
+        [Thing, Format("dd.MM.yyyy HH:mm:ssZ")] readonly partial record struct Plain(DateTime Value);
+        [Thing, Format("U")] readonly partial record struct Full(DateTime Value);
+        [Thing, Format("u")] readonly partial record struct SortableOffset(DateTimeOffset Value);
         [Thing, Format("mm\\:ss")] readonly partial record struct Lap(TimeSpan Value);
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
@@ -488,6 +503,7 @@ public class ValueChecksTests
                 static string Web<T>(T value) => JsonSerializer.Serialize(value, WebOptions);
                 static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
+                static DateTimeOffset Noon => new(2026, 2, 1, 12, 0, 0, TimeSpan.Zero);
                 static bool InCulture(string name, Func<bool> isTrue)
                 {
                     var before = System.Globalization.CultureInfo.CurrentCulture;

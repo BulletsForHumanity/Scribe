@@ -8,6 +8,7 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 {
     private const string Invariant = "global::System.Globalization.@CultureInfo.InvariantCulture";
     private const string Provider = "global::System.@IFormatProvider?";
+    private const string TimeStyles = "global::System.Globalization.@DateTimeStyles";
     private const string JsonOptions = "global::System.Text.Json.@JsonSerializerOptions options";
     private const string JsonException = "global::System.Text.Json.@JsonException";
     private const string FormatException = "global::System.@FormatException";
@@ -484,21 +485,31 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             return TryParseUsual(text, helper);
         }
 
-        var style = _value.Type switch
+        // Never the usual parsing: it reads "1.2.2026" as January 2nd, also when the format has the day first.
+        var (styles, iso) = _value.Type switch
         {
-            "global::System.TimeSpan" => "",
-            "global::System.DateTime" => "global::System.Globalization.@DateTimeStyles.RoundtripKind, ",
-            _ => "global::System.Globalization.@DateTimeStyles.None, ",
+            "global::System.DateOnly" => ($"{TimeStyles}.None, ", """ "yyyy-MM-dd" """),
+            "global::System.TimeOnly" => ($"{TimeStyles}.None, ", """ "HH:mm:ss.FFFFFFF", "HH:mm" """),
+            "global::System.TimeSpan" => ("", """ @"hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF", @"d\.hh\:mm\:ss", @"d\.hh\:mm\:ss\.FFFFFFF" """),
+            _ => ($"{TimeStyles}.{(IsDateTime ? "RoundtripKind" : "None")}, ",
+                """ "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", "yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd" """),
         };
-        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {style}out var value)"
-            + $" || {TryParseUsual(text, helper, "value")})";
+        var ownStyles = WritesUtc ? $"{TimeStyles}.AssumeUniversal | {TimeStyles}.AdjustToUniversal, " : styles;
+        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {ownStyles}out var value)"
+            + $" || {_value.Type}.TryParseExact({text}, new[] {{{iso}}}, {Invariant}, {styles}out value))";
     }
 
+    private bool IsDateTime => _value.Type == "global::System.DateTime";
+
+    // Exact parsing takes the Z or GMT of these formats for plain text, and forgets that the time is UTC.
+    private bool WritesUtc => (IsDateTime || _value.Type == "global::System.DateTimeOffset")
+        && (_check?.Format is "\"u\"" or "\"r\"" or "\"R\"" || _check?.Format?.TrimEnd('"', '\'', '\\').EndsWith("Z", StringComparison.Ordinal) == true);
+
     // The usual parsing turns a UTC time into a local one.
-    private string TryParseUsual(string text, string helper, string result = "var value", string provider = "provider") =>
-        _value.Type == "global::System.DateTime"
-            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out {result})"
-            : Helper(helper, _value.Type, text, result, provider);
+    private string TryParseUsual(string text, string helper, string provider = "provider") =>
+        IsDateTime
+            ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
+            : Helper(helper, _value.Type, text, provider: provider);
 
     // Going through a type parameter also reaches interfaces that the value implements explicitly.
     private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")

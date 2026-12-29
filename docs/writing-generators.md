@@ -485,7 +485,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument with `exclusive` in its name leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
-| `Format` | Sets the default format of `ToString`, with one value. Dates, times and `TimeSpan` are also parsed with it: first in this format, then in the usual ways. The same goes for NodaTime's types, except `Period` and `DateTimeZone`. JSON never uses it | The first text |
+| `Format` | Sets the default format of `ToString`, with one value. Dates, times and `TimeSpan` are then parsed only in this format or as ISO text, such as `2026-02-01`. Other text is refused, because `1.2.2026` could be read as January 2nd. The same goes for NodaTime's types, except `Period` and `DateTimeZone`. JSON never uses it | The first text |
 | `DisableTrim` | Keeps white space around text | |
 | `AllowEmpty` | Allows empty text | |
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
