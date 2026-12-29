@@ -455,7 +455,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 1. `null` is refused, and text is trimmed.
 2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
-4. The attributes for the length, range, characters and pattern. The pattern comes last, and only when the others found nothing.
+4. The attributes for the length, range, characters and pattern, and whether an enum has such a member. The pattern comes last, and only when the others found nothing.
 5. The methods marked with `Rule`.
 
 | Name in `ValueChecks` | What the attribute does | Arguments it needs |
@@ -465,7 +465,8 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
 | `Invariant` | Marks a method that checks several values together, see below | |
 | `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
-| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive`, or an option like `MaximumIsExclusive = true`, leaves out the end itself |
+| `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument whose name ends in `exclusive` leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `Format` | Sets the default format of `ToString`, with one value | The first text |
@@ -473,6 +474,19 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `AllowEmpty` | Allows empty text | |
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
 | `AllowDefault` | Allows the default of the value, such as 0. JSON `null` becomes the default of the type | |
+
+Two more settings are `true` or `false`, and apply to every type. Both are off unless you turn them on:
+
+| Setting | What it refuses |
+| --- | --- |
+| `RefuseMissingJson` | JSON of a type with several values that leaves out a value which would silently become its default: a `bool`, an enum, or a number in a range with 0. `false` and 0 are fine when they were sent. A value can be missing if it can be `null`, has the `AllowDefault` attribute, or if `[JsonIgnore]` or `DefaultIgnoreCondition` says that JSON leaves out defaults |
+| `RefuseUnknownEnums` | A number that isn't a member of its enum, such as `(Role)77`, in `new` and parsing as well as in JSON. An enum with `[Flags]` can have any combination of its members |
+
+With `RefuseMissingJson`, this JSON of `Invitation(string Email, Role Role)` no longer gives an invitation for the first role. It says `Role: Must be set.`:
+
+```json
+{ "email": "ada@example.com" }
+```
 
 - **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too. A name in `ValueChecks` that doesn't exist gets `SCRIBE494`, so a typo can't turn a check off.
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.

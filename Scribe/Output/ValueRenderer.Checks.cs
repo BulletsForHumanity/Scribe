@@ -449,6 +449,10 @@ internal sealed partial class ValueRenderer
                     var value = type.Values[i];
                     var canBeNull = value.IsNullable && !value.Type.EndsWith("?", StringComparison.Ordinal);
                     quill.Line($"{value.Type}{(canBeNull ? "?" : "")} value{i} = default;");
+                    if (IsRequired(checks.Values[i]))
+                    {
+                        quill.Line($"var isSent{i} = false;");
+                    }
                 }
 
                 using (quill.Block($"while (reader.Read() && reader.TokenType != {tokenType}.EndObject)"))
@@ -460,6 +464,10 @@ internal sealed partial class ValueRenderer
                         using (quill.Block($"{(i == 0 ? "" : "else ")}if (IsNamed(ref reader, name{i}, options))"))
                         {
                             quill.Line("reader.Read();").Line(isRead ? $"value{i} = {ReadJson(type.Values[i])};" : "reader.Skip();");
+                            if (IsRequired(checks.Values[i]))
+                            {
+                                quill.Line($"isSent{i} = true;");
+                            }
                         }
                     }
 
@@ -477,8 +485,9 @@ internal sealed partial class ValueRenderer
                 }
 
                 quill.Line();
+                quill.Line($"{Issues}? issues = null;");
+                WriteMissingJson(checks);
                 quill.Lines($"""
-                    {Issues}? issues = null;
                     return TryCreate({string.Join(", ", type.Values.Select(static (_, i) => $"value{i}"))}, out var result, ref issues)
                         ? result
                         : throw new {JsonException}("The value is not a valid {Self}. " + {checks.Explain}(issues!));
@@ -518,6 +527,47 @@ internal sealed partial class ValueRenderer
                 var name = type.Values[i].Name.TrimStart('@');
                 quill.Line($"var name{i} = {checks.Values[i].JsonName ?? $"options.PropertyNamingPolicy?.ConvertName(\"{name}\") ?? \"{name}\""};");
             }
+        }
+    }
+
+    // Whether JSON has to have it. A value that is never read can't be there, and one that is left out when it is the
+    // default is known without being there.
+    private static bool IsRequired(ValueCheck check) =>
+        check.IsRequiredInJson && check.JsonIgnore is not (IgnoreAlways or IgnoreReading or IgnoreDefault);
+
+    // Reports what else is wrong too, but doesn't check the whole object, which has a value that nobody sent.
+    private void WriteMissingJson(TypeCheck checks)
+    {
+        var required = Enumerable.Range(0, checks.Values.Count).Where(i => IsRequired(checks.Values[i])).ToArray();
+        if (required.Length == 0)
+        {
+            return;
+        }
+
+        // The options can say that JSON leaves out defaults, unless the value's own attribute says otherwise.
+        const string leavesOut = "options.DefaultIgnoreCondition == global::System.Text.Json.Serialization.@JsonIgnoreCondition.WhenWritingDefault";
+        foreach (var i in required.Where(i => checks.Values[i].JsonIgnore is null))
+        {
+            quill.Line($"isSent{i} |= {leavesOut};");
+        }
+
+        using (quill.Block($"if ({string.Join(" || ", required.Select(static i => $"!isSent{i}"))})"))
+        {
+            for (var i = 0; i < checks.Values.Count; i++)
+            {
+                var name = type.Values[i].Name.TrimStart('@');
+                var isRequired = required.Contains(i);
+                if (isRequired)
+                {
+                    WriteIf($"!isSent{i}", $"{checks.Report}(ref issues, \"{name}\", new[] {{ \"Must be set.\" }});");
+                }
+
+                WriteIf(
+                    $"{(isRequired ? $"isSent{i} && " : "")}!{checks.Values[i].MethodName}(value{i}, out _, out var found{i})",
+                    $"{checks.Report}(ref issues, \"{name}\", found{i});");
+            }
+
+            quill.Line($"throw new {JsonException}(\"The value is not a valid {Self}. \" + {checks.Explain}(issues!));");
         }
     }
 
