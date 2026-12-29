@@ -103,10 +103,24 @@ internal sealed partial class ValueRenderer
             // Not a field of the type: a constant that the user declares there may be created before it.
             using (Member($"private static class {check.PatternHolder}"))
             {
-                quill.Lines($"""
-                    public static readonly global::System.Text.RegularExpressions.@Regex Whole = new(
-                        {check.Pattern},
-                        global::System.Text.RegularExpressions.@RegexOptions.CultureInvariant);
+                // Some patterns take longer than anyone can wait, and the text may come from outside.
+                quill.Lines($$"""
+                    private static readonly global::System.Text.RegularExpressions.@Regex Whole = new(
+                        {{check.Pattern}},
+                        global::System.Text.RegularExpressions.@RegexOptions.CultureInvariant,
+                        global::System.@TimeSpan.FromSeconds(2));
+
+                    public static bool Matches(string text)
+                    {
+                        try
+                        {
+                            return Whole.IsMatch(text);
+                        }
+                        catch (global::System.Text.RegularExpressions.@RegexMatchTimeoutException)
+                        {
+                            return false;
+                        }
+                    }
                     """);
             }
         }
@@ -308,7 +322,19 @@ internal sealed partial class ValueRenderer
         WriteMissing(value, check);
         if (check.Normalizers.Count > 0)
         {
-            quill.LinesFor(check.Normalizers, name => $"checking = {Self}.{name}(checking);");
+            foreach (var name in check.Normalizers)
+            {
+                quill.Line($"checking = {Self}.{name}(checking);");
+                if (check.AllowsNull && value.IsReference)
+                {
+                    WriteIf("checking is null", "return true;");
+                }
+                else if (check.IsObject)
+                {
+                    WriteStop("checking is null", value.IsText ? "Must not be empty." : "Must be set.");
+                }
+            }
+
             quill.Line();
             WriteMissing(value, check);
         }
@@ -327,15 +353,23 @@ internal sealed partial class ValueRenderer
                 WriteAddIf(condition, message);
             }
 
-            if (check.Characters is not null)
+            if (check.Characters is { } characters)
             {
+                // Some characters, such as emoji, take two chars.
                 quill.Lines($$"""
-                    foreach (var c in checking)
+                    for (var i = 0; i < checking.Length; i++)
                     {
-                        if (!({{check.Characters}}))
+                        var c = checking[i];
+                        var isPair = char.IsSurrogatePair(checking, i);
+                        if (isPair ? {{characters.Pair}} : {{characters.Single}})
                         {
-                            (found ??= new()).Add($"Must not contain '{c}'.");
+                            (found ??= new()).Add($"Must not contain '{(isPair ? checking.Substring(i, 2) : checking.Substring(i, 1))}'.");
                             break;
+                        }
+
+                        if (isPair)
+                        {
+                            i++;
                         }
                     }
                     """).Padded();
@@ -343,7 +377,9 @@ internal sealed partial class ValueRenderer
 
             if (check.Pattern is not null)
             {
-                WriteAddIf($"!{check.PatternHolder}.Whole.IsMatch(checking)", "\"Has the wrong format.\"");
+                // Matching can be slow, so text that is too long doesn't get there.
+                var isFine = check.Conditions.Count > 0 || check.Characters is not null ? "found is null && " : "";
+                WriteAddIf($"{isFine}!{check.PatternHolder}.Matches(checking)", "\"Has the wrong format.\"");
             }
 
             WriteStopIfFound();
@@ -403,10 +439,11 @@ internal sealed partial class ValueRenderer
         const string tokenType = "global::System.Text.Json.@JsonTokenType";
         using (JsonConverter("Reads and writes an object, and checks the values when they are all there."))
         {
+            WriteNumberReaders();
             using (JsonReader(Other, "Read"))
             {
                 WriteIf($"reader.TokenType != {tokenType}.StartObject", $"throw new {JsonException}(\"The value is not a valid {Self}. Must be an object.\");");
-                WriteNames(except: IgnoreReading);
+                WriteNames(except: null);
                 for (var i = 0; i < type.Values.Count; i++)
                 {
                     var value = type.Values[i];
@@ -416,32 +453,26 @@ internal sealed partial class ValueRenderer
 
                 using (quill.Block($"while (reader.Read() && reader.TokenType != {tokenType}.EndObject)"))
                 {
-                    var isFirst = true;
                     for (var i = 0; i < type.Values.Count; i++)
                     {
-                        if (checks.Values[i].JsonIgnore is IgnoreAlways or IgnoreReading)
+                        // A value that is never read is still known, so it is no reason to refuse the object.
+                        var isRead = checks.Values[i].JsonIgnore is not (IgnoreAlways or IgnoreReading);
+                        using (quill.Block($"{(i == 0 ? "" : "else ")}if (IsNamed(ref reader, name{i}, options))"))
                         {
-                            continue;
+                            quill.Line("reader.Read();").Line(isRead ? $"value{i} = {ReadJson(type.Values[i])};" : "reader.Skip();");
                         }
-
-                        using (quill.Block($"{(isFirst ? "" : "else ")}if (IsNamed(ref reader, name{i}, options))"))
-                        {
-                            quill.Line("reader.Read();").Line($"value{i} = {ReadJson(type.Values[i])};");
-                        }
-
-                        isFirst = false;
                     }
 
-                    if (isFirst)
+                    using (quill.Block("else"))
                     {
+                        if (type.CanRefuseUnknownJson)
+                        {
+                            WriteIf(
+                                "options.UnmappedMemberHandling == global::System.Text.Json.Serialization.@JsonUnmappedMemberHandling.Disallow",
+                                $"throw new {JsonException}($\"The value is not a valid {Self}. It has no '{{reader.GetString()}}'.\");");
+                        }
+
                         quill.Line("reader.Read();").Line("reader.Skip();");
-                    }
-                    else
-                    {
-                        using (quill.Block("else"))
-                        {
-                            quill.Line("reader.Read();").Line("reader.Skip();");
-                        }
                     }
                 }
 
@@ -474,11 +505,12 @@ internal sealed partial class ValueRenderer
                 """).Padded();
         }
 
-        void WriteNames(int except)
+        // All of them, or only those that aren't ignored always or in the case of 'except'.
+        void WriteNames(int? except)
         {
             for (var i = 0; i < checks.Values.Count; i++)
             {
-                if (checks.Values[i].JsonIgnore is { } ignored && (ignored == IgnoreAlways || ignored == except))
+                if (except is not null && checks.Values[i].JsonIgnore is { } ignored && (ignored == IgnoreAlways || ignored == except))
                 {
                     continue;
                 }

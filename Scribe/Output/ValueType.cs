@@ -49,6 +49,7 @@ internal sealed record ValueMember(
 // Written: members that the user wrote, such as CompareTo(object).
 // Checks: null when the values aren't checked.
 // HasNullAttributes: whether the project can use NotNullWhen and MaybeNullWhen.
+// CanRefuseUnknownJson: whether the options for JSON have that setting, which is new in System.Text.Json 8.
 // Taken: names that mean something else where the type is, so they can't be shortened.
 internal sealed record ValueType(
     string Name,
@@ -59,6 +60,7 @@ internal sealed record ValueType(
     bool IsStruct,
     bool HasUtf8,
     bool HasNullAttributes,
+    bool CanRefuseUnknownJson,
     ValueFeatures Features,
     EquatableArray<ValueMember> Values,
     bool HasConstructor,
@@ -77,8 +79,9 @@ internal sealed record ValueType(
         "ArgumentException", "ArgumentNullException", "ArrayPool", "Comparer", "CultureInfo", "DateTimeStyles", "Encoding",
         "EqualityComparer", "FormatException", "HashCode", "IComparable", "IEquatable", "IFormatProvider", "IFormattable",
         "IParsable", "IReadOnlyList", "ISpanFormattable", "ISpanParsable", "IUtf8SpanFormattable", "IUtf8SpanParsable", "JsonConverter",
-        "JsonException", "JsonIgnoreCondition", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo", "List", "MaybeNullWhen",
-        "NotNullWhen", "OperationStatus", "ReadOnlySpan", "Regex", "RegexOptions", "Span", "StringComparison", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
+        "JsonException", "JsonIgnoreCondition", "JsonNumberHandling", "JsonSerializer", "JsonSerializerOptions", "JsonTokenType", "JsonTypeInfo",
+        "JsonUnmappedMemberHandling", "List", "MaybeNullWhen", "NotNullWhen", "NumberStyles", "OperationStatus", "ReadOnlySpan", "Regex",
+        "RegexMatchTimeoutException", "RegexOptions", "Span", "StringComparison", "TimeSpan", "Type", "Utf8", "Utf8JsonReader", "Utf8JsonWriter", "ValueText",
     };
 
     private static readonly SymbolDisplayFormat s_type = SymbolDisplayFormat.FullyQualifiedFormat
@@ -172,7 +175,10 @@ internal sealed record ValueType(
 
         if ((features & ValueFeatures.Json) != 0)
         {
-            foreach (var (member, attribute) in JsonAttributes(members))
+            // System.Text.Json throws for an attribute on a type that has a converter.
+            var onType = type.GetAttributes().Select(static attribute => attribute.AttributeClass).OfType<INamedTypeSymbol>()
+                .Where(IsForJson).Select(attribute => ((ISymbol)type, attribute));
+            foreach (var (member, attribute) in JsonAttributes(members).Concat(onType).ToArray())
             {
                 // Always an error: the user would otherwise believe that it works.
                 problems.Add(new ValueProblem(
@@ -192,6 +198,7 @@ internal sealed record ValueType(
             Exists(compilation, "System.IUtf8SpanParsable`1"),
             compilation.GetTypesByMetadataName("System.Diagnostics.CodeAnalysis.NotNullWhenAttribute")
                 .Any(found => compilation.IsSymbolAccessibleWithin(found, compilation.Assembly)),
+            Exists(compilation, "System.Text.Json.Serialization.JsonUnmappedMemberHandling"),
             features,
             EquatableArray.From(values),
             constructor,
@@ -292,19 +299,19 @@ internal sealed record ValueType(
                 }
             }
         }
+    }
 
-        static bool IsForJson(INamedTypeSymbol? attribute)
+    private static bool IsForJson(INamedTypeSymbol? attribute)
+    {
+        for (; attribute is not null; attribute = attribute.BaseType)
         {
-            for (; attribute is not null; attribute = attribute.BaseType)
+            if (attribute.ToDisplayString() == "System.Text.Json.Serialization.JsonAttribute")
             {
-                if (attribute.ToDisplayString() == "System.Text.Json.Serialization.JsonAttribute")
-                {
-                    return true;
-                }
+                return true;
             }
-
-            return false;
         }
+
+        return false;
     }
 
     private static ITypeSymbol TypeOf(ISymbol member) =>
