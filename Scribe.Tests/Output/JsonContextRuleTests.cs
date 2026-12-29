@@ -48,6 +48,8 @@ public class JsonContextRuleTests
     [InlineData("typeof(ThingId[])", "", "ThingId")]
     [InlineData("typeof(Dictionary<ThingId, List<Code>>)", "", "Code ThingId")]
     [InlineData("typeof(IAsyncEnumerable<Code>)", "", "Code")]
+    [InlineData("typeof(Memory<ThingId>)", "", "ThingId")]
+    [InlineData("typeof(ReadOnlyMemory<ThingId>)", "", "ThingId")]
     [InlineData("typeof(Wrapper<Code>)", "", "Code")]
     [InlineData("typeof(Tuple<int, Code>)", "", "Code")]
     // Its converter asks the context for the value inside.
@@ -58,6 +60,8 @@ public class JsonContextRuleTests
     [InlineData("typeof(Order)", "[JsonDerivedType(typeof(Big))] public class Order; public class Big : Order { public Code? Code { get; set; } }", "Code")]
     [InlineData("typeof(Order)", "public class Order { [JsonInclude] internal ThingId Id { get; set; } [JsonInclude] public Code? Code; }", "Code ThingId")]
     [InlineData("typeof(Order)", "public class Order { [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Code? Code { get; set; } }", "Code")]
+    // Nothing writes this one, but JSON can set it.
+    [InlineData("typeof(Order)", "public class Order { public ThingId Id { private get; set; } }", "ThingId")]
     // A name in an attribute doesn't help, because System.Text.Json can't see the type there either.
     [InlineData("typeof(Order)", "public class Order { [JsonConverter(typeof(ThingId.ValueJsonConverter))] public ThingId Id { get; set; } }", "ThingId")]
     [InlineData("typeof(Own)", "", "")]
@@ -86,10 +90,58 @@ public class JsonContextRuleTests
     }
 
     [Theory]
+    [InlineData("public class Order { public ThingId Id => new(1); }", "")]
+    [InlineData("public class Order { public ThingId Id { get; private set; } }", "ThingId")]
+    [InlineData("public class Order(ThingId id) { public ThingId Id { get; } = id; }", "ThingId")]
+    [InlineData("public class Order { public ThingId Id { get; set; } }", "ThingId")]
+    public async Task Read_only_properties_do_not_count_when_the_options_ignore_them(string order, string expected)
+    {
+        var found = await Analyze($"[JsonSourceGenerationOptions(IgnoreReadOnlyProperties = true), JsonSerializable(typeof(Order))] public partial class Context{Members}{order}");
+
+        string.Join(" ", found.Select(NameIn)).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Mine<ThingId>", "ThingId")]
+    [InlineData("OfThing", "ThingId")]
+    [InlineData("Mine<Order>", "Order")]
+    public async Task A_converter_in_the_options_attribute_counts_for_what_it_converts(string converter, string root)
+    {
+        var found = await Analyze($"""
+            [JsonSourceGenerationOptions(Converters = new[] {Braces($"typeof({converter})")}), JsonSerializable(typeof({root})), JsonSerializable(typeof(Code))] public partial class Context{Members}
+            public record Order(ThingId Id);
+            public class OfThing : Mine<ThingId>;
+            {OwnConverter}
+            """);
+
+        found.Select(NameIn).ShouldBe(["Code"]);
+    }
+
+    private const string OwnConverter = """
+        public class Mine<T> : JsonConverter<T>
+        {
+            public override T? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => default;
+            public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) { }
+        }
+        """;
+
+    [Theory]
+    [InlineData("class Setup { string M() => nameof(ThingId.ValueJsonConverter); }")]
+    [InlineData("class Setup { object M(JsonSerializerOptions options) => (JsonConverter<ThingId>)options.GetConverter(typeof(ThingId)); }")]
+    [InlineData("class Setup { object M() => new List<ThingId>(); }")]
+    public async Task Code_that_only_names_a_converter_does_not_count(string code)
+    {
+        var found = await Analyze($"[JsonSerializable(typeof(ThingId))] public partial class Context{Members}{code}");
+
+        found.Select(NameIn).ShouldBe(["ThingId"]);
+    }
+
+    [Theory]
     [InlineData("class Setup { object M() => new Context(new() { Converters = { new ThingId.ValueJsonConverter() } }); }")]
     [InlineData("class Setup { JsonConverter M() { ThingId.ValueJsonConverter converter = new(); return converter; } }")]
     [InlineData("class Setup { void Add<T>() where T : JsonConverter, new() { } void M() => Add<ThingId.ValueJsonConverter>(); }")]
     [InlineData("abstract class Another : JsonConverter<ThingId>;")]
+    [InlineData("class Setup { object M() => new Mine<ThingId>(); } " + OwnConverter)]
     public async Task A_converter_that_the_project_uses_is_not_missing(string code)
     {
         var found = await Analyze($"[JsonSerializable(typeof(ThingId)), JsonSerializable(typeof(Code))] public partial class Context{Members}{code}");
@@ -144,14 +196,14 @@ public class JsonContextRuleTests
 
         found.Select(static diagnostic => diagnostic.GetMessage(null)).Order(StringComparer.Ordinal).ShouldBe(
         [
-            "'Context' can't see the JSON converter of 'Span', because it is generated in the same project. It treats the type like any other, without what the converter does. Add 'new Span.ValueJsonConverter()' to the converters in the options of the context, or move 'Span' to another project.",
+            "'Context' can't see the JSON converter of 'Span', because it is generated in the same project. It reads the type without the converter, so bad values throw an ArgumentException instead of a JsonException. Add 'new Span.ValueJsonConverter()' to the converters in the options of the context, or move 'Span' to another project.",
             "'Context' can't see the JSON converter of 'ThingId', because it is generated in the same project. It writes an object instead of the value alone, and can't read the value. Add 'new ThingId.ValueJsonConverter()' to the converters in the options of the context, or move 'ThingId' to another project.",
         ]);
     }
 
     [Theory]
     [InlineData("", "Its code for the type doesn't even compile until the type has '[method: JsonConstructor]'.")]
-    [InlineData("[method: JsonConstructor]", "It treats the type like any other, without what the converter does.")]
+    [InlineData("[method: JsonConstructor]", "It reads the type without the converter, so bad values throw an ArgumentException instead of a JsonException.")]
     public async Task A_struct_with_an_invariant_needs_its_constructor_too(string attribute, string consequence)
     {
         var found = await Analyze($"""
