@@ -29,15 +29,18 @@ internal enum ValueAbilities
 // Abilities: what its type can do. Text can do everything the framework has.
 // Json: the suffix of the reader's method, such as Int32, or null.
 // JsonType: Type, without the ? of a class, which typeof doesn't accept.
+// Text: how to read and write it as text when .NET doesn't say, or null.
+// IsParsedAsText: whether parsing needs Text, because the type has no interface for it.
 internal sealed record ValueMember(
-    string Name, string Type, bool IsText, bool IsReference, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType)
+    string Name, string Type, bool IsText, bool IsReference, bool IsNullable, ValueAbilities Abilities, string? Json, string JsonType,
+    TextForm? Text, bool IsParsedAsText)
 {
     /// <summary>Whether the default format would lose something, as it does with fractions of a second.</summary>
     public bool IsTime => Type is "global::System.DateTime" or "global::System.DateTimeOffset"
         or "global::System.DateOnly" or "global::System.TimeOnly";
 
     /// <summary>Whether it can be text and back, which the key of a JSON object has to be.</summary>
-    public bool CanBeText => IsText || Can(ValueAbilities.Parsable | ValueAbilities.Formattable);
+    public bool CanBeText => IsText || (Text is not null && !JsonType.EndsWith("?", StringComparison.Ordinal)) || Can(ValueAbilities.Parsable | ValueAbilities.Formattable);
 
     public bool Can(ValueAbilities abilities) => (Abilities & abilities) == abilities;
 }
@@ -322,6 +325,7 @@ internal sealed record ValueType(
         var type = TypeOf(member);
         var isText = type.SpecialType == SpecialType.System_String;
         var abilities = ValueAbilities.None;
+        var isParsedAsText = false;
         foreach (var (name, ability) in new[]
         {
             ("IParsable`1", ValueAbilities.Parsable), ("ISpanParsable`1", ValueAbilities.SpanParsable),
@@ -344,12 +348,22 @@ internal sealed record ValueType(
             abilities &= ~(ValueAbilities.Formattable | ValueAbilities.SpanFormattable | ValueAbilities.Utf8SpanFormattable);
         }
 
+        var text = TextForm.Of(WithoutNullable(type));
+        if (text is not null && (abilities & ValueAbilities.Parsable) == 0
+            && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && Exists(compilation, "System.IParsable`1"))
+        {
+            // Version reads UTF-8 on its own. All text goes the same way instead.
+            abilities = (abilities | ValueAbilities.Parsable | ValueAbilities.SpanParsable) & ~ValueAbilities.Utf8SpanParsable;
+            isParsedAsText = true;
+        }
+
         var name2 = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
         return new ValueMember(
             name2, type.ToDisplayString(s_type), isText, type.IsReferenceType,
             type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
             abilities, JsonMethod(type),
-            type.WithNullableAnnotation(type.IsReferenceType ? NullableAnnotation.None : type.NullableAnnotation).ToDisplayString(s_type));
+            type.WithNullableAnnotation(type.IsReferenceType ? NullableAnnotation.None : type.NullableAnnotation).ToDisplayString(s_type),
+            text, isParsedAsText);
     }
 
     private static string? JsonMethod(ITypeSymbol type) =>

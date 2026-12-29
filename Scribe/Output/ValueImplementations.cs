@@ -83,6 +83,7 @@ public static class ValueImplementations
             new(type.Values[i].Name, type.Values[i].Type,
                 type.Checks?.Values[i].Parameter ?? type.Values[i].Name,
                 type.Checks is { } checks ? ValueRenderer.InputOf(type.Values[i], checks.Values[i]) : type.Values[i].Type,
-                type.Values[i].IsText && type.Checks?.Values[i] is null or { AllowsEmpty: true });
+                type.Values[i].IsText && type.Checks?.Values[i] is null or { AllowsEmpty: true },
+                type.Values[i].Text);
     }
 }

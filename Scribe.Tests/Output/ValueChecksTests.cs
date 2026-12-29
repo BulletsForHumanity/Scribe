@@ -70,6 +70,16 @@ public class ValueChecksTests
     [InlineData("Message<ArgumentException>(() => new Pin(\"12\")).StartsWith(\"Must have 4 characters.\") && new Pin(\"1234\").Value == \"1234\"")]
     [InlineData("Read<Unset>(\"null\") == default && Json(default(Unset)) == \"\\\"\\\"\" && !Unset.TryCreate(null, out _) && new Unset(\" \") == default && default(Unset).Value == \"\" && new Unset(\"a\").Value == \"a\"")]
     [InlineData("$\"{new Month(new(2027, 1, 5))}\" == \"2027-01\" && new Month(new(2027, 1, 5)).ToString(\"dd\", null) == \"05\" && Month.Parse(\"2027-01-05\", null).ToString() == \"2027-01\"")]
+    // Text in the user's format can be read again.
+    [InlineData("new GermanDay(new(2026, 2, 1)) is var day && GermanDay.Parse(day.ToString(), null) == day && GermanDay.TryParse(\"27.12.2026\".AsSpan(), null, out var span) && span.Value == new DateOnly(2026, 12, 27) && GermanDay.Parse(\"01.02.2026\"u8, null) == day")]
+    [InlineData("GermanDay.Parse(\"2026-02-01\", null).Value == new DateOnly(2026, 2, 1) && !GermanDay.TryParse(\"x\", null, out _) && !GermanDay.TryParse((string?)null, null, out _) && Message<FormatException>(() => GermanDay.Parse(\"32.12.2026\", null)) == \"'32.12.2026' is not a valid GermanDay.\"")]
+    [InlineData("GermanDay.Parse(new GermanDay(new(2026, 2, 1)).ToString(null, new System.Globalization.CultureInfo(\"th-TH\")), new System.Globalization.CultureInfo(\"th-TH\")).Value == new DateOnly(2026, 2, 1)")]
+    [InlineData("InCulture(\"th-TH\", () => GermanDay.Parse(new GermanDay(new(2026, 2, 1)).ToString(), null).Value == new DateOnly(2026, 2, 1))")]
+    [InlineData("new Clock(new(14, 5)) is var clock && Clock.Parse(clock.ToString(), null) == clock && Clock.Parse(\"14.05\"u8, null) == clock")]
+    [InlineData("new Stamp(new(2026, 2, 1, 14, 5, 0)) is var stamp && Stamp.Parse(stamp.ToString(), null) == stamp && Stamp.Parse(\"2026-02-01T14:05:00Z\", null).Value.Kind == DateTimeKind.Utc")]
+    [InlineData("new Moment(new(2026, 2, 1, 14, 5, 0, TimeSpan.FromHours(7))) is var moment && Moment.Parse(moment.ToString(), null) == moment && Moment.Parse(moment.ToString(), null).Value.Offset == TimeSpan.FromHours(7)")]
+    [InlineData("new Lap(new(0, 5, 30)) is var lap && lap.ToString() == \"05:30\" && Lap.Parse(\"05:30\", null) == lap && Lap.Parse(\"05:30\"u8, null) == lap && Lap.Parse(\"00:05:30\", null) == lap")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
     [InlineData("!Between.TryCreate(1, out _) && Between.TryCreate(2, out _) && Between.TryCreate(3, out _) && Message<ArgumentException>(() => new Between(4)).StartsWith(\"Must be more than 1 and at most 3.\")")]
@@ -348,6 +358,12 @@ public class ValueChecksTests
         [Thing] readonly partial record struct Token(Guid Value);
         [Thing] readonly partial record struct Maybe(int? Value) { [Rule] static string? Small(int value) => value > 5 ? "Too big." : null; }
         [Thing, Format("yyyy-MM")] readonly partial record struct Month(DateOnly Value);
+        [Thing, Format("dd.MM.yyyy")] readonly partial record struct GermanDay(DateOnly Value);
+        [Thing, Format("yyyy-dd-MM")] readonly partial record struct Swapped(DateOnly Value);
+        [Thing, Format("HH.mm")] readonly partial record struct Clock(TimeOnly Value);
+        [Thing, Format("dd.MM.yyyy HH:mm")] readonly partial record struct Stamp(DateTime Value);
+        [Thing, Format("dd.MM.yyyy HH:mm zzz")] readonly partial record struct Moment(DateTimeOffset Value);
+        [Thing, Format("mm\\:ss")] readonly partial record struct Lap(TimeSpan Value);
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
         [Thing, Range(1, 3, MinimumIsExclusive = true, MaximumIsExclusive = false)] readonly partial record struct Between(int Value);
@@ -472,6 +488,20 @@ public class ValueChecksTests
                 static string Web<T>(T value) => JsonSerializer.Serialize(value, WebOptions);
                 static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
+                static bool InCulture(string name, Func<bool> isTrue)
+                {
+                    var before = System.Globalization.CultureInfo.CurrentCulture;
+                    System.Globalization.CultureInfo.CurrentCulture = new(name);
+                    try
+                    {
+                        return isTrue();
+                    }
+                    finally
+                    {
+                        System.Globalization.CultureInfo.CurrentCulture = before;
+                    }
+                }
+
                 static string Issues(string text) => Code.CheckValue(text, out _, out var issues) ? "" : string.Join("|", issues);
                 static bool Within(int seconds, Func<bool> check)
                 {

@@ -510,10 +510,11 @@ internal sealed class ValueCheckReader(
         }
     }
 
-    // False is an answer, and so is an enum's member for 0. A type that allows its default says so itself.
+    // False is an answer, and so are an enum's member for 0 and January 1st. A type that allows its default says so itself.
     private static bool HasMeaningfulDefault(ITypeSymbol value, ValueChecks names) =>
         value.SpecialType == SpecialType.System_Boolean
         || (value.TypeKind == TypeKind.Enum && HasZero(value))
+        || value is INamedTypeSymbol { Name: "AnnualDate" } annual && MetadataName.Of(annual) == "NodaTime.AnnualDate"
         || AllowsItsDefault(value, names);
 
     private static bool HasZero(ITypeSymbol type) => type.GetMembers().OfType<IFieldSymbol>()

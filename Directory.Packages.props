@@ -22,6 +22,9 @@
          CTRF writer reports success here but produces no file. -->
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CtrfReport" Version="1.0.0-alpha.26561.10" />
+    <!-- Types that generated code reads and writes as text. Only the tests use it. -->
+    <PackageVersion Include="NodaTime" Version="3.3.9" />
+    <PackageVersion Include="NodaTime.Serialization.SystemTextJson" Version="1.4.0" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>

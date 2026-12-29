@@ -390,7 +390,23 @@ Your user writes one line:
 
 The values are the type's fields and automatic properties. `Equality` and `Comparison` take any number of them, in the order they are declared. `Parsing` and `Formatting` need exactly one. So does `Json`, unless the values are [checked](#checked-values).
 
-A value can't always do everything. An `enum`, a `char`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
+Some types have no parsing interface in .NET, or `System.Text.Json` writes them as an object. Generated code reads and writes these as text, so they work like the others:
+
+| Type | Text |
+| --- | --- |
+| `char`, `Version`, `Rune`, `IPAddress` | `a`, `1.2.3`, `😀`, `10.0.0.1` |
+| NodaTime's `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant` | `2026-12-27`, `18:30:00`, `2026-12-27T18:30:00`, `2026-12-27T18:30:00Z` |
+| `Offset`, `OffsetDate`, `OffsetTime`, `OffsetDateTime` | `+07`, `2026-12-27+07`, `18:30:00+07`, `2026-12-27T18:30:00+07:00` |
+| `ZonedDateTime`, `DateTimeZone` | `2026-12-27T18:30:00+07 Asia/Bangkok`, `Asia/Bangkok` |
+| `Duration`, `Period`, `YearMonth`, `AnnualDate` | `49:00:00`, `P2M3D`, `2026-12`, `12-27` |
+
+For NodaTime, this is the text that its own JSON converters write by default. A date in another calendar gets the calendar's name behind it, which those converters refuse. Zones come from `DateTimeZoneProviders.Tzdb`. Scribe has no dependency on NodaTime: the code only appears in projects whose types use it. `Interval` and `DateInterval` aren't covered, because they are two values. To read and write such a type in code of your own, use `TextForm.Of(type)`, or the `Text` of an `ImplementedValue`.
+
+- **Converters in the user's `JsonSerializerOptions` aren't asked for these types.** JSON that another converter wrote, such as NodaTime's `RoundtripDurationConverter`, may not be readable any more. Users with such stored data have to convert it, or write the `JsonConverter` of the type themselves.
+- **Lists still use the options.** A `LocalDate` is always text, but a `LocalDate[]` or `List<LocalDate>` needs NodaTime's converters.
+- **`char`, `Version`, `Rune`, `IPAddress`, `Period` and `DateTimeZone` get no `Formatting`**, because .NET has no formats for them. With `WherePossible`, a record keeps its usual `ToString()`, such as `Term { Value = P2D }`, and a format attribute does nothing. `Parse` reads only the text of the value.
+
+A value can't always do everything. An `enum`, a `Version`, an `int?` or another type that gets its code from a generator lacks some of the interfaces. By default the user gets an error, so nothing is missing without anyone noticing. `ValueFeatures.All | ValueFeatures.WherePossible` leaves out what can't be written instead.
 
 - **What the user writes stays.** If the type has its own `CompareTo` or `ToString()`, that one is used.
 - **Validation:** [checked values](#checked-values) go furthest. For a simple case, add `static bool IsValid(int value)` to the type. Parsing and JSON then refuse other values. A constructor that throws would make `TryParse` throw too.
@@ -453,7 +469,7 @@ public readonly partial record struct OrderCode(string Value)
 Each value gets a method like `CheckValue`, named after its property, and everything else goes through it. It works in this order, and stops after a step that found something:
 
 1. `null` is refused, and text is trimmed.
-2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
+2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, an enum can be 0 when it has a member for it, and NodaTime's `AnnualDate` can be January 1st. For other types whose default is a real value, use the `AllowDefault` attribute: midnight as `TimeOnly` or `LocalTime`, `TimeSpan.Zero`, `Duration.Zero`, or UTC as `Offset.Zero`.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
 4. The attributes for the length, range, characters and pattern, and whether an enum has such a member. The pattern comes last, and only when the others found nothing.
 5. The methods marked with `Rule`.
@@ -469,7 +485,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument with `exclusive` in its name leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
-| `Format` | Sets the default format of `ToString`, with one value | The first text |
+| `Format` | Sets the default format of `ToString`, with one value. Dates, times and `TimeSpan` are also parsed with it: first in this format, then in the usual ways. The same goes for NodaTime's types, except `Period` and `DateTimeZone`. JSON never uses it | The first text |
 | `DisableTrim` | Keeps white space around text | |
 | `AllowEmpty` | Allows empty text | |
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |

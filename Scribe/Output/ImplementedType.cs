@@ -47,4 +47,5 @@ public sealed record ImplementedType(
 ///     when the check refuses <see langword="null"/> instead of the compiler.
 /// </param>
 /// <param name="AllowsEmpty">Whether it is text that may be empty. The user's own rules can still refuse that.</param>
-public sealed record ImplementedValue(string Name, string Type, string Parameter, string InputType, bool AllowsEmpty);
+/// <param name="Text">How its type is read and written as text, for a type such as <c>NodaTime.LocalDate</c>.</param>
+public sealed record ImplementedValue(string Name, string Type, string Parameter, string InputType, bool AllowsEmpty, TextForm? Text = null);
