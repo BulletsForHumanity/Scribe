@@ -38,7 +38,11 @@ internal sealed partial class ValueRenderer
         };
         var ownStyles = WritesUtc ? $"{TimeStyles}.AssumeUniversal | {TimeStyles}.AdjustToUniversal, " : styles;
         return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {ownStyles}out var value)"
-            + $" || {_value.Type}.TryParseExact({text}, new[] {{{iso}}}, {Invariant}, {styles}out value))";
+            + $" || {_value.Type}.TryParseExact({text}, new[] {{{iso}}}, {Invariant}, {styles}out value)"
+            // The format "c" has negative ones too, but reads "5:30" as hours and minutes.
+            + (_value.Type == "global::System.TimeSpan"
+                ? $" || {_value.Type}.TryParseExact({text}, new[] {{{iso.Replace("@\"", "@\"\\-")}}}, {Invariant}, global::System.Globalization.@TimeSpanStyles.AssumeNegative, out value)" : "")
+            + ")";
     }
 
     private bool IsDateTime => _value.Type == "global::System.DateTime";
