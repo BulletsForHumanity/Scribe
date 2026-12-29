@@ -92,11 +92,31 @@ public class ValueChecksTests
     [InlineData("new Bits(5).ToString() == \"00000101\" && Bits.Parse(\"00000101\", null).Value == 5 && !Bits.TryParse(\"2\", null, out _)")]
     [InlineData("new Portion(0.29).ToString() == \"29 %\" && Portion.Parse(\"29 %\", null).Value == 0.29 && Portion.Parse(\"29%\"u8, null).Value == 0.29 && Portion.Parse(\"0.29\".AsSpan(), null).Value == 0.29 && Portion.Parse(\"-29 %\", null).Value == -0.29 && !Portion.TryParse(\"%\", null, out _) && !Portion.TryParse((string?)null, null, out _)")]
     [InlineData("Portion.Parse(new Portion(0.29).ToString(null, new System.Globalization.CultureInfo(\"fr-FR\")), new System.Globalization.CultureInfo(\"fr-FR\")).Value == 0.29")]
+    [InlineData("System.Linq.Enumerable.All(System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures), culture => Portion.Parse(new Portion(0.29).ToString(null, culture), culture).Value == 0.29 && Portion.Parse(new Portion(-12.5).ToString(null, culture), culture).Value == -12.5)")]
     [InlineData("Discount.Parse(new Discount(0.125m).ToString(), null).Value == 0.125m && new Quoted100(5m).ToString() == \"5%\" && !Quoted100.TryParse(\"5%\", null, out _)")]
     [InlineData("InCulture(\"de-DE\", () => Cost.Parse(new Cost(1234.5m).ToString(), null).Value == 1234.5m && Grouped.Parse(new Grouped(1234567).ToString(), null).Value == 1234567 && Custom.Parse(new Custom(1234567).ToString(), null).Value == 1234567)")]
     [InlineData("Science.Parse(new Science(1200m).ToString(), null).Value == 1200m && ScienceInt.Parse(new ScienceInt(1200).ToString(), null).Value == 1200 && Fixed.Parse(new Fixed(12).ToString(), null).Value == 12 && Money2.Parse(new Money2(-12.5m).ToString(), null).Value == -12.5m && Padded.Parse(new Padded(7).ToString(), null).Value == 7")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Hex, int> { [new(16)] = 1 }) is var hex && hex == \"{\\\"16\\\":1}\" && Read<Dictionary<Hex, int>>(hex).ContainsKey(new(16)) && Json(new Hex(16)) == \"16\"")]
     [InlineData("Lap.Parse(\"-00:05:30\", null).Value == -new TimeSpan(0, 5, 30) && Lap.Parse(\"-1.00:05:30.5\", null).Value == -new TimeSpan(1, 0, 5, 30, 500) && !Lap.TryParse(\"-5:30\", null, out _)")]
+    [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(1, 10000), i => new Exact(i / 10000.0) is var exact && Exact.Parse(exact.ToString(), null) == exact) && Tiny.Parse(new Tiny((Half)700).ToString(), null).Value == (Half)700")]
+    [InlineData("System.Linq.Enumerable.All(System.Linq.Enumerable.Range(0, 12), pattern => new System.Globalization.NumberFormatInfo { PercentNegativePattern = pattern } is var numbers && Exact.Parse(new Exact(-0.07).ToString(null, numbers), numbers).Value == -0.07)")]
+    [InlineData("new Booked(-1234).ToString() == \"(1,234)\" && Booked.Parse(\"(1,234)\", null).Value == -1234 && Booked.Parse(\"1,234\", null).Value == 1234")]
+    [InlineData("KeyIsValue(new Stamp(new(2026, 2, 1, 14, 5, 6))) && KeyIsValue(new Stamp(Noon.UtcDateTime.AddTicks(1200))) && KeyIsValue(new Moment(Noon)) && KeyIsValue(new Moment(Noon.ToOffset(TimeSpan.FromHours(7)))) && KeyIsValue(new Clock(new(14, 5))) && KeyIsValue(new Clock(new(14, 5, 6, 500))) && KeyIsValue(new GermanDay(new(2026, 2, 1)))")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Flag, int> { [new(true)] = 1 }) is var flags && flags == \"{\\\"True\\\":1}\" && Read<Dictionary<Flag, int>>(flags).ContainsKey(new(true)) && Read<Dictionary<Flag, int>>(\"{\\\"false\\\":1}\").ContainsKey(new(false))")]
+    [InlineData("Json(default(Empty)) == \"null\" && Read<Empty>(\"null\") == default && JsonSerializer.Serialize(new Dictionary<Empty, int> { [default] = 1 }) == \"{\\\"\\\":1}\" && Message<JsonException>(() => Read<Name>(\"\\\"\\\"\")).Length > 0")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Access, int> { [new(Role.Member)] = 1 }) is var roles && roles == \"{\\\"Member\\\":1}\" && Read<Dictionary<Access, int>>(roles).ContainsKey(new(Role.Member))")]
+    [InlineData("JsonSerializer.Serialize(new Dictionary<Link, int> { [new(new Uri(\"http://a.b\"))] = 1 }) is var links && links == \"{\\\"http://a.b\\\":1}\" && Read<Dictionary<Link, int>>(links).ContainsKey(new(new Uri(\"http://a.b\")))")]
+    // Without a provider, text is the same on every computer. With one, it is what .NET writes and reads.
+    [InlineData("Everywhere(() => new Rate(1.5m).ToString() == \"1.5\" && Rate.Parse(\"1.5\", null).Value == 1.5m && ReadsBack(new Rate(1234.5m)) && ReadsBack(new OrderId(-1234)) && ReadsBack(new Double(-1.5e300)))")]
+    [InlineData("Everywhere(() => ReadsBack(new Cost(1234.5m)) && ReadsBack(new Portion(0.29)) && ReadsBack(new Portion(-7)) && ReadsBack(new Grouped(1234567)) && ReadsBack(new GermanDay(new(2026, 2, 1))) && ReadsBack(new Swapped(new(2026, 2, 1))) && ReadsBack(new Sortable(Noon.UtcDateTime)) && ReadsBack(new Slashed(new(2026, 2, 1))))")]
+    [InlineData("Everywhere(() => new Due(new(2026, 2, 1)).ToString() == \"2026-02-01\" && ReadsBack(new Due(new(2026, 2, 1))) && ReadsBack(new Opens(new TimeOnly(18, 30).Add(new(1)))) && ReadsBack(new Took(new(1, 2, 3, 4, 5))) && ReadsBack(new Sent(Noon.UtcDateTime.AddTicks(1))) && Sent.Parse(\"2026-02-01T04:05:06Z\", null).Value.Kind == DateTimeKind.Utc)")]
+    [InlineData("Everywhere(() => $\"{new Cost(1234.5m)}|{new Cost(1234.5m):0.0}|{new Rate(1.5m)}|{new Due(new(2026, 2, 1)):yyyy}\" == \"1,234.50|1234.5|1.5|2026\" && string.Format(\"{0}|{1}\", new Rate(1.5m), new Due(new(2026, 2, 1))) == \"1.5|2026-02-01\" && new System.Text.StringBuilder().Append($\"{new Rate(1.5m)}\").AppendFormat(\"{0}\", new Rate(1.5m)).ToString() == \"1.51.5\" && string.Concat(new Rate(1.5m), \"\", new Rate(2.5m)) == \"1.52.5\")")]
+    [InlineData("Everywhere(() => new Slashed(new(2026, 2, 1)).ToString() == \"01/02/2026\" && !Slashed.TryParse(\"1.2.2026\", null, out _) && !Slashed.TryParse(\"1/2/2026\", null, out _) && Slashed.Parse(\"2026-02-01\", null).Value.Month == 2)")]
+    [InlineData("Everywhere(() => Json(new Rate(1.5m)) == \"1.5\" && Json(new Due(new(2026, 2, 1))) == \"\\\"2026-02-01\\\"\" && KeyIsValue(new Due(new(2026, 2, 1))) && KeyIsValue(new Sent(Noon.UtcDateTime.AddTicks(1))) && KeyIsValue(new Opens(new(18, 30, 5))) && KeyIsValue(new Took(new(1, 2, 3, 4, 5))) && JsonSerializer.Serialize(new Dictionary<Rate, int> { [new(1.5m)] = 1 }) == \"{\\\"1.5\\\":1}\")")]
+    [InlineData("new Rate(1.5m).ToString(null, German) == \"1,5\" && Rate.Parse(\"1,5\", German).Value == 1.5m && string.Create(German, $\"{new Cost(1234.5m)}|{new Due(new(2026, 2, 1))}|{new Opens(new(18, 30, 5))}|{new GermanDay(new(2026, 2, 1))}\") == \"1.234,50|01.02.2026|18:30|01.02.2026\" && Due.Parse(\"01.02.2026\", German).Value.Month == 2 && Slashed.Parse(\"01.02.2026\", German).Value.Month == 2")]
+    [InlineData("new Due(new(2026, 2, 1)).ToString(null, new System.Globalization.CultureInfo(\"th-TH\")) == new DateOnly(2026, 2, 1).ToString(new System.Globalization.CultureInfo(\"th-TH\")) && new Due(new(2026, 2, 1)).ToString(\"yyyy\", new System.Globalization.CultureInfo(\"th-TH\")) == \"2569\"")]
+    // Whoever passes the invariant culture wants the same text as without one.
+    [InlineData("string.Create(System.Globalization.CultureInfo.InvariantCulture, $\"{new Due(new(2026, 2, 1))}|{new Sent(Noon.UtcDateTime)}|{new Rate(1.5m)}\") == \"2026-02-01|2026-02-01T12:00:00.0000000Z|1.5\"")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -160,6 +180,12 @@ public class ValueChecksTests
     [InlineData("SameJson<int, OrderId>(\"\\\"5\\\"\", \"\\\"-5\\\"\", \"\\\" 5\\\"\", \"\\\"5.0\\\"\", \"\\\"\\\"\", \"\\\"1,000\\\"\", \"\\\"x\\\"\", \"5\", \"true\", \"\\\"99999999999\\\"\")")]
     [InlineData("SameJson<double, Double>(\"\\\"5\\\"\", \"\\\"-5.5e1\\\"\", \"\\\"nan\\\"\", \"\\\"1e999\\\"\", \"\\\"-1e999\\\"\", \"\\\"infinity\\\"\", \"\\\" 5\\\"\", \"\\\"1,000\\\"\", \"\\\"\\\"\") && SameJson<decimal, Rate>(\"\\\"5.10\\\"\", \"\\\"(5)\\\"\") && SameJson<byte, Small>(\"\\\"5\\\"\", \"\\\"256\\\"\")")]
     [InlineData("SameJson<PlainPlayer, Player>(\"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":\\\"5\\\",\\\"Best\\\":\\\"6\\\",\\\"Rank\\\":\\\"7\\\"}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"X\\\":[1]}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Secret\\\":{}}\", \"{\\\"Name\\\":\\\"a\\\",\\\"Level\\\":5,\\\"Written\\\":\\\"b\\\"}\")")]
+    [InlineData("SameJson<PlainTrip, Trip>(\"{\\\"Start\\\":\\\"2026-02-01T00:00:00Z\\\",\\\"Price\\\":1.50,\\\"Seats\\\":2,\\\"Weight\\\":1E+20,\\\"App\\\":null,\\\"Row\\\":\\\"A\\\"}\")")]
+    // Converters in the options.
+    [InlineData("Converted(new Sent(DateTime.UnixEpoch.AddSeconds(5)), \"5\", new Odd<DateTime>(value => (long)(value - DateTime.UnixEpoch).TotalSeconds, value => DateTime.UnixEpoch.AddSeconds(value)))")]
+    [InlineData("Converted(new Rate(1.5m), \"150\", new Odd<decimal>(value => (long)(value * 100), value => value / 100m)) && Converted(new Small(5), \"-5\", new Odd<byte>(value => -value, value => (byte)-value))")]
+    [InlineData("Converted(new Letter('A'), \"65\", new Odd<char>(value => value, value => (char)value)) && Converted(new Release(new(3, 0)), \"3\", new Odd<Version>(value => value.Major, value => new((int)value, 0)))")]
+    [InlineData("Converted(new Trip(DateTime.UnixEpoch, 1.5m, 2, 0.5, new(3, 0), 'A'), \"{\\\"Start\\\":\\\"1970-01-01T00:00:00Z\\\",\\\"Price\\\":1.5,\\\"Seats\\\":2,\\\"Weight\\\":0.5,\\\"App\\\":3,\\\"Row\\\":\\\"A\\\"}\", new Odd<Version>(value => value.Major, value => new((int)value, 0)))")]
     public void The_generated_checks_work(string check) => Evaluate(check).ShouldBeTrue(check);
 
     [Theory]
@@ -390,6 +416,9 @@ public class ValueChecksTests
         [Thing, Format("X")] readonly partial record struct Hex(int Value);
         [Thing, Format("B8")] readonly partial record struct Bits(byte Value);
         [Thing, Format("P0")] readonly partial record struct Portion(double Value);
+        [Thing, Format("P2")] readonly partial record struct Exact(double Value);
+        [Thing, Format("P0")] readonly partial record struct Tiny(Half Value);
+        [Thing, Format("#,##0;(#,##0)")] readonly partial record struct Booked(int Value);
         [Thing, Format("0.0%")] readonly partial record struct Discount(decimal Value);
         [Thing, Format("0'%'")] readonly partial record struct Quoted100(decimal Value);
         [Thing, Format("N2")] readonly partial record struct Cost(decimal Value);
@@ -400,6 +429,11 @@ public class ValueChecksTests
         [Thing, Format("F2")] readonly partial record struct Fixed(System.Int128 Value);
         [Thing, Format("C")] readonly partial record struct Money2(decimal Value);
         [Thing, Format("D5")] readonly partial record struct Padded(ushort Value);
+        [Thing, Format("dd/MM/yyyy")] readonly partial record struct Slashed(DateOnly Value);
+        [Thing] readonly partial record struct Due(DateOnly Value);
+        [Thing] readonly partial record struct Sent(DateTime Value);
+        [Thing] readonly partial record struct Opens(TimeOnly Value);
+        [Thing] readonly partial record struct Took(TimeSpan Value);
         [Thing, Format("mm\\:ss")] readonly partial record struct Lap(TimeSpan Value);
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
@@ -435,6 +469,10 @@ public class ValueChecksTests
         [Thing] partial record Name(string Value);
         [Thing] sealed partial record Copied(string Value) { private Copied(Copied other) => Value = other.Value; }
         [Thing] sealed partial record Link(Uri Value);
+        [Thing] readonly partial record struct Letter(char Value);
+        [Thing] sealed partial record Release(Version Value);
+        [Thing] sealed partial record Trip(DateTime Start, decimal Price, int Seats, double Weight, Version? App, char Row);
+        sealed record PlainTrip(DateTime Start, decimal Price, int Seats, double Weight, Version? App, char Row);
         [Thing] readonly partial record struct Own(string Value) { public static Own Create(string value) => new("own"); }
         [Thing] readonly partial record struct Valid(int Value) { static bool IsValid(int value) => value % 2 == 0; }
         [Thing] readonly partial record struct Broken(string Value) { [Rule] static string? Fail(string value) => (1 / (value.Length - 1)).ToString(); }
@@ -525,7 +563,25 @@ public class ValueChecksTests
                 static string Web<T>(T value) => JsonSerializer.Serialize(value, WebOptions);
                 static T ReadWeb<T>(string json) => JsonSerializer.Deserialize<T>(json, WebOptions)!;
                 static int Changed() { var changed = new Mutable(1); changed.Value = 7; return changed.Value; }
+                // Only in keys, System.Text.Json escapes the plus sign.
+                static bool KeyIsValue<T>(T value) where T : notnull
+                {
+                    var json = JsonSerializer.Serialize(new Dictionary<T, int> { [value] = 1 });
+                    return json.Replace("\\u002B", "+") == "{" + JsonSerializer.Serialize(value) + ":1}" && Read<Dictionary<T, int>>(json).ContainsKey(value);
+                }
+
                 static DateTimeOffset Noon => new(2026, 2, 1, 12, 0, 0, TimeSpan.Zero);
+                // However it is turned into text without a provider.
+                static bool ReadsBack<T>(T value) where T : ISpanFormattable, IUtf8SpanFormattable, IParsable<T>, IUtf8SpanParsable<T>
+                {
+                    var text = value.ToString()!;
+                    Span<byte> bytes = new byte[400];
+                    return $"{value}" == text && string.Format("{0}", value) == text && value.ToString(null, null) == text && T.Parse(text, null).Equals(value)
+                        && value.TryFormat(bytes, out var length, default, null) && T.Parse(bytes[..length], null).Equals(value);
+                }
+
+                static readonly System.Globalization.CultureInfo German = new("de-DE");
+                static bool Everywhere(Func<bool> isTrue) => InCulture("", isTrue) && InCulture("de-DE", isTrue) && InCulture("th-TH", isTrue) && InCulture("sv-SE", isTrue);
                 static bool InCulture(string name, Func<bool> isTrue)
                 {
                     var before = System.Globalization.CultureInfo.CurrentCulture;
@@ -549,7 +605,8 @@ public class ValueChecksTests
                 static bool SameJson<TPlain, TValue>(params string[] texts)
                 {
                     foreach (var text in texts)
-                    foreach (var number in new[] { System.Text.Json.Serialization.JsonNumberHandling.Strict, System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString })
+                    foreach (var number in new[] { System.Text.Json.Serialization.JsonNumberHandling.Strict, System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+                        System.Text.Json.Serialization.JsonNumberHandling.WriteAsString, System.Text.Json.Serialization.JsonNumberHandling.WriteAsString | System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString })
                     foreach (var unknown in new[] { System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip, System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow })
                     {
                         var options = new JsonSerializerOptions { NumberHandling = number, UnmappedMemberHandling = unknown };
@@ -564,8 +621,19 @@ public class ValueChecksTests
                 }
                 static string Try<T>(string text, JsonSerializerOptions options)
                 {
-                    try { return JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text, options)); }
+                    try { return JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(text, options), options); }
                     catch (JsonException) { return "refused"; }
+                }
+                static bool Converted<T>(T value, string json, System.Text.Json.Serialization.JsonConverter converter) where T : notnull
+                {
+                    var options = new JsonSerializerOptions { Converters = { converter } };
+                    var written = JsonSerializer.Serialize(value, options);
+                    return written == json ? JsonSerializer.Deserialize<T>(json, options)!.Equals(value) : throw new InvalidOperationException(written);
+                }
+                sealed class Odd<T>(Func<T, long> write, Func<long, T> read) : System.Text.Json.Serialization.JsonConverter<T>
+                {
+                    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => read(reader.GetInt64());
+                    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteNumberValue(write(value));
                 }
                 static string Message<TException>(Func<object?> action) where TException : Exception
                 {

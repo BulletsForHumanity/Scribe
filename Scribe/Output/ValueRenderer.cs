@@ -31,7 +31,19 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     private string AndIsValid => _check is not null ? $" && {_check.MethodName}(value, out value, out _)"
         : type.HasIsValid ? " && IsValid(value)" : "";
 
+    // The same on every computer unless the caller names a culture: this text is meant for files, URLs and databases.
+    private const string ProviderOrInvariant = $"provider ?? {Invariant}";
+
     private string DefaultFormat => _check?.Format ?? (_value.IsTime ? "\"O\"" : "null");
+
+    // The same text as System.Text.Json writes for the value alone.
+    private string JsonFormat => _value.Type switch
+    {
+        "global::System.DateTime" or "global::System.DateTimeOffset" => "\"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK\"",
+        "global::System.TimeOnly" => $"value.{_value.Name}.Ticks % global::System.@TimeSpan.TicksPerSecond == 0 ? \"HH:mm:ss\" : \"O\"",
+        "global::System.DateOnly" => "\"O\"",
+        _ => "null",
+    };
 
     private bool Has(ValueFeatures feature) => (type.Features & feature) != 0;
 
@@ -470,17 +482,23 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     }
 
     // The usual parsing turns a UTC time into a local one.
-    private string TryParseUsual(string text, string helper, string provider = "provider") =>
+    private string TryParseUsual(string text, string helper, string provider = ProviderOrInvariant) =>
         IsDateTime
             ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
             : Helper(helper, _value.Type, text, provider: provider);
 
     // Going through a type parameter also reaches interfaces that the value implements explicitly.
-    private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")
+    private string Helper(string name, string typeName, string text, string result = "var value", string provider = ProviderOrInvariant)
     {
         _helpers.Add(name);
         return $"{Helpers}.{name}{(result == "result" ? "" : $"<{typeName}>")}({text}, {provider}, out {result})";
     }
+
+    // The usual text of a time drops fractions of a second.
+    private bool HasIsoDefault => _value.IsTime && _check?.Format is null;
+
+    // With the invariant culture, .NET writes February 1st as 02/01/2026. Whoever passes it wants the text without a culture.
+    private static string IsWithoutCulture(string provider) => $"({provider} is null || {provider} == {Invariant})";
 
     private void WriteFormatting()
     {
@@ -494,15 +512,16 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         if (IsMissing("ToString()"))
         {
             quill.Lines($"""
-                /// <summary>The value as text, the same in every culture.</summary>
+                /// <summary>The value as text, the same on every computer.</summary>
                 public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : usual ?? $"{_value.Name}{orNull}.ToString({DefaultFormat}, {Invariant}){orEmpty}")};
                 """).Padded();
         }
 
         if (IsMissing("ToString(string, System.IFormatProvider)"))
         {
-            var format = DefaultFormat != "null" ? $"string.IsNullOrEmpty(format) ? {DefaultFormat} : format" : "format";
-            var own = $"{_value.Name}{orNull}.ToString({format}, formatProvider){orEmpty}";
+            var isDefault = HasIsoDefault ? $"string.IsNullOrEmpty(format) && {IsWithoutCulture("formatProvider")}" : "string.IsNullOrEmpty(format)";
+            var ownFormat = DefaultFormat != "null" ? $"{isDefault} ? {DefaultFormat} : format" : "format";
+            var own = $"{_value.Name}{orNull}.ToString({ownFormat}, formatProvider ?? {Invariant}){orEmpty}";
             quill.Lines($"""
                 /// <inheritdoc />
                 public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()" : usual is null ? own : $"string.IsNullOrEmpty(format) ? {usual} : {own}")};
@@ -562,8 +581,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
             var helper = element == "char" ? "TryFormat" : "TryFormatUtf8";
             _helpers.Add(helper);
-            var format = DefaultFormat != "null" ? $"format.IsEmpty ? {DefaultFormat} : format" : "format";
-            quill.Line($"{Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);");
+            var isDefault = HasIsoDefault ? $"format.IsEmpty && {IsWithoutCulture("provider")}" : "format.IsEmpty";
+            var format = DefaultFormat != "null" ? $"{isDefault} ? {DefaultFormat} : format" : "format";
+            quill.Line($"{Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, {ProviderOrInvariant});");
         }
     }
 
@@ -571,10 +591,51 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         $"(global::System.Text.Json.Serialization.Metadata.@JsonTypeInfo<{value.JsonType}>)options.GetTypeInfo(typeof({value.JsonType}))";
 
     private static string ReadJson(ValueMember value) =>
-        value.Text is not null ? $"{TextReaderOf(value)}(ref reader)"
-        : IsJsonNumber(value) ? $"Read{value.Json}(ref reader, options)"
+        value.Text is not null ? $"{TextReaderOf(value)}(ref reader, options)"
+        : IsJsonNumber(value) || AsksOptions(value) ? $"Read{value.Json}(ref reader, options)"
         : value.Json is { } method ? $"reader.Get{method}()"
-        : $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {TypeInfoOf(value)})";
+        : Deserialize(value);
+
+    private static string Deserialize(ValueMember value) =>
+        $"global::System.Text.Json.@JsonSerializer.Deserialize(ref reader, {TypeInfoOf(value)})";
+
+    private static string Serialize(ValueMember value, string text) =>
+        $"global::System.Text.Json.@JsonSerializer.Serialize(writer, {text}, {TypeInfoOf(value)});";
+
+    // Whether a converter in the user's options goes first. The others are read and written without a look at the options.
+    private static bool AsksOptions(ValueMember value) =>
+        value.Text is not null || value.Json is "DateTime" or "DateTimeOffset" or "Decimal"
+            or "Byte" or "SByte" or "Int16" or "UInt16" or "UInt32" or "UInt64";
+
+    // A converter is for the type itself, also when the value is a Nullable<T>.
+    private static string HasConverter(ValueMember value) => $"HasConverter(options, typeof({value.JsonType.TrimEnd('?')}))";
+
+    // The readers and writers that need more than one call.
+    private void WriteJsonHelpers()
+    {
+        if (type.Values.Any(AsksOptions))
+        {
+            quill.Lines($$"""
+                // Not JsonSerializerOptions.GetTypeInfo alone, because a JsonSerializerContext needn't know the type.
+                private static bool HasConverter({{JsonOptions}}, global::System.@Type type)
+                {
+                    for (var i = 0; i < options.Converters.Count; i++)
+                    {
+                        if (options.Converters[i].CanConvert(type))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+                """).Padded();
+        }
+
+        WriteValueReaders();
+        WriteTextReaders();
+        WriteValueWriters();
+    }
 
     private static string TextReaderOf(ValueMember value) => $"Read{value.Text!.Name}{(value.IsNullable ? "OrNull" : "")}";
 
@@ -582,8 +643,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     {
         foreach (var value in type.Values.Where(static value => value.Text is not null).GroupBy(TextReaderOf).Select(static values => values.First()))
         {
-            using (Member($"private static {value.JsonType}{(value.IsReference ? "?" : "")} {TextReaderOf(value)}(ref global::System.Text.Json.@Utf8JsonReader reader)"))
+            using (Member($"private static {value.JsonType}{(value.IsReference ? "?" : "")} {TextReaderOf(value)}(ref global::System.Text.Json.@Utf8JsonReader reader, {JsonOptions})"))
             {
+                WriteIf(HasConverter(value), $"return {Deserialize(value)};");
                 if (value.IsNullable)
                 {
                     WriteIf("reader.TokenType == global::System.Text.Json.@JsonTokenType.Null", "return null;");
@@ -602,10 +664,14 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     private static bool IsJsonNumber(ValueMember value) =>
         value.Json is not (null or "String" or "Boolean" or "Guid" or "DateTime" or "DateTimeOffset");
 
+    private IEnumerable<ValueMember> ValuesWithOptions() => type.Values
+        .Where(static value => value.Text is null && (IsJsonNumber(value) || AsksOptions(value)))
+        .GroupBy(static value => value.Json).Select(static values => values.First());
+
     // The options can allow "5" for 5, which web applications do by default.
-    private void WriteNumberReaders()
+    private void WriteValueReaders()
     {
-        foreach (var value in type.Values.Where(IsJsonNumber).GroupBy(static value => value.Json).Select(static values => values.First()))
+        foreach (var value in ValuesWithOptions())
         {
             const string styles = "global::System.Globalization.@NumberStyles";
             var style = value.Json is "Single" or "Double" or "Decimal"
@@ -614,9 +680,20 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
             // An ordinary double refuses "nan" and "1e999", which TryParse accepts.
             var isInRange = value.Json is not ("Single" or "Double") ? ""
                 : $" && ((!{value.Type}.IsNaN(number) && !{value.Type}.IsInfinity(number)) || text is \"NaN\" or \"Infinity\" or \"-Infinity\")";
-            quill.Lines($$"""
-                private static {{value.Type}} Read{{value.Json}}(ref global::System.Text.Json.@Utf8JsonReader reader, {{JsonOptions}})
+            using (Member($"private static {value.Type} Read{value.Json}(ref global::System.Text.Json.@Utf8JsonReader reader, {JsonOptions})"))
+            {
+                if (AsksOptions(value))
                 {
+                    WriteIf(HasConverter(value), $"return {Deserialize(value)};");
+                }
+
+                if (!IsJsonNumber(value))
+                {
+                    quill.Line($"return reader.Get{value.Json}();");
+                    continue;
+                }
+
+                quill.Lines($$"""
                     if (reader.TokenType != global::System.Text.Json.@JsonTokenType.String
                         || (options.NumberHandling & global::System.Text.Json.Serialization.@JsonNumberHandling.AllowReadingFromString) == 0)
                     {
@@ -627,20 +704,58 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                     return {{value.Type}}.TryParse(text, {{style}}, {{Invariant}}, out var number){{isInRange}}
                         ? number
                         : throw new {{JsonException}}("The value is not a valid {{Self}}.");
-                }
-                """).Padded();
+                    """);
+            }
         }
     }
 
+    // The options can ask for "5" instead of 5.
+    private void WriteValueWriters()
+    {
+        foreach (var value in ValuesWithOptions())
+        {
+            using (Member($"private static void Write{value.Json}(global::System.Text.Json.@Utf8JsonWriter writer, {value.Type} value, {JsonOptions})"))
+            {
+                if (AsksOptions(value))
+                {
+                    WriteIf(HasConverter(value), $"{Serialize(value, "value")}\nreturn;");
+                }
+
+                if (!IsJsonNumber(value))
+                {
+                    quill.Line("writer.WriteStringValue(value);");
+                    continue;
+                }
+
+                // WriteStringValue would escape the plus sign of 1E+20.
+                WriteIf(
+                    "(options.NumberHandling & global::System.Text.Json.Serialization.@JsonNumberHandling.WriteAsString) != 0",
+                    $"writer.WriteRawValue(\"\\\"\" + value.ToString({Invariant}) + \"\\\"\", skipInputValidation: true);\nreturn;");
+                quill.Line("writer.WriteNumberValue(value);");
+            }
+        }
+
+        foreach (var value in type.Values.Where(static value => value.Text is not null).GroupBy(TextWriterOf).Select(static values => values.First()))
+        {
+            using (Member($"private static void {TextWriterOf(value)}(global::System.Text.Json.@Utf8JsonWriter writer, {value.JsonType}{(value.IsReference ? "?" : "")} value, {JsonOptions})"))
+            {
+                WriteIf(HasConverter(value), $"{Serialize(value, value.IsReference ? "value!" : "value")}\nreturn;");
+                quill.Line(value.IsNullable
+                    ? $"writer.WriteStringValue(value is {{ }} known ? {value.Text!.Write("known")} : null);"
+                    : $"writer.WriteStringValue({value.Text!.Write("value")});");
+            }
+        }
+    }
+
+    private static string TextWriterOf(ValueMember value) => $"Write{value.Text!.Name}{(value.IsNullable ? "OrNull" : "")}";
+
     private static string WriteJson(ValueMember value, string mayBeNull = "") => value.Json switch
     {
-        _ when value.Text is { } text => value.IsNullable
-            ? $"writer.WriteStringValue(value.{value.Name} is {{ }} known ? {text.Write("known")} : null);"
-            : $"writer.WriteStringValue({text.Write("value." + value.Name)});",
-        null => $"global::System.Text.Json.@JsonSerializer.Serialize(writer, value.{value.Name}{mayBeNull}, {TypeInfoOf(value)});",
+        _ when value.Text is not null => $"{TextWriterOf(value)}(writer, value.{value.Name}, options);",
+        null => Serialize(value, $"value.{value.Name}{mayBeNull}"),
         "Boolean" => $"writer.WriteBooleanValue(value.{value.Name});",
-        "String" or "Guid" or "DateTime" or "DateTimeOffset" => $"writer.WriteStringValue(value.{value.Name});",
-        _ => $"writer.WriteNumberValue(value.{value.Name});",
+        "String" or "Guid" => $"writer.WriteStringValue(value.{value.Name});",
+        _ => $"Write{value.Json}(writer, value.{value.Name}, options);",
     };
 
     private Quill.BlockScope JsonConverter(string summary) =>
@@ -660,12 +775,11 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         var fail = $"throw new {JsonException}(\"The value is not a valid {Self}.\");";
         using (JsonConverter("Reads and writes the value alone."))
         {
-            WriteNumberReaders();
-            WriteTextReaders();
+            WriteJsonHelpers();
             using (JsonReader(Other, "Read"))
             {
                 // The default of a struct has no text, and has to survive being written and read.
-                if (_value.IsNullable && (_check is null || _check.AllowsDefault || _check.AllowsNull || !type.IsStruct))
+                if (_value.IsNullable && (_check is null || _check.AllowsDefault || _check.AllowsNull || _check.AllowsEmpty || !type.IsStruct))
                 {
                     WriteIf("reader.TokenType == global::System.Text.Json.@JsonTokenType.Null", $"return {(type.IsStruct ? "default" : "null")};");
                 }
@@ -680,17 +794,20 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 {JsonWriter("Write")} =>
                     {WriteJson(_value)}
                 """).Padded();
-            if (_value.CanBeText)
-            {
-                WriteJsonPropertyName();
-            }
+            WriteJsonPropertyName();
         }
 
         void WriteJsonPropertyName()
         {
             using (JsonReader(Self, "ReadAsPropertyName"))
             {
-                if (_value.IsText)
+                if (!_value.CanBeText)
+                {
+                    quill.Line($"var value = {KeyConverter()}.ReadAsPropertyName(ref reader, typeof({_value.JsonType}), options){(_value.IsNullable ? "!" : "")};");
+                    WriteCheck();
+                    quill.Line($"return {Create};");
+                }
+                else if (_value.IsText)
                 {
                     quill.Line("var value = reader.GetString()!;");
                     WriteCheck();
@@ -719,15 +836,31 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 }
             }
 
+            if (!_value.CanBeText)
+            {
+                quill.Lines($"""
+                    /// <inheritdoc />
+                    {JsonWriter("WriteAsPropertyName")} =>
+                        {KeyConverter()}.WriteAsPropertyName(writer, value.{_value.Name}{(_value.IsNullable ? "!" : "")}, options);
+                    """).Padded();
+                return;
+            }
+
             // Not in the user's format, which may leave something out.
             var name = _value.Text is { } written ? written.Write($"value.{_value.Name}{(_value.IsNullable ? "!" : "")}")
-                : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : "")}" : $"value.{_value.Name}.ToString({(_value.IsTime ? "\"O\"" : "null")}, {Invariant})";
+                : _value.IsText ? $"value.{_value.Name}{(_value.Type.EndsWith("?", StringComparison.Ordinal) ? "!" : type.IsStruct ? " ?? \"\"" : "")}"
+                : _value.Type == "bool" ? $"value.{_value.Name}.ToString()"
+                : $"value.{_value.Name}.ToString({JsonFormat}, {Invariant})";
             quill.Lines($"""
                 /// <inheritdoc />
                 {JsonWriter("WriteAsPropertyName")} =>
                     writer.WritePropertyName({name});
                 """).Padded();
         }
+
+        // It knows whether the value can be a key, as an enum or a Uri can.
+        string KeyConverter() =>
+            $"((global::System.Text.Json.Serialization.@JsonConverter<{_value.JsonType}>)options.GetTypeInfo(typeof({_value.JsonType})).Converter)";
 
         void WriteCheck()
         {
@@ -763,20 +896,26 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
                 string? text, global::System.@IFormatProvider? provider, [global::System.Diagnostics.CodeAnalysis.@MaybeNullWhen(false)] out T value)
                 where T : global::System.Numerics.@INumberBase<T>
             {
-                const global::System.Globalization.@NumberStyles styles = global::System.Globalization.@NumberStyles.Number | global::System.Globalization.@NumberStyles.AllowExponent;
-                var symbol = global::System.Globalization.@NumberFormatInfo.GetInstance(provider).PercentSymbol;
-                var isPercent = text is not null && text.Contains(symbol, global::System.@StringComparison.Ordinal);
-                if (!T.TryParse(isPercent ? text!.Replace(symbol, "").Trim() : text, styles, provider, out value))
+                var symbols = global::System.Globalization.@NumberFormatInfo.GetInstance(provider);
+                if (text is not null && text.Contains(symbols.PercentSymbol, global::System.@StringComparison.Ordinal))
                 {
-                    return false;
+                    text = text.Replace(symbols.PercentSymbol, "").Trim();
+                    // Such as "-% 7" and "7-%", which some cultures write.
+                    if (text.StartsWith(symbols.NegativeSign, global::System.@StringComparison.Ordinal))
+                    {
+                        text = symbols.NegativeSign + text[symbols.NegativeSign.Length..].TrimStart();
+                    }
+                    else if (text.EndsWith(symbols.NegativeSign, global::System.@StringComparison.Ordinal))
+                    {
+                        text = symbols.NegativeSign + text[..^symbols.NegativeSign.Length].TrimEnd();
+                    }
+
+                    // Dividing by 100 would round a second time. Some cultures have their own minus sign.
+                    text += "E" + symbols.NegativeSign + "2";
                 }
 
-                if (isPercent)
-                {
-                    value /= T.CreateChecked(100);
-                }
-
-                return true;
+                return T.TryParse(
+                    text, global::System.Globalization.@NumberStyles.Number | global::System.Globalization.@NumberStyles.AllowExponent, provider, out value);
             }
             """,
         ["TryParseUtf8"] = """

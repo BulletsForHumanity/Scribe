@@ -439,8 +439,7 @@ internal sealed partial class ValueRenderer
         const string tokenType = "global::System.Text.Json.@JsonTokenType";
         using (JsonConverter("Reads and writes an object, and checks the values when they are all there."))
         {
-            WriteNumberReaders();
-            WriteTextReaders();
+            WriteJsonHelpers();
             using (JsonReader(Other, "Read"))
             {
                 WriteIf($"reader.TokenType != {tokenType}.StartObject", $"throw new {JsonException}(\"The value is not a valid {Self}. Must be an object.\");");
