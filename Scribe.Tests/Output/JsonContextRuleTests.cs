@@ -91,7 +91,7 @@ public class JsonContextRuleTests
 
     [Theory]
     [InlineData("public class Order { public ThingId Id => new(1); }", "")]
-    [InlineData("public class Order { public ThingId Id { get; private set; } }", "")]
+    [InlineData("public class Order { public ThingId Id { get; private set; } }", "ThingId")]
     [InlineData("public class Order(ThingId id) { public ThingId Id { get; } = id; }", "ThingId")]
     [InlineData("public class Order { public ThingId Id { get; set; } }", "ThingId")]
     public async Task Read_only_properties_do_not_count_when_the_options_ignore_them(string order, string expected)

@@ -77,7 +77,7 @@ internal static class JsonContextRule
 
     /// <summary>What the options of a context say about the types it writes code for.</summary>
     /// <param name="IncludesFields">Whether public fields count.</param>
-    /// <param name="IgnoresReadOnly">Whether properties without a public setter don't count.</param>
+    /// <param name="IgnoresReadOnly">Whether properties without a setter don't count. A private one is enough.</param>
     /// <param name="Converted">Types with a converter that the user wrote. The context doesn't look into them.</param>
     private sealed record Settings(bool IncludesFields, bool IgnoresReadOnly, ITypeSymbol[] Converted)
     {
@@ -215,7 +215,7 @@ internal static class JsonContextRule
 
         // JSON can also set a property through the parameter of a constructor.
         static bool CanBeSet(IPropertySymbol property) =>
-            property.SetMethod is { DeclaredAccessibility: Accessibility.Public }
+            property.SetMethod is not null
             || property.ContainingType.InstanceConstructors.SelectMany(static constructor => constructor.Parameters)
                 .Any(parameter => string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase));
 
