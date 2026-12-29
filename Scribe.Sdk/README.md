@@ -23,7 +23,7 @@ A custom MSBuild SDK that eliminates boilerplate from Roslyn analyzer and source
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.8.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -109,7 +109,7 @@ For a generator or analyzer that only serves its own solution, set the project t
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.8.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```

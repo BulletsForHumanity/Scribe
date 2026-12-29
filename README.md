@@ -44,7 +44,7 @@ This makes a small rule library by hand: every `IWidget` has to be sealed.
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.8.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
@@ -102,7 +102,7 @@ A minimal generator project without the SDK:
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
-    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.7.*" PrivateAssets="all" />
+    <PackageReference Include="BulletsForHumanity.Scribe" Version="0.8.*" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
