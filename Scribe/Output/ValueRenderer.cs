@@ -31,6 +31,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     private string AndIsValid => _check is not null ? $" && {_check.MethodName}(value, out value, out _)"
         : type.HasIsValid ? " && IsValid(value)" : "";
 
+    // The same on every computer unless the caller names a culture: this text is meant for files, URLs and databases.
+    private const string ProviderOrInvariant = $"provider ?? {Invariant}";
+
     private string DefaultFormat => _check?.Format ?? (_value.IsTime ? "\"O\"" : "null");
 
     // The same text as System.Text.Json writes for the value alone.
@@ -479,17 +482,23 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
     }
 
     // The usual parsing turns a UTC time into a local one.
-    private string TryParseUsual(string text, string helper, string provider = "provider") =>
+    private string TryParseUsual(string text, string helper, string provider = ProviderOrInvariant) =>
         IsDateTime
             ? $"{_value.Type}.TryParse({text}, {provider}, global::System.Globalization.@DateTimeStyles.RoundtripKind, out var value)"
             : Helper(helper, _value.Type, text, provider: provider);
 
     // Going through a type parameter also reaches interfaces that the value implements explicitly.
-    private string Helper(string name, string typeName, string text, string result = "var value", string provider = "provider")
+    private string Helper(string name, string typeName, string text, string result = "var value", string provider = ProviderOrInvariant)
     {
         _helpers.Add(name);
         return $"{Helpers}.{name}{(result == "result" ? "" : $"<{typeName}>")}({text}, {provider}, out {result})";
     }
+
+    // The usual text of a time drops fractions of a second.
+    private bool HasIsoDefault => _value.IsTime && _check?.Format is null;
+
+    // With the invariant culture, .NET writes February 1st as 02/01/2026. Whoever passes it wants the text without a culture.
+    private static string IsWithoutCulture(string provider) => $"({provider} is null || {provider} == {Invariant})";
 
     private void WriteFormatting()
     {
@@ -503,15 +512,16 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
         if (IsMissing("ToString()"))
         {
             quill.Lines($"""
-                /// <summary>The value as text, the same in every culture.</summary>
+                /// <summary>The value as text, the same on every computer.</summary>
                 public override string ToString() => {(_value.IsText ? $"{_value.Name} ?? \"\"" : usual ?? $"{_value.Name}{orNull}.ToString({DefaultFormat}, {Invariant}){orEmpty}")};
                 """).Padded();
         }
 
         if (IsMissing("ToString(string, System.IFormatProvider)"))
         {
-            var format = DefaultFormat != "null" ? $"string.IsNullOrEmpty(format) ? {DefaultFormat} : format" : "format";
-            var own = $"{_value.Name}{orNull}.ToString({format}, formatProvider){orEmpty}";
+            var isDefault = HasIsoDefault ? $"string.IsNullOrEmpty(format) && {IsWithoutCulture("formatProvider")}" : "string.IsNullOrEmpty(format)";
+            var ownFormat = DefaultFormat != "null" ? $"{isDefault} ? {DefaultFormat} : format" : "format";
+            var own = $"{_value.Name}{orNull}.ToString({ownFormat}, formatProvider ?? {Invariant}){orEmpty}";
             quill.Lines($"""
                 /// <inheritdoc />
                 public string ToString(string? format, {Provider} formatProvider) => {(_value.IsText ? "ToString()" : usual is null ? own : $"string.IsNullOrEmpty(format) ? {usual} : {own}")};
@@ -571,8 +581,9 @@ internal sealed partial class ValueRenderer(ValueType type, Quill quill)
 
             var helper = element == "char" ? "TryFormat" : "TryFormatUtf8";
             _helpers.Add(helper);
-            var format = DefaultFormat != "null" ? $"format.IsEmpty ? {DefaultFormat} : format" : "format";
-            quill.Line($"{Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, provider);");
+            var isDefault = HasIsoDefault ? $"format.IsEmpty && {IsWithoutCulture("provider")}" : "format.IsEmpty";
+            var format = DefaultFormat != "null" ? $"{isDefault} ? {DefaultFormat} : format" : "format";
+            quill.Line($"{Helpers}.{helper}({_value.Name}, {destination}, out {written}, {format}, {ProviderOrInvariant});");
         }
     }
 

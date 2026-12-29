@@ -106,6 +106,17 @@ public class ValueChecksTests
     [InlineData("Json(default(Empty)) == \"null\" && Read<Empty>(\"null\") == default && JsonSerializer.Serialize(new Dictionary<Empty, int> { [default] = 1 }) == \"{\\\"\\\":1}\" && Message<JsonException>(() => Read<Name>(\"\\\"\\\"\")).Length > 0")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Access, int> { [new(Role.Member)] = 1 }) is var roles && roles == \"{\\\"Member\\\":1}\" && Read<Dictionary<Access, int>>(roles).ContainsKey(new(Role.Member))")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Link, int> { [new(new Uri(\"http://a.b\"))] = 1 }) is var links && links == \"{\\\"http://a.b\\\":1}\" && Read<Dictionary<Link, int>>(links).ContainsKey(new(new Uri(\"http://a.b\")))")]
+    // Without a provider, text is the same on every computer. With one, it is what .NET writes and reads.
+    [InlineData("Everywhere(() => new Rate(1.5m).ToString() == \"1.5\" && Rate.Parse(\"1.5\", null).Value == 1.5m && ReadsBack(new Rate(1234.5m)) && ReadsBack(new OrderId(-1234)) && ReadsBack(new Double(-1.5e300)))")]
+    [InlineData("Everywhere(() => ReadsBack(new Cost(1234.5m)) && ReadsBack(new Portion(0.29)) && ReadsBack(new Portion(-7)) && ReadsBack(new Grouped(1234567)) && ReadsBack(new GermanDay(new(2026, 2, 1))) && ReadsBack(new Swapped(new(2026, 2, 1))) && ReadsBack(new Sortable(Noon.UtcDateTime)) && ReadsBack(new Slashed(new(2026, 2, 1))))")]
+    [InlineData("Everywhere(() => new Due(new(2026, 2, 1)).ToString() == \"2026-02-01\" && ReadsBack(new Due(new(2026, 2, 1))) && ReadsBack(new Opens(new TimeOnly(18, 30).Add(new(1)))) && ReadsBack(new Took(new(1, 2, 3, 4, 5))) && ReadsBack(new Sent(Noon.UtcDateTime.AddTicks(1))) && Sent.Parse(\"2026-02-01T04:05:06Z\", null).Value.Kind == DateTimeKind.Utc)")]
+    [InlineData("Everywhere(() => $\"{new Cost(1234.5m)}|{new Cost(1234.5m):0.0}|{new Rate(1.5m)}|{new Due(new(2026, 2, 1)):yyyy}\" == \"1,234.50|1234.5|1.5|2026\" && string.Format(\"{0}|{1}\", new Rate(1.5m), new Due(new(2026, 2, 1))) == \"1.5|2026-02-01\" && new System.Text.StringBuilder().Append($\"{new Rate(1.5m)}\").AppendFormat(\"{0}\", new Rate(1.5m)).ToString() == \"1.51.5\" && string.Concat(new Rate(1.5m), \"\", new Rate(2.5m)) == \"1.52.5\")")]
+    [InlineData("Everywhere(() => new Slashed(new(2026, 2, 1)).ToString() == \"01/02/2026\" && !Slashed.TryParse(\"1.2.2026\", null, out _) && !Slashed.TryParse(\"1/2/2026\", null, out _) && Slashed.Parse(\"2026-02-01\", null).Value.Month == 2)")]
+    [InlineData("Everywhere(() => Json(new Rate(1.5m)) == \"1.5\" && Json(new Due(new(2026, 2, 1))) == \"\\\"2026-02-01\\\"\" && KeyIsValue(new Due(new(2026, 2, 1))) && KeyIsValue(new Sent(Noon.UtcDateTime.AddTicks(1))) && KeyIsValue(new Opens(new(18, 30, 5))) && KeyIsValue(new Took(new(1, 2, 3, 4, 5))) && JsonSerializer.Serialize(new Dictionary<Rate, int> { [new(1.5m)] = 1 }) == \"{\\\"1.5\\\":1}\")")]
+    [InlineData("new Rate(1.5m).ToString(null, German) == \"1,5\" && Rate.Parse(\"1,5\", German).Value == 1.5m && string.Create(German, $\"{new Cost(1234.5m)}|{new Due(new(2026, 2, 1))}|{new Opens(new(18, 30, 5))}|{new GermanDay(new(2026, 2, 1))}\") == \"1.234,50|01.02.2026|18:30|01.02.2026\" && Due.Parse(\"01.02.2026\", German).Value.Month == 2 && Slashed.Parse(\"01.02.2026\", German).Value.Month == 2")]
+    [InlineData("new Due(new(2026, 2, 1)).ToString(null, new System.Globalization.CultureInfo(\"th-TH\")) == new DateOnly(2026, 2, 1).ToString(new System.Globalization.CultureInfo(\"th-TH\")) && new Due(new(2026, 2, 1)).ToString(\"yyyy\", new System.Globalization.CultureInfo(\"th-TH\")) == \"2569\"")]
+    // Whoever passes the invariant culture wants the same text as without one.
+    [InlineData("string.Create(System.Globalization.CultureInfo.InvariantCulture, $\"{new Due(new(2026, 2, 1))}|{new Sent(Noon.UtcDateTime)}|{new Rate(1.5m)}\") == \"2026-02-01|2026-02-01T12:00:00.0000000Z|1.5\"")]
     [InlineData("JsonSerializer.Serialize(new Dictionary<Swapped, int> { [new(new(2026, 2, 1))] = 1 }) is var keys && keys == \"{\\\"2026-02-01\\\":1}\" && Read<Dictionary<Swapped, int>>(keys).ContainsKey(new(new(2026, 2, 1))) && Read<Swapped>(\"\\\"2026-02-01\\\"\").Value.Month == 2")]
     [InlineData("!Grade.TryCreate(6, out _) && Grade.TryCreate(5, out _) && Grade.TryCreate(0, out _) && Message<ArgumentException>(() => new Grade(6)).StartsWith(\"Must be at least 0 and less than 6.\")")]
     [InlineData("!Below.TryCreate(1, out _) && Below.TryCreate(0.99, out _) && Below.TryCreate(0, out _) && Message<ArgumentException>(() => new Below(1)).StartsWith(\"Must be at least 0 and less than 1.\")")]
@@ -418,6 +429,11 @@ public class ValueChecksTests
         [Thing, Format("F2")] readonly partial record struct Fixed(System.Int128 Value);
         [Thing, Format("C")] readonly partial record struct Money2(decimal Value);
         [Thing, Format("D5")] readonly partial record struct Padded(ushort Value);
+        [Thing, Format("dd/MM/yyyy")] readonly partial record struct Slashed(DateOnly Value);
+        [Thing] readonly partial record struct Due(DateOnly Value);
+        [Thing] readonly partial record struct Sent(DateTime Value);
+        [Thing] readonly partial record struct Opens(TimeOnly Value);
+        [Thing] readonly partial record struct Took(TimeSpan Value);
         [Thing, Format("mm\\:ss")] readonly partial record struct Lap(TimeSpan Value);
         [Thing, Range("points", 0, 6)] readonly partial record struct Grade(int Value);
         [Thing, Range(0.0, 1.0, MaximumIsExclusive = true)] readonly partial record struct Below(double Value);
@@ -555,6 +571,17 @@ public class ValueChecksTests
                 }
 
                 static DateTimeOffset Noon => new(2026, 2, 1, 12, 0, 0, TimeSpan.Zero);
+                // However it is turned into text without a provider.
+                static bool ReadsBack<T>(T value) where T : ISpanFormattable, IUtf8SpanFormattable, IParsable<T>, IUtf8SpanParsable<T>
+                {
+                    var text = value.ToString()!;
+                    Span<byte> bytes = new byte[400];
+                    return $"{value}" == text && string.Format("{0}", value) == text && value.ToString(null, null) == text && T.Parse(text, null).Equals(value)
+                        && value.TryFormat(bytes, out var length, default, null) && T.Parse(bytes[..length], null).Equals(value);
+                }
+
+                static readonly System.Globalization.CultureInfo German = new("de-DE");
+                static bool Everywhere(Func<bool> isTrue) => InCulture("", isTrue) && InCulture("de-DE", isTrue) && InCulture("th-TH", isTrue) && InCulture("sv-SE", isTrue);
                 static bool InCulture(string name, Func<bool> isTrue)
                 {
                     var before = System.Globalization.CultureInfo.CurrentCulture;

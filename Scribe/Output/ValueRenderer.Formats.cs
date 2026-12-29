@@ -37,7 +37,7 @@ internal sealed partial class ValueRenderer
                 """ "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", "yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd" """),
         };
         var ownStyles = WritesUtc ? $"{TimeStyles}.AssumeUniversal | {TimeStyles}.AdjustToUniversal, " : styles;
-        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, provider ?? {Invariant}, {ownStyles}out var value)"
+        return $"({_value.Type}.TryParseExact({text}, {_check!.Format}, {ProviderOrInvariant}, {ownStyles}out var value)"
             + $" || {_value.Type}.TryParseExact({text}, new[] {{{iso}}}, {Invariant}, {styles}out value)"
             // The format "c" has negative ones too, but reads "5:30" as hours and minutes.
             + (_value.Type == "global::System.TimeSpan"
@@ -66,7 +66,7 @@ internal sealed partial class ValueRenderer
         var kind = isStandard ? char.ToUpperInvariant(format[0]) : '\0';
         if (!IsWholeNumber && (kind == 'P' || (!isStandard && HasPercent(format))))
         {
-            return Helper("TryParsePercent", _value.Type, helper == "TryParseSpan" ? text + ".ToString()" : text, provider: $"provider ?? {Invariant}");
+            return Helper("TryParsePercent", _value.Type, helper == "TryParseSpan" ? text + ".ToString()" : text);
         }
 
         var styles = kind switch
@@ -84,7 +84,7 @@ internal sealed partial class ValueRenderer
                 + (format.Contains('.') ? $" | {NumberStyles}.AllowDecimalPoint" : "")
                 + (format.Contains('E') || format.Contains('e') ? $" | {NumberStyles}.AllowExponent" : ""),
         };
-        return $"{_value.Type}.TryParse({text}, {styles}, provider ?? {Invariant}, out var value)";
+        return $"{_value.Type}.TryParse({text}, {styles}, {ProviderOrInvariant}, out var value)";
     }
 
     // What TryParse without styles accepts.
