@@ -13,7 +13,11 @@ internal static class SymbolNames
     public static string InCode(ISymbol symbol) =>
         symbol is ITypeSymbol
             ? symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            : symbol.ToDisplayString();
+            : Display(symbol);
+
+    // The full name of an assembly has its version in it.
+    private static string Display(ISymbol symbol) =>
+        symbol is IAssemblySymbol ? symbol.Name : symbol.ToDisplayString();
 
     /// <summary>
     ///     The full name with only characters that <c>AddSource</c> accepts. Type parameters and parameters
@@ -43,7 +47,7 @@ internal static class SymbolNames
             .SelectMany(static alike => alike), StringComparer.Ordinal);
 
     private static string InFileName(ISymbol symbol) =>
-        string.Concat(symbol.ToDisplayString().Where(static c => c != '@').Select(static c => c switch
+        string.Concat(Display(symbol).Where(static c => c != '@').Select(static c => c switch
         {
             '<' => '{',
             '>' => '}',

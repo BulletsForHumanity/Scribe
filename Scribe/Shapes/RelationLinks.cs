@@ -60,6 +60,18 @@ internal sealed class RelationLinks
 
     public TypeShape Target { get; }
 
+    /// <summary>Whether a path leads to every base class and interface, so also to <c>object</c>.</summary>
+    public bool LeadsToAllBases => _paths.Any(static path => path.IsAnyBaseType);
+
+    /// <summary>
+    ///     <see cref="Source"/>, without what surely has no link. A generator looks at far fewer types
+    ///     with it.
+    /// </summary>
+    public Shape Candidates =>
+        Through is null && Source is TypeShape types && _paths.All(static path => path.IsAnyBaseType)
+            ? types.InheritingFrom(Target)
+            : Source;
+
     public RelationLinks Where(Func<ISymbol, INamedTypeSymbol, bool> predicate) =>
         new(Source, Through, Target, _paths, _where is null
             ? predicate
@@ -187,20 +199,23 @@ internal sealed class RelationIndex
         }
 
         var sources = new List<ISymbol>();
-        Collect(_types);
+        Collect(source is AssemblyDefinition ? [_compilation.Assembly] : _types.SelectMany(source.SymbolsOf));
         if (source.IncludesReferences)
         {
-            ReferencedTypes.Visit(_compilation, source.FilterTypes, type => Collect([type]), ct);
+            Collect(source.CandidatesInReferences(_compilation, ct));
         }
 
         return sources;
 
-        void Collect(IEnumerable<INamedTypeSymbol> types)
+        void Collect(IEnumerable<ISymbol> candidates)
         {
-            foreach (var type in types)
+            foreach (var symbol in candidates)
             {
                 ct.ThrowIfCancellationRequested();
-                sources.AddRange(source.SymbolsOf(type).Where(symbol => source.AppliesTo(symbol, _compilation)));
+                if (source.AppliesTo(symbol, _compilation))
+                {
+                    sources.Add(symbol);
+                }
             }
         }
     }

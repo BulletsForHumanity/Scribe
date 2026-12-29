@@ -50,6 +50,7 @@ Everything in the `Scribe` package is in the namespace `Scribe`.
 | `Stencil.Calls()`, `Creations()`, `Reads()`, `Throws()` and others | Code inside methods, see [What code does](#what-code-does) |
 | `Stencil.TypeUses()` | Every place that names a type, see [Where a type is named](#where-a-type-is-named) |
 | `Stencil.Attribute(name)` | One attribute, see [Attributes](#attributes) |
+| `Stencil.Assembly()` | The project itself, see [Attributes on the project](#attributes-on-the-project) |
 
 A shape looks at the project that is being compiled. `IncludingReferences()` adds the projects and packages it references. Only generators use that: an analyzer never reports on code that is already compiled.
 
@@ -59,14 +60,27 @@ A shape looks at the project that is being compiled. `IncludingReferences()` add
 
 | On | Filters |
 | --- | --- |
-| Everything | `WithAttribute`, `Named`, `InNamespace`, `Matching`, `Having` |
-| Types | `Implementing`, `DerivedFrom`, `OfKind`, `Concrete`, `NestedIn`, `MatchingAnyOf` |
+| Every type and member | `WithAttribute`, `Named`, `InNamespace`, `Matching`, `Having` |
+| Types | `Implementing`, `DerivedFrom`, `InheritingFrom`, `OfKind`, `Concrete`, `NestedIn`, `MatchingAnyOf` |
 | Members | `DeclaredIn`, `Static`, `Instance`, `Overriding`, `WithVisibility` |
 | Methods, and what has a type | `Returning`, `OfType` |
+| The project | `WithAttribute`, `Matching`, `Having` |
 
 `Named` and `InNamespace` take a regular expression. `Matching` takes any condition you write yourself.
 
 Types are named by their metadata name: `Shop.Widget`, ``Shop.Handler`1`` for a generic type, and `Shop.Outer+Inner` for a nested one.
+
+`Implementing` and `DerivedFrom` need the name of the base type. When you only know what it looks like, such as the attribute that your users put on it, describe it with a shape:
+
+```csharp
+private static readonly TypeShape s_polymorphic =
+    Stencil.Types().WithAttribute("Shop.PolymorphicAttribute").CalledA("polymorphic type");
+
+public static readonly TypeShape Subtype =
+    Stencil.Types().InheritingFrom(s_polymorphic).Concrete().MustBeSealed("SHOP1023");
+```
+
+`InheritingFrom` covers classes and interfaces, and every type further down. To know which base type it was, see [Subtypes of a marked type](#subtypes-of-a-marked-type).
 
 Put the kind of type in a rule, not in a filter. `OfKind(TypeKinds.Record)` skips a class that implements `IEvent`, so nobody hears about the mistake. `MustBeRecord()` reports it:
 
@@ -237,6 +251,19 @@ public static readonly TypeShape Table =
 
 `WithAttribute(s_table)` uses it as a filter and checks the arguments too. The rules about arguments point at the argument.
 
+### Attributes on the project
+
+Some libraries are set up with an attribute on the whole project, such as `[assembly: GenerateConverters(Namespace = "Shop.Json")]`. `Stencil.Assembly()` matches the project when it has the attribute:
+
+```csharp
+private static readonly AttributeShape s_converters =
+    Stencil.Attribute("Shop.GenerateConvertersAttribute").ArgumentMustMatch("Namespace", @"^\w+(\.\w+)*$", "SHOP1024");
+
+public static readonly AssemblyShape Converters = Stencil.Assembly().WithAttribute(s_converters);
+```
+
+`Check` and `CheckEach` add rules of your own. They report at the attribute. Without `WithAttribute`, there is no place in a file to point at, so the diagnostic belongs to the project. For a generator, see [Settings from the project](#settings-from-the-project).
+
 ---
 
 ## Relations
@@ -267,6 +294,23 @@ public static readonly Relation HandlerPlacement =
 | `MustNotLoop()` | The links never lead back to the start |
 | `MustBeNamed(target => …)` | The name follows from the target |
 | `Check((source, target) => …)` | Your own condition for the two |
+
+`via.AnyBaseType()` links a type to every base class and interface that matches the target, however far up.
+
+`Stencil.Assembly()` can be the source too, for an attribute such as `[assembly: Register(typeof(Order))]`. Give it a name, so that messages say what is missing:
+
+```csharp
+private static readonly TypeShape s_service = Stencil.Types().Implementing("Shop.IService").CalledA("service");
+
+public static readonly Relation Registers =
+    Stencil.Assembly().CalledA("registration")
+        .RelatedTo(s_service, via => via.Attribute("Shop.RegisterAttribute").Argument(0))
+        .MustNotRepeat("SHOP1025");
+
+public static readonly TypeShape Service = s_service.MustHaveExactly(1, Registers, "SHOP1026");
+```
+
+The project is one source, however many attributes it has. So `MustHaveExactly(1, Registers)` finds a service that isn't registered, and `MustNotRepeat` one that is registered twice.
 
 `Through` is for a link that starts at a member. Here an event names the aggregate that applies it, and a method of that aggregate has to name the event:
 
@@ -409,7 +453,8 @@ public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Event, ShopRules.Command, ShopRules.ImmutableEvent, ShopRules.Query, ShopRules.Handler, ShopRules.Applies,
     ShopRules.Aggregate, ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy,
     ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes,
-    ShopRules.OldList, ShopRules.NestedTask);
+    ShopRules.OldList, ShopRules.NestedTask, ShopRules.Subtype, ShopRules.Converters,
+    ShopRules.Registers, ShopRules.Service);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
@@ -476,6 +521,66 @@ public sealed class StrictEventGenerator : IIncrementalGenerator
 }
 ```
 
+### Subtypes of a marked type
+
+A generator for `[Polymorphic]` needs every subtype of each marked type. A relation gives you the pairs, and you group them:
+
+```csharp
+public sealed record SubtypeModel(string Base, string Name);
+
+[Generator(LanguageNames.CSharp)]
+public sealed class SubtypeGenerator : IIncrementalGenerator
+{
+    private static readonly Relation s_subtypes = Stencil.Types().Concrete().RelatedTo(
+        Stencil.Types().WithAttribute("Shop.PolymorphicAttribute"), via => via.AnyBaseType());
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(
+            s_subtypes.ToProvider(context, static (type, marked) => new SubtypeModel(marked.Name, type.Name))
+                .Collect()
+                .SelectMany(static (pairs, _) => pairs
+                    .GroupBy(static pair => pair.Base, static pair => pair.Name)
+                    .Select(static types => (Base: types.Key, Names: EquatableArray.From(types)))),
+            static (output, found) =>
+                output.AddSource(found.Base + ".Subtypes.g.cs", $"// {string.Join(", ", found.Names)}"));
+}
+```
+
+- **Only what changed is written again.** After grouping, each marked type has a value of its own. A new subtype changes one file.
+- **A type with two marked base types** is in two pairs. To forbid that, count: `MustHaveAtMost(1, s_subtypes)`.
+- **A generic base** is one target, `Handler<T>`, also when a type implements both `Handler<A>` and `Handler<B>`. Which ones it implements is in the subtype's own `AllInterfaces` and `BaseType`.
+- **A marked type without subtypes** is in no pair. When you need those too, select them with a shape of their own.
+- **`IncludingReferences()`** on the first shape adds subtypes from referenced projects. Marked types in references are always found.
+
+### Settings from the project
+
+`Select` works on `Stencil.Assembly()` as well. `ToCollectedProvider` then has one model, or none when the project doesn't have the attribute. `Combine` puts it next to the matches of another shape:
+
+```csharp
+public sealed record ConverterSettings(string Namespace);
+
+[Generator(LanguageNames.CSharp)]
+public sealed class ConverterGenerator : IIncrementalGenerator
+{
+    private static readonly Shape<ConverterSettings> s_settings =
+        Stencil.Assembly().WithAttribute("Shop.GenerateConvertersAttribute")
+            .Select<ConverterSettings>(static project => new ConverterSettings(project.Attribute.Named("Namespace", project.Name)!));
+
+    private static readonly Shape<string> s_keys =
+        Stencil.Types().Implementing("Shop.IKey").IncludingReferences().Select<string>(static found => found.Fqn);
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(
+            s_settings.ToProvider(context).Combine(s_keys.ToCollectedProvider(context)),
+            static (output, found) => output.AddSource(
+                "Converters.g.cs", $"// {found.Left.Namespace}: {string.Join(", ", found.Right)}"));
+}
+```
+
+Starting from the settings writes one file, and nothing without the attribute. To write one file for each key, start from the keys: `s_keys.ToProvider(context).Combine(s_settings.ToCollectedProvider(context))`.
+
+When an attribute can be there several times, `Attribute` reads the first one. All of them are in `project.Symbol.GetAttributes()`. To only ask whether an attribute is there, use [`Condition.AssemblyHas`](writing-generators.md#output-that-depends-on-the-project).
+
 ### From calls
 
 A generator can also start from calls, for example to write down every route that an app registers:
@@ -500,7 +605,7 @@ Always add `Named`. The meaning of a call can depend on any file, so Scribe has 
 
 ### Speed
 
-`WithAttribute` is the fastest filter, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. A shape with neither looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
+`WithAttribute` is the fastest filter, because Roslyn has an index of attributes. For `Implementing` and `DerivedFrom`, Scribe first compares names in the source and looks up only the likely types. `InheritingFrom` and `AnyBaseType` do the same, when the shape of the base has one of these filters. A shape without any of them looks at every type after every edit. More in [Keeping It Fast](writing-generators.md#keeping-it-fast).
 
 For code that goes into a method the user marked, for output that depends on a package or a project setting, and for ready-made parsing, comparison and JSON, see [Writing Generators](writing-generators.md#filling-a-marked-method).
 

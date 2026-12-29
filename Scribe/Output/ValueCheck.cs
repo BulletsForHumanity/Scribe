@@ -65,6 +65,9 @@ internal sealed record TypeCheck(
 // UnderlyingType: the type without the ? of a nullable struct or class.
 // IsObject: null is possible, but refused.
 // AllowsNull: null is fine and isn't checked further.
+// IsRequiredInJson: the default is fine, but only when somebody sent it.
+// JsonDefault: what the user wrote as the parameter's default, as code, or null when that is the default of the type
+// anyway. It is the value when JSON has none.
 // Attributes: the ones that the user put on the property, which C# drops when the property is generated.
 // Conditions: what is wrong when the first is true, and the message as code. They read the variable 'checking'.
 // JsonIgnore: the number of the JsonIgnoreCondition that the user put on the property, or null.
@@ -87,6 +90,8 @@ internal sealed record ValueCheck(
     bool AllowsEmpty,
     bool AllowsWhiteSpace,
     bool AllowsDefault,
+    bool IsRequiredInJson,
+    string? JsonDefault,
     EquatableArray<(string Condition, string Message)> Conditions,
     (string Single, string Pair)? Characters,
     string? Pattern,
@@ -145,7 +150,7 @@ internal sealed class ValueCheckReader(
     {
         foreach (var name in new[]
         {
-            names.Length, names.Range, names.Pattern, names.Characters, names.DisableTrim, names.AllowEmpty, names.AllowWhiteSpace, names.Format,
+            names.Length, names.Range, names.Min, names.Max, names.Pattern, names.Characters, names.DisableTrim, names.AllowEmpty, names.AllowWhiteSpace, names.Format,
             names.Order,
         })
         {
@@ -204,14 +209,20 @@ internal sealed class ValueCheckReader(
         var underlying = Underlying(property.Type);
         var isNullableStruct = !SymbolEqualityComparer.Default.Equals(underlying, property.Type);
         var allowsNull = isNullableStruct || (property.Type.IsReferenceType && property.NullableAnnotation == NullableAnnotation.Annotated);
+        var allowsDefault = Find(names.AllowDefault) is not null;
         var conditions = new List<(string, string)>();
-        var range = Find(names.Range);
+        var limits = Limits.From(Find, names, reason => Refuse(problems, reason));
         (string, string)? characters = null;
         string? pattern = null;
 
-        if (range is not null)
+        if (limits is { } range)
         {
             ReadRange(range);
+        }
+
+        if (names.RefuseUnknownEnums && underlying is INamedTypeSymbol { TypeKind: TypeKind.Enum } known)
+        {
+            ReadEnum(known);
         }
 
         if (Text(names.Length) is { } length)
@@ -236,7 +247,6 @@ internal sealed class ValueCheckReader(
             ValueCheckReader.Refuse(problems, $"'{method}' is always generated. Use a rule or a normalizing method to change what it does", written);
         }
 
-        var allowsDefault = Find(names.AllowDefault) is not null;
         var order = Find(names.Order);
         return new ValueCheck(
             method,
@@ -256,7 +266,12 @@ internal sealed class ValueCheckReader(
             member.IsText && Find(names.DisableTrim) is null,
             Find(names.AllowEmpty) is not null || (member.IsText && allowsDefault),
             Find(names.AllowWhiteSpace) is not null,
-            allowsDefault || isNullableStruct || range is not null || HasMeaningfulDefault(underlying, names),
+            allowsDefault || isNullableStruct || limits is not null || HasMeaningfulDefault(underlying, names),
+            names.RefuseMissingJson && !allowsNull && !allowsDefault && !underlying.IsReferenceType && !AllowsItsDefault(underlying, names)
+                && !parameter.HasExplicitDefaultValue && (limits is not null || HasMeaningfulDefault(underlying, names)),
+            parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is { } preset
+                && (isNullableStruct || preset is string || !preset.Equals(Convert.ChangeType(0, preset.GetType(), CultureInfo.InvariantCulture)))
+                ? Code(preset, underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)) : null,
             EquatableArray.From(conditions),
             characters,
             pattern,
@@ -302,9 +317,14 @@ internal sealed class ValueCheckReader(
 
         void ReadLength(AttributeData attribute)
         {
-            var (min, max, _, _) = Bounds(attribute);
-            var least = min is int from and > 0 ? from : (int?)null;
-            var most = max is int to and < int.MaxValue ? to : (int?)null;
+            var (min, max) = (Limit.Of(attribute, "min"), Limit.Of(attribute, "max"));
+            if (min is null && max is null)
+            {
+                Refuse(problems, Limits.Missing(attribute));
+            }
+
+            var least = min?.Number is int from and > 0 ? from : (int?)null;
+            var most = max?.Number is int to and < int.MaxValue ? to : (int?)null;
             if (least > most)
             {
                 Refuse(problems, "the length allows no text");
@@ -330,13 +350,18 @@ internal sealed class ValueCheckReader(
             static string Characters(int? count) => Number(count) + (count == 1 ? " character" : " characters");
         }
 
-        void ReadRange(AttributeData attribute)
+        void ReadRange(Limits range)
         {
-            var (min, max, overMin, underMax) = Bounds(attribute);
+            var (min, max) = (range.Min?.Number, range.Max?.Number);
+            var (overMin, underMax) = (range.Min?.IsExclusive == true, range.Max?.IsExclusive == true);
             var number = underlying.SpecialType;
             if (number is < SpecialType.System_SByte or > SpecialType.System_Double)
             {
-                Refuse(problems, $"[{MetadataName.ShortAttribute(names.Range!)}] is only for numbers");
+                foreach (var name in new[] { names.Range, names.Min, names.Max }.Where(name => Find(name) is not null))
+                {
+                    Refuse(problems, $"[{MetadataName.ShortAttribute(name!)}] is only for numbers");
+                }
+
                 return;
             }
 
@@ -381,18 +406,33 @@ internal sealed class ValueCheckReader(
             }
         }
 
-        (object? Min, object? Max, bool OverMin, bool UnderMax) Bounds(AttributeData attribute)
+        // Not with Enum.IsDefined, which uses reflection. An enum without members only gives a number a type.
+        void ReadEnum(INamedTypeSymbol known)
         {
-            var bounds = Arguments(attribute)
-                .Where(static argument => argument.Value is not (null or string or bool or char)).ToArray();
-            var min = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase));
-            var max = bounds.FirstOrDefault(static argument => argument.Name.StartsWith("max", StringComparison.OrdinalIgnoreCase));
-            if (min.Value is null && max.Value is null)
+            var name = known.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var fields = known.GetMembers().OfType<IFieldSymbol>().Where(static field => field.HasConstantValue)
+                .GroupBy(static field => field.ConstantValue).Select(static same => same.First()).ToArray();
+            if (fields.Length == 0)
             {
-                Refuse(problems, $"[{MetadataName.ShortAttribute(MetadataName.Of(attribute.AttributeClass!))}] needs a number whose name starts with 'min' or 'max'");
+                return;
             }
 
-            return (min.Value, max.Value, IsExclusive(min.Name), IsExclusive(max.Name));
+            var members = fields.Select(InCode).ToList();
+            var isFlags = known.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == "System.FlagsAttribute");
+            if (!isFlags && (allowsDefault || AllowsItsDefault(known, names)) && !HasZero(known))
+            {
+                members.Add($"default({name})");
+            }
+
+            conditions.Add((
+                isFlags ? $"(checking & ~({string.Join(" | ", members)})) != 0" : $"checking is not ({string.Join(" or ", members)})",
+                Quote($"Must be a known {known.Name}.")));
+
+            // The compiler warns about using a member that is obsolete or experimental, but not about its number.
+            string InCode(IFieldSymbol field) =>
+                field.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name is "ObsoleteAttribute" or "ExperimentalAttribute")
+                    ? $"({name})({Number(field.ConstantValue)})"
+                    : $"{name}.{ValueCheckReader.InCode(field.Name)}";
         }
 
         string? ReadPattern(AttributeData attribute)
@@ -473,9 +513,14 @@ internal sealed class ValueCheckReader(
     // False is an answer, and so is an enum's member for 0. A type that allows its default says so itself.
     private static bool HasMeaningfulDefault(ITypeSymbol value, ValueChecks names) =>
         value.SpecialType == SpecialType.System_Boolean
-        || (value.TypeKind == TypeKind.Enum && value.GetMembers().OfType<IFieldSymbol>()
-            .Any(static field => field.HasConstantValue && Convert.ToDecimal(field.ConstantValue, CultureInfo.InvariantCulture) == 0))
-        || (names.AllowDefault is { } name && AttributeSchema.Has(value, name));
+        || (value.TypeKind == TypeKind.Enum && HasZero(value))
+        || AllowsItsDefault(value, names);
+
+    private static bool HasZero(ITypeSymbol type) => type.GetMembers().OfType<IFieldSymbol>()
+        .Any(static field => field.HasConstantValue && Convert.ToDecimal(field.ConstantValue, CultureInfo.InvariantCulture) == 0);
+
+    private static bool AllowsItsDefault(ITypeSymbol value, ValueChecks names) =>
+        names.AllowDefault is { } name && AttributeSchema.Has(value, name);
 
     /// <summary>Whether the default of a struct with this one value would pass, apart from the user's rules.</summary>
     internal static bool AcceptsDefault(INamedTypeSymbol type, IParameterSymbol value, ValueChecks names)
@@ -488,11 +533,10 @@ internal sealed class ValueCheckReader(
             return true;
         }
 
-        return Find(names.Range) is { } range
-            && Arguments(range).Where(static argument => argument.Value is not (null or string or bool or char)).ToArray() is { Length: > 0 } bounds
-            && bounds.All(static bound => Convert.ToDouble(bound.Value, CultureInfo.InvariantCulture) is var number
-                && ((number == 0 && !IsExclusive(bound.Name))
-                    || (bound.Name.StartsWith("min", StringComparison.OrdinalIgnoreCase) ? number < 0 : number > 0)));
+        return Limits.From(Find, names, static _ => { }) is { } limits
+            && (limits.Min ?? limits.Max) is not null
+            && (limits.Min is not { } min || Compare(0, min.Number) is var over && (over > 0 || (over == 0 && !min.IsExclusive)))
+            && (limits.Max is not { } max || Compare(0, max.Number) is var under && (under < 0 || (under == 0 && !max.IsExclusive)));
     }
 
     /// <summary>The condition of <c>[JsonIgnore]</c>, or <see langword="null"/> when there is no such attribute.</summary>
@@ -532,7 +576,86 @@ internal sealed class ValueCheckReader(
         }
     }
 
-    private static bool IsExclusive(string? name) => name?.EndsWith("exclusive", StringComparison.OrdinalIgnoreCase) == true;
+    /// <summary>The smallest or the largest number.</summary>
+    private readonly record struct Limit(object Number, bool IsExclusive)
+    {
+        /// <summary>
+        ///     Reads the first number whose name starts with <paramref name="side"/>. Its own name can say that it is
+        ///     left out, as in <c>maxExclusive</c>, or an option can, as in <c>MaximumIsExclusive = true</c>. Such a
+        ///     name can have the side anywhere, as in <c>ExclusiveMaximum</c>.
+        /// </summary>
+        public static Limit? Of(AttributeData attribute, string side)
+        {
+            var arguments = Arguments(attribute).Where(argument =>
+                argument.Name.StartsWith(side, StringComparison.OrdinalIgnoreCase)
+                || (SaysExclusive(argument.Name) && Has(argument.Name, side))).ToArray();
+            var number = arguments.FirstOrDefault(static argument => argument.Value is not (null or string or bool or char));
+            return number.Value is null ? null : new Limit(number.Value, arguments.Any(argument =>
+                SaysExclusive(argument.Name) && (argument.Value is true || argument.Name == number.Name)));
+        }
+
+        /// <summary>An option such as <c>Exclusive = true</c>, which could be about either limit.</summary>
+        public static string? Unclear(AttributeData attribute) => Arguments(attribute).FirstOrDefault(static argument =>
+            argument.Value is true && SaysExclusive(argument.Name) && !Has(argument.Name, "min") && !Has(argument.Name, "max")).Name;
+
+        private static bool SaysExclusive(string name) => Has(name, "exclusive");
+
+        private static bool Has(string name, string part) => name.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>What the attributes for a range, a minimum and a maximum say together.</summary>
+    private readonly record struct Limits(Limit? Min, Limit? Max)
+    {
+        /// <summary>Reads them, or returns <see langword="null"/> when there is no such attribute.</summary>
+        public static Limits? From(Func<string?, AttributeData?> find, ValueChecks names, Action<string> refuse)
+        {
+            var range = find(names.Range);
+            var (smallest, largest) = (find(names.Min), find(names.Max));
+            if (range is null && smallest is null && largest is null)
+            {
+                return null;
+            }
+
+            var min = range is null ? null : Limit.Of(range, "min");
+            var max = range is null ? null : Limit.Of(range, "max");
+            if (range is not null && min is null && max is null)
+            {
+                refuse(Missing(range));
+            }
+
+            if (range is not null && Limit.Unclear(range) is { } option)
+            {
+                refuse($"'{option}' of [{NameOf(range)}] needs 'min' or 'max' in its name, to say which number it leaves out");
+            }
+
+            return new Limits(Add(min, smallest, "smallest"), Add(max, largest, "largest"));
+
+            Limit? Add(Limit? limit, AttributeData? attribute, string which)
+            {
+                if (attribute is null)
+                {
+                    return limit;
+                }
+
+                var own = Limit.Of(attribute, "");
+                if (own is null)
+                {
+                    refuse($"[{NameOf(attribute)}] needs a number");
+                }
+                else if (limit is not null)
+                {
+                    refuse($"[{NameOf(range!)}] and [{NameOf(attribute)}] both give the {which} number");
+                }
+
+                return limit ?? own;
+            }
+        }
+
+        public static string Missing(AttributeData attribute) =>
+            $"[{NameOf(attribute)}] needs a number whose name starts with 'min' or 'max'";
+
+        private static string NameOf(AttributeData attribute) => MetadataName.ShortAttribute(MetadataName.Of(attribute.AttributeClass!));
+    }
 
     private static ITypeSymbol Underlying(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
@@ -607,16 +730,23 @@ internal sealed class ValueCheckReader(
         {
             TypedConstantKind.Array => $"new {type} {{ {string.Join(", ", constant.Values.Select(Code))} }}",
             TypedConstantKind.Type => $"typeof({((ITypeSymbol)constant.Value!).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})",
-            _ => constant.Value switch
-            {
-                string or char or bool => SymbolDisplay.FormatPrimitive(constant.Value, quoteStrings: true, useHexadecimalNumbers: false)!,
-                double real when double.IsNaN(real) || double.IsInfinity(real) => "double." + NameOf(real),
-                float real when float.IsNaN(real) || float.IsInfinity(real) => "float." + NameOf(real),
-                double real => Number(real) + "d",
-                float real => Number(real) + "f",
-                int number when constant.Kind == TypedConstantKind.Primitive => Number(number),
-                var number => $"({type})({Number(number)})",
-            },
+            _ => Code(constant.Value!, type),
+        };
+    }
+
+    // The type is an enum's, when the number is one of its members.
+    private static string Code(object value, string type)
+    {
+        return value switch
+        {
+            string or char or bool => SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)!,
+            double real when double.IsNaN(real) || double.IsInfinity(real) => "double." + NameOf(real),
+            float real when float.IsNaN(real) || float.IsInfinity(real) => "float." + NameOf(real),
+            double real => Number(real) + "d",
+            float real => Number(real) + "f",
+            decimal real => Number(real) + "m",
+            int number when type == "int" => Number(number),
+            _ => $"({type})({Number(value)})",
         };
 
         static string NameOf(double real) => double.IsNaN(real) ? "NaN" : real > 0 ? "PositiveInfinity" : "NegativeInfinity";

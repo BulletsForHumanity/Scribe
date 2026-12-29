@@ -108,7 +108,7 @@ public sealed class WidgetGenerator : IIncrementalGenerator
 
 The editor runs generators again as code changes, so a slow one is felt while typing. Three things decide how fast yours is.
 
-**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes, so a transform of your own looks at every type in the project after every edit. A shape with `Implementing` or `DerivedFrom` compares names in the source first and looks up only the likely types.
+**Find types by attribute.** Roslyn keeps an index of attributes, which `ForAttributeWithMetadataName` and a shape's `WithAttribute` use. There is no index for interfaces or base classes, so a transform of your own looks at every type in the project after every edit. A shape with `Implementing`, `DerivedFrom` or `InheritingFrom` compares names in the source first and looks up only the likely types.
 
 **Return models that compare by value.** Roslyn compares the new model with the last one and stops when they are equal. Two mistakes make every comparison fail, and nothing visibly breaks, so Scribe reports them:
 
@@ -359,7 +359,7 @@ context.RegisterSourceOutput(
 | `AssemblyReferenced(name)` | The project references the assembly, directly or through a package |
 | `TypeExists(name)` | The project or a reference has the type |
 | `ProjectProperty(name)` | The project file sets the property to anything but `false`. [`ScribeProjectProperty`](project-setup.md#settings) makes it readable |
-| `AssemblyHas(attribute)` | The project has the assembly attribute |
+| `AssemblyHas(attribute)` | The project has the assembly attribute. To read its arguments, see [Settings from the project](dsl.md#settings-from-the-project) |
 | `Any(shape)` | The project has a match of the shape |
 
 Combine them with `&`, `|` and `!`. To tell the user why something is missing, use `context.ReportUnless(signalR, "SHOP010", "Hubs need SignalR", "Reference Microsoft.AspNetCore.SignalR.Core to get hubs")`.
@@ -467,7 +467,7 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 1. `null` is refused, and text is trimmed.
 2. Empty text and the default of a struct, such as 0 or `Guid.Empty`, are refused. This happens again after the next step. `bool` can be `false`, and an enum can be 0 when it has a member for it.
 3. The methods marked with `Normalize` change the value, in the order they are declared.
-4. The attributes for the length, range, characters and pattern. The pattern comes last, and only when the others found nothing.
+4. The attributes for the length, range, characters and pattern, and whether an enum has such a member. The pattern comes last, and only when the others found nothing.
 5. The methods marked with `Rule`.
 
 | Name in `ValueChecks` | What the attribute does | Arguments it needs |
@@ -477,7 +477,8 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `Length` | Limits the length of text | Names that start with `min` or `max`, such as `MaxLength` |
 | `Invariant` | Marks a method that checks several values together, see below | |
 | `Order` | Marks the values that decide the order, see below | The first whole number, and `descending` |
-| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive` leaves out the end itself |
+| `Range` | Limits a number. Both ends are allowed, and so is 0 when it is in the range. With `maxExclusive`, `int.MaxValue + 1L` allows every number up to the largest `int` | Names that start with `min` or `max`. A name like `maxExclusive`, or an option like `MaximumIsExclusive = true` or `ExclusiveMaximum = true`, leaves out the end itself |
+| `Min`, `Max` | One end each, for attributes such as `[Min(1)]` and `[Max(100)]`. They work like `Range`, alone or together: `[Min(1)]` refuses 0, and `[Max(100)]` allows 0 and everything below. If two attributes give the same end, the user gets `SCRIBE494` | The first number. An argument with `exclusive` in its name leaves out the end itself |
 | `Pattern` | A regular expression that the whole text has to match. It isn't compiled, so that nothing builds code at run time. For speed, call a `[GeneratedRegex]` from a `Rule`. A text that takes longer than 2 seconds to match counts as wrong | The first text |
 | `Characters` | The only characters that text can have | `lower`, `upper` and `digits` set to `true`, and any text with more characters |
 | `Format` | Sets the default format of `ToString`, with one value. For NodaTime's types, parsing reads this format too, and still the usual one | The first text |
@@ -486,10 +487,24 @@ Each value gets a method like `CheckValue`, named after its property, and everyt
 | `AllowWhiteSpace` | Allows text that is only white space, together with `DisableTrim` | |
 | `AllowDefault` | Allows the default of the value, such as 0. JSON `null` becomes the default of the type | |
 
+Two more settings are `true` or `false`, and apply to every type. Both are off unless you turn them on:
+
+| Setting | What it refuses |
+| --- | --- |
+| `RefuseMissingJson` | JSON of a type with several values that leaves out a value which would silently become its default: a `bool`, an enum, or a number in a range with 0. `false` and 0 are fine when they were sent. A value can be missing if it can be `null`, has the `AllowDefault` attribute or a default of its own, or if `[JsonIgnore]` or `DefaultIgnoreCondition` leaves it out |
+| `RefuseUnknownEnums` | A number that isn't a member of its enum, such as `(Role)77`, in `new` and parsing as well as in JSON. An enum with `[Flags]` can have any combination of the bits in its members, so with only `ReadWrite = 3`, 1 is fine too. The elements of a list, such as `Role[]`, aren't checked |
+
+With `RefuseMissingJson`, this JSON of `Invitation(string Email, Role Role)` no longer gives an invitation for the first role. It says `Role: Must be set.`:
+
+```json
+{ "email": "ada@example.com" }
+```
+
 - **The attributes are yours.** Declare those you want, and leave out the others. `Rule`, `Normalize` and `Invariant` go on methods, and the others on the parameters of the record. With only one value, they can be on the type too. A name in `ValueChecks` that doesn't exist gets `SCRIBE494`, so a typo can't turn a check off.
 - **The parameter of a marked method has the name of the value,** here `value` for `Value`. Another name is an error, so a rule can't be lost when somebody renames the property. If the attribute takes a text, `[Rule(nameof(Value))]` works too.
 - **What the user writes stays,** also a `Create` or `TryCreate`. A value can be called `Create` too, and the type then has no such method. Names of other generated members, such as `TryCreate`, get `SCRIBE494`. Only `CheckValue` can't be replaced, because rules can say the same.
 - **A value that can be `null`,** such as `string?` or `int?`, skips the checks when it is.
+- **A default that the user writes,** as in `bool News = true`, is the value when JSON has none. It is checked like any other. `false` is then always written, also when `[JsonIgnore]` or the options leave out defaults or `null`, because it would be read as `true`.
 - **Numbers in JSON** can be text, such as `"5"`, when the options allow it with `AllowReadingFromString`. Web applications do by default. They are always written as numbers, also with `WriteAsString`.
 - **It needs a record with all its values in parentheses.**
 - **An attribute with `property:`** still ends up on the property, but the compiler warns with CS0657, because the property is generated.

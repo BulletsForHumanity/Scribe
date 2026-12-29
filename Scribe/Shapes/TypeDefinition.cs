@@ -49,16 +49,8 @@ internal sealed class TypeDefinition : ShapeDefinition
     public override IEnumerable<string> NamedTypes =>
         _alternatives.SelectMany(static rules => rules.Filters).SelectMany(static filter => filter.NamedTypes);
 
-    public override ImmutableArray<string> InheritedTypes
-    {
-        get
-        {
-            var types = _alternatives.Select(static rules => SymbolFilter.InheritedTypes(rules.Filters)).ToList();
-            return types.All(static names => !names.IsEmpty && names.All(BaseListIndex.CanFind))
-                ? types.SelectMany(static names => names).Distinct().ToImmutableArray()
-                : ImmutableArray<string>.Empty;
-        }
-    }
+    public override Ancestry? Ancestry =>
+        Ancestry.AnyOf(_alternatives.Select(static rules => SymbolFilter.AncestryOf(rules.Filters)));
 
     public override ImmutableArray<SymbolKind> RegisteredKinds { get; } = ImmutableArray.Create(SymbolKind.NamedType);
 

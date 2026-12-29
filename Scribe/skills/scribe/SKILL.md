@@ -30,8 +30,8 @@ public static class OrderRules
 
 `[ScribeRules]` makes Scribe write `OrderRulesAnalyzer`, and `OrderRulesFixes` if the project references `BulletsForHumanity.Scribe.Fixes`.
 
-1. **Start:** `Stencil.Types()`, `Methods()`, `Properties()`, `Fields()`, `Parameters()` and others. For code inside methods: `Calls()`, `Creations()`, `Reads()`, `Writes()`, `Throws()`, `Awaits()`, `Lambdas()`. For every place that names a type: `TypeUses()`.
-2. **Filter**, says which ones you mean and skips the rest silently: `WithAttribute`, `Implementing`, `DerivedFrom`, `Named`, `InNamespace`, `Matching`.
+1. **Start:** `Stencil.Types()`, `Methods()`, `Properties()`, `Fields()`, `Parameters()` and others. For code inside methods: `Calls()`, `Creations()`, `Reads()`, `Writes()`, `Throws()`, `Awaits()`, `Lambdas()`. For every place that names a type: `TypeUses()`. For `[assembly: …]` attributes: `Assembly()`.
+2. **Filter**, says which ones you mean and skips the rest silently: `WithAttribute`, `Implementing`, `DerivedFrom`, `InheritingFrom(shape)`, `Named`, `InNamespace`, `Matching`.
 3. **Rule**, reports: `Must…` is an error, `Should…` a warning, `Could…` a suggestion.
 
 - **Never put a requirement in a filter.** `OfKind(TypeKinds.Record)` skips a class that should have been a record. Use `MustBeRecord()`.
@@ -62,6 +62,8 @@ public static class CommandRules
 ```
 
 Count with `MustHaveExactly`, `MustHaveAtLeast`, `MustHaveAtMost`, `MustHaveBetween` and `MustNotHave`. Several shapes are alternatives: `MustHaveExactly(1, Handle, HandleAsync, "SHOP010")`. `MustNotRepeat` on a relation allows each target once.
+
+To find all subtypes of types with an attribute, use `Stencil.Types().RelatedTo(Marked, via => via.AnyBaseType())`. Its `ToProvider` gives a generator each subtype with its marked base.
 
 `MustBeAccompaniedBy(Key, named: static type => type.Name + "Key", "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
 
@@ -100,7 +102,7 @@ public sealed class OrderGenerator : IIncrementalGenerator
 - **Search referenced projects** with `IncludingReferences()` on the shape.
 - Use `found.FileName` for the file and `found.Fqn` for the type's name in code.
 - `WithAttribute` is the fastest filter.
-- **Don't write these yourself:** `context.Implement(shape, ValueFeatures.All)` for parsing, formatting, comparison and JSON of a type that wraps a value (add `| ValueFeatures.WherePossible` when values such as enums can't do everything, and `new ValueChecks { Rule = "Shop.RuleAttribute" }` to check values in `new`, `with`, parsing and JSON, with `checks.RulesFor(shape)` in a `[ScribeRules]` class to report `default` and ignored results), `context.FillMarkedMethods(…)` for registrations in a partial method, and `provider.OnlyWhen(context, condition)` for output that depends on a package or a project setting.
+- **Don't write these yourself:** `context.Implement(shape, ValueFeatures.All)` for parsing, formatting, comparison and JSON of a type that wraps a value (add `| ValueFeatures.WherePossible` when values such as enums can't do everything, and `new ValueChecks { Rule = "Shop.RuleAttribute" }` to check values in `new`, `with`, parsing and JSON, `RefuseMissingJson = true` so that a missing `bool` or enum isn't read as its default, with `checks.RulesFor(shape)` in a `[ScribeRules]` class to report `default` and ignored results), `context.FillMarkedMethods(…)` for registrations in a partial method, and `provider.OnlyWhen(context, condition)` for output that depends on a package or a project setting.
 
 ## Tests
 
