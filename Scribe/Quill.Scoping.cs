@@ -202,26 +202,21 @@ public sealed partial class Quill
         /// <summary>Insert a <c>&lt;param name="..."&gt;</c> XML doc line before the block header.</summary>
         public BlockScope Param(string name, string description)
         {
-            var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(prefix + "<param name=\"" + name + "\">" + XmlDocText.Escape(description) + "</param>" + NewLine);
+            InsertXmlTag("param", description, " name=\"" + name + "\"");
             return this;
         }
 
         /// <summary>Insert a <c>&lt;typeparam name="..."&gt;</c> XML doc line before the block header.</summary>
         public BlockScope TypeParam(string name, string description)
         {
-            var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(
-                prefix + "<typeparam name=\"" + name + "\">" + XmlDocText.Escape(description) + "</typeparam>" + NewLine
-            );
+            InsertXmlTag("typeparam", description, " name=\"" + name + "\"");
             return this;
         }
 
         /// <summary>Insert a <c>&lt;returns&gt;</c> XML doc line before the block header.</summary>
         public BlockScope Returns(string description)
         {
-            var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(prefix + "<returns>" + XmlDocText.Escape(description) + "</returns>" + NewLine);
+            InsertXmlTag("returns", description);
             return this;
         }
 
@@ -246,10 +241,7 @@ public sealed partial class Quill
         /// <summary>Insert an <c>&lt;exception cref="..."&gt;</c> XML doc line before the block header.</summary>
         public BlockScope Exception(string cref, string description)
         {
-            var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(
-                prefix + "<exception cref=\"" + XmlDocText.Cref(cref) + "\">" + XmlDocText.Escape(description) + "</exception>" + NewLine
-            );
+            InsertXmlTag("exception", description, " cref=\"" + XmlDocText.Cref(cref) + "\"");
             return this;
         }
 
@@ -273,8 +265,8 @@ public sealed partial class Quill
             return this;
         }
 
-        private void InsertXmlTag(string tag, string text) =>
-            InsertDoc(_owner.BuildXmlDocString(tag, text, _headerIndent));
+        private void InsertXmlTag(string tag, string text, string attribute = "") =>
+            InsertDoc(_owner.BuildXmlDocString(tag, text, _headerIndent, attribute));
 
         private void InsertDoc(string doc)
         {

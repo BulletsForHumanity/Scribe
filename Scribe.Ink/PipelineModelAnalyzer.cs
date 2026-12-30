@@ -30,7 +30,7 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor RoslynObjectDescriptor = new(
         id: RoslynObjectId,
         title: "Cache-hostile type in a pipeline model",
-        messageFormat: "{0} holds a Roslyn reference type ('{1}') — keeping it in a pipeline model defeats incremental caching. Extract primitives or use LocationInfo instead.",
+        messageFormat: "{0} holds a Roslyn object ('{1}') — keeping it in a pipeline model defeats incremental caching. Extract primitives or use LocationInfo instead.",
         category: "Scribe.Cache",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -91,6 +91,16 @@ public sealed class PipelineModelAnalyzer : DiagnosticAnalyzer
         Add("Microsoft.CodeAnalysis.Compilation");
         Add("Microsoft.CodeAnalysis.Location");
         Add("Microsoft.CodeAnalysis.AttributeData");
+        Add("Microsoft.CodeAnalysis.TypedConstant");
+        Add("Microsoft.CodeAnalysis.Diagnostic");
+        Add("Microsoft.CodeAnalysis.IOperation");
+        Add("Microsoft.CodeAnalysis.SyntaxReference");
+        Add("Microsoft.CodeAnalysis.SyntaxToken");
+        Add("Microsoft.CodeAnalysis.SyntaxTokenList");
+        Add("Microsoft.CodeAnalysis.SyntaxTrivia");
+        Add("Microsoft.CodeAnalysis.SyntaxTriviaList");
+        Add("Microsoft.CodeAnalysis.SyntaxNodeOrToken");
+        Add("Microsoft.CodeAnalysis.SyntaxNodeOrTokenList");
 
         return builder.ToImmutable();
     }

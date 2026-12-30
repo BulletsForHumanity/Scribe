@@ -51,7 +51,9 @@ public static class ValueImplementations
 
         // The header settings of the author's assembly, not of Scribe.
         var author = Assembly.GetCallingAssembly();
-        var found = shape.Select(match => ValueType.From(match, shape, features, checks)).ToProvider(context);
+        var hash = StableHash.Of(string.Join(
+            " ", shape.Definition.FilterTypes.Prepend(shape.Definition.Attribute ?? "").Append(shape.Definition.Describe(plural: false))));
+        var found = shape.Select(match => ValueType.From(match, shape, features, checks) with { ShapeHash = hash }).ToProvider(context);
         var written = found.Where(static type => type.Features != 0 || type.Checks is not null)
             .Select(static (type, _) => type with { Location = null, Problems = default });
         context.RegisterSourceOutput(

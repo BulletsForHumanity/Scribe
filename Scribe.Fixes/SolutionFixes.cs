@@ -90,9 +90,6 @@ internal sealed class RenameFix : IShapeFix
 /// </summary>
 internal sealed class NestInsideFix : IShapeFix
 {
-    private static readonly SyntaxAnnotation s_inner = new();
-    private static readonly SyntaxAnnotation s_outer = new();
-
     public string? Title(Diagnostic diagnostic, SyntaxNode node) => ShapeFixes.Value(diagnostic, "title");
 
     public async Task<Solution> FixAsync(
@@ -107,15 +104,18 @@ internal sealed class NestInsideFix : IShapeFix
             return solution;
         }
 
-        // From here on, the documents and nodes come from the solution with the longer names.
-        solution = await QualifyAsync(solution, innerDocument, type, outerDocument, owner, ct).ConfigureAwait(false);
+        // From here on, the documents and nodes come from the solution with the longer names. The marks are new
+        // each time, because Fix All moves several types of one file.
+        var innerMark = new SyntaxAnnotation();
+        var outerMark = new SyntaxAnnotation();
+        solution = await QualifyAsync(solution, innerDocument, (type, innerMark), outerDocument, (owner, outerMark), ct).ConfigureAwait(false);
         innerDocument = solution.GetDocument(innerDocument.Id)!;
         outerDocument = solution.GetDocument(outerDocument.Id)!;
         var root = (await innerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
-        type = (TypeDeclarationSyntax)root.GetAnnotatedNodes(s_inner).Single();
+        type = (TypeDeclarationSyntax)root.GetAnnotatedNodes(innerMark).Single();
         var moved = KeepAccessible(type);
         var ownerRoot = (await outerDocument.GetSyntaxRootAsync(ct).ConfigureAwait(false))!;
-        owner = (TypeDeclarationSyntax)ownerRoot.GetAnnotatedNodes(s_outer).Single();
+        owner = (TypeDeclarationSyntax)ownerRoot.GetAnnotatedNodes(outerMark).Single();
         if (innerDocument.Id == outerDocument.Id)
         {
             var mark = new SyntaxAnnotation();
@@ -145,8 +145,15 @@ internal sealed class NestInsideFix : IShapeFix
 
     // Whoever used Handler has to say Order.Handler afterwards. Marks both types, because positions change.
     private static async Task<Solution> QualifyAsync(
-        Solution solution, Document innerDocument, TypeDeclarationSyntax inner, Document outerDocument, TypeDeclarationSyntax outer, CancellationToken ct)
+        Solution solution,
+        Document innerDocument,
+        (TypeDeclarationSyntax Type, SyntaxAnnotation Mark) movedType,
+        Document outerDocument,
+        (TypeDeclarationSyntax Type, SyntaxAnnotation Mark) targetType,
+        CancellationToken ct)
     {
+        var (inner, innerMark) = movedType;
+        var (outer, outerMark) = targetType;
         var edits = new Dictionary<DocumentId, List<SyntaxNode>>
         {
             [innerDocument.Id] = [],
@@ -198,8 +205,8 @@ internal sealed class NestInsideFix : IShapeFix
             solution = solution.WithDocumentSyntaxRoot(edit.Key, root.ReplaceNodes(
                 edit.Value.Concat(types).Distinct(),
                 (original, rewritten) =>
-                    original == inner ? rewritten.WithAdditionalAnnotations(s_inner)
-                    : original == outer ? rewritten.WithAdditionalAnnotations(s_outer)
+                    original == inner ? rewritten.WithAdditionalAnnotations(innerMark)
+                    : original == outer ? rewritten.WithAdditionalAnnotations(outerMark)
                     : Qualify(original, rewritten, outer)));
         }
 

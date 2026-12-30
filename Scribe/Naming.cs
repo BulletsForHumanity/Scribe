@@ -100,7 +100,7 @@ public static class Naming
 
     /// <summary>
     ///     Escapes a string for safe embedding inside a regular (non-verbatim) C# string literal.
-    ///     Handles backslashes, double-quotes, and newlines.
+    ///     Handles backslashes, double-quotes, and everything that ends a line in C#.
     /// </summary>
     public static string EscapeStringLiteral(string s)
     {
@@ -108,7 +108,10 @@ public static class Naming
             .Replace("\"", "\\\"")
             .Replace("\r\n", "\\n")
             .Replace("\n", "\\n")
-            .Replace("\r", "\\n");
+            .Replace("\r", "\\n")
+            .Replace("\u0085", "\\u0085")
+            .Replace("\u2028", "\\u2028")
+            .Replace("\u2029", "\\u2029");
     }
 
     /// <summary>

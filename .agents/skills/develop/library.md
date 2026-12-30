@@ -31,6 +31,7 @@
 A library author writes the rules, and the author's users run them. Whatever the author gets wrong has to show up in the author's build.
 
 - **Bad input stops the author's build.** An exception while the rules are created switches off every rule of the class, and the user only sees the warning CS8032. A new argument that can be malformed, such as a pattern, an ID or a count, needs a check in `Scribe.Ink`, as `SCRIBE906` and `SCRIBE907` do. They point at the mistake. `SCRIBE908` catches what they miss, by loading the compiled rules once (`Scribe.Settings.targets`).
+- **Code is broken most of the time.** Generators and analyzers run while someone types, and an exception takes away the generated code of the whole project. A name can be empty, `AttributeConstructor` can be `null`, and an attribute argument can have the kind `Error`. `UnfinishedCodeTests` types samples character by character. Add one there for new code that reads what users write. Return an array from `SelectMany`: Roslyn doesn't catch exceptions from a lazy list, and the compiler crashes.
 - **What matches nothing is silent.** A misspelled type name can't be an error, because the type may live in a package that isn't there. The test kit reports it.
 - **The compiler drops what analyzers found when declarations are broken.** A missing `partial` next to generated code is the usual case. Such an error has to come from the generator, see `ReportMissingPartial`.
 

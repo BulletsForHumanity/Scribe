@@ -117,10 +117,10 @@ internal sealed class TypeDefinition : ShapeDefinition
                 return violations;
             }
 
-            failures.Add(string.Join("; ", violations.Select(static violation => string.Format(
-                CultureInfo.InvariantCulture,
-                violation.Descriptor.MessageFormat.ToString(CultureInfo.InvariantCulture),
-                violation.MessageArgs.Cast<object>().ToArray()))));
+            // The compiler shows a message that isn't a valid format, such as 'Write {}', as it is.
+            failures.Add(string.Join("; ", violations.Select(static violation => Diagnostic.Create(
+                violation.Descriptor, Location.None, violation.MessageArgs.Cast<object>().ToArray())
+                .GetMessage(CultureInfo.InvariantCulture))));
         }
 
         var summary = string.Join(

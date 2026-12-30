@@ -103,6 +103,24 @@ public class AttributeSchemaTests
     }
 
     [Fact]
+    public void Elements_of_an_array_have_the_right_type()
+    {
+        var reader = AttributeSchema.For(GetType("""
+            using System;
+            public sealed class FooAttribute(DayOfWeek[] days, object[] mixed) : Attribute;
+            [Foo(new[] { DayOfWeek.Monday, DayOfWeek.Friday }, new object[] { "a", 1 })] public class Target {}
+            """), "FooAttribute");
+
+        reader.Ctor<DayOfWeek[]>(0).ShouldBe([DayOfWeek.Monday, DayOfWeek.Friday]);
+        reader.Ctor<int[]>(0).ShouldBe([1, 5]);
+        reader.Ctor<object[]>(1).ShouldBe(["a", 1]);
+        reader.DrainErrors().IsEmpty.ShouldBeTrue();
+
+        reader.Ctor<string[]>(1).ShouldBeNull();
+        reader.DrainErrors().Single().Id.ShouldBe(DiagnosticIds.AttributeValueMismatch);
+    }
+
+    [Fact]
     public void Ctor_IntArg_HappyPath()
     {
         var symbol = GetType("""

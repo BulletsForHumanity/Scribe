@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Scribe.Testing;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Shouldly;
 using Xunit;
@@ -49,6 +50,17 @@ public class OneOfTests
         var diagnostics = RunAnalyzer(shape, source);
 
         diagnostics.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_message_with_braces_is_shown_as_it_is()
+    {
+        var rules = Stencil.OneOf(
+            Stencil.Types().MustBeSealed("T1", "Write 'sealed class {0} { }'"),
+            Stencil.Types().MustBeAbstract("T2", "Write {}"));
+
+        (await new TestProject("class A;").AnalyzeAsync(rules.ToAnalyzer())).Single().GetMessage(null)
+            .ShouldContain("(1) Write 'sealed class {0} { }', or (2) Write {}");
     }
 
     [Fact]

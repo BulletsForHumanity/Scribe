@@ -66,26 +66,27 @@ public sealed partial class Quill
     }
 
     /// <summary>Build an XML doc tag block and return it as a string for insertion.</summary>
-    internal string BuildXmlDocString(string tag, string text, int indent)
+    internal string BuildXmlDocString(string tag, string text, int indent, string attribute = "")
     {
         var sb = new StringBuilder();
-        var lines = DedentRawString(XmlDocText.Escape(text));
+        var lines = DedentRawString(XmlDocText.Escape(WithPlainLineBreaks(text)));
         var prefix = new string(' ', indent * 4) + "/// ";
 
-        if (lines.Length is 1)
+        if (lines.Length <= 1)
         {
             sb.Append(prefix)
                 .Append('<')
                 .Append(tag)
+                .Append(attribute)
                 .Append('>')
-                .Append(lines[0])
+                .Append(lines.FirstOrDefault())
                 .Append("</")
                 .Append(tag)
                 .Append(">").Append(NewLine);
         }
         else
         {
-            sb.Append(prefix).Append('<').Append(tag).Append(">").Append(NewLine);
+            sb.Append(prefix).Append('<').Append(tag).Append(attribute).Append(">").Append(NewLine);
             foreach (var line in lines)
             {
                 if (line.Length is 0)
@@ -99,6 +100,10 @@ public sealed partial class Quill
 
         return sb.ToString();
     }
+
+    // C# ends a comment at each of these, so the rest of the text would become code.
+    private static string WithPlainLineBreaks(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n');
 
     /// <summary>Dedent a raw string literal into individual lines, trimming surrounding blanks.</summary>
     internal static string[] DedentRawString(string text)

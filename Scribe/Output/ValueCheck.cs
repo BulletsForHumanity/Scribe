@@ -247,6 +247,16 @@ internal sealed class ValueCheckReader(
             ValueCheckReader.Refuse(problems, $"'{method}' is always generated. Use a rule or a normalizing method to change what it does", written);
         }
 
+        var copied = property.GetAttributes().ToLookup(static attribute =>
+            attribute.AttributeClass is { TypeKind: not TypeKind.Error } && Finished(attribute) is not null);
+        foreach (var attribute in copied[false])
+        {
+            // The compiler doesn't: it no longer looks at them when the property is generated.
+            problems.Add(new ValueProblem(
+                ValueCheck.What, $"[{attribute.ApplicationSyntaxReference?.GetSyntax()}] on '{property.Name}' can't be read here",
+                attribute.ApplicationSyntaxReference is { } place ? LocationInfo.From(Location.Create(place.SyntaxTree, place.Span)) : null));
+        }
+
         var order = Find(names.Order);
         return new ValueCheck(
             method,
@@ -256,11 +266,9 @@ internal sealed class ValueCheckReader(
             isNullableStruct ? member.Type.TrimEnd('?') : member.JsonType,
             property.Type.IsReferenceType && !allowsNull,
             allowsNull,
-            EquatableArray.From(property.GetAttributes()
-                .Where(static attribute => attribute.AttributeClass is { TypeKind: not TypeKind.Error })
-                .Select(Code)),
-            property.GetAttributes().FirstOrDefault(static attribute =>
-                attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute")
+            EquatableArray.From(copied[true].Select(Code)),
+            Finished(property.GetAttributes().FirstOrDefault(static attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonPropertyNameAttribute"))
                 ?.ConstructorArguments.FirstOrDefault().Value is string json ? Quote(json) : null,
             JsonIgnoreOf(property),
             member.IsText && Find(names.DisableTrim) is null,
@@ -296,11 +304,11 @@ internal sealed class ValueCheckReader(
 
             if ((AttributeSchema.Find(parameter, name) ?? AttributeSchema.Find(property, name)) is { } own)
             {
-                return own;
+                return Finished(own);
             }
 
             // With several values, only the default of the type can be meant.
-            return properties.Length == 1 ? AttributeSchema.Find(type, name) : null;
+            return properties.Length == 1 ? Finished(AttributeSchema.Find(type, name)) : null;
         }
 
         AttributeData? Text(string? name)
@@ -671,7 +679,7 @@ internal sealed class ValueCheckReader(
         var methods = new List<(string Value, string Method)>();
         foreach (var found in type.GetMembers().OfType<IMethodSymbol>())
         {
-            if (name is null || AttributeSchema.Find(found, name) is not { } attribute)
+            if (name is null || Finished(AttributeSchema.Find(found, name)) is not { } attribute)
             {
                 continue;
             }
@@ -704,6 +712,23 @@ internal sealed class ValueCheckReader(
         }
 
         return methods.ToLookup(static method => method.Value, static method => method.Method, StringComparer.Ordinal);
+    }
+
+    // While someone types, an attribute can lack arguments or have wrong ones.
+    private static AttributeData? Finished(AttributeData? attribute)
+    {
+        return attribute is { AttributeConstructor: not null }
+            && attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(static argument => argument.Value)).All(IsKnown)
+            ? attribute
+            : null;
+
+        static bool IsKnown(TypedConstant constant) => constant.Kind switch
+        {
+            TypedConstantKind.Error => false,
+            TypedConstantKind.Array => constant.IsNull || constant.Values.All(IsKnown),
+            TypedConstantKind.Type => constant.Value is not IErrorTypeSymbol,
+            _ => true,
+        };
     }
 
     private static IEnumerable<(string Name, object? Value)> Arguments(AttributeData attribute) =>
