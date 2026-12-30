@@ -159,7 +159,7 @@ q.AppendRaw("#if NET9_0_OR_GREATER" + Quill.NewLineString);
 
 ### `Comment(string text)`
 
-Emit a `// comment` at the current indentation. Automatically inserts a blank line before the comment (unless at the start of a block or already separated).
+Emit a `// comment` at the current indentation, or one for each line of the text. Automatically inserts a blank line before the comment (unless at the start of a block or already separated).
 
 ```csharp
 q.Comment("Factory methods");

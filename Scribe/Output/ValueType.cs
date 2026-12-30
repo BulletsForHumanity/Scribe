@@ -113,7 +113,12 @@ internal sealed record ValueType(
             features &= ~ValueFeatures.Equality;
         }
 
-        if (WhyNever(type, compilation) is { } never)
+        if (members.Any(static member => member.Name.Length == 0))
+        {
+            // Someone is typing 'record Email(string', and the compiler reports it.
+            features = default;
+        }
+        else if (WhyNever(type, compilation) is { } never)
         {
             lenient = false;
             Refuse(features, "generated code", never, always: checks is not null);

@@ -206,7 +206,11 @@ public sealed partial class Quill()
     public Quill Comment(string text)
     {
         EnsureBlankLineSeparation();
-        _body.Append(' ', _indent * 4).Append("// ").Append(text).Append(NewLine);
+        foreach (var line in WithPlainLineBreaks(text).Split('\n'))
+        {
+            _body.Append(' ', _indent * 4).Append(line.Length is 0 ? "//" : "// ").Append(line).Append(NewLine);
+        }
+
         return this;
     }
 

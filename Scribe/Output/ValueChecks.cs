@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -195,7 +196,7 @@ public sealed record ValueChecks
             .Where(constructor => constructor.Parameters.All(parameter => type.GetMembers(parameter.Name).OfType<IPropertySymbol>()
                 .Any(property => SymbolEqualityComparer.Default.Equals(property.Type, parameter.Type))))
             .OrderByDescending(static constructor => constructor.Parameters.Length)
-            .First().Parameters;
+            .FirstOrDefault()?.Parameters ?? ImmutableArray<IParameterSymbol>.Empty;
         return values.Length == 1 && ValueCheckReader.AcceptsDefault(type, values[0], this);
     }
 

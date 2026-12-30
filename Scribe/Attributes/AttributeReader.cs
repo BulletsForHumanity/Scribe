@@ -182,17 +182,29 @@ public ref struct AttributeReader
                 var elementType = typeof(T).GetElementType()!;
                 var source = value.Values;
                 var array = Array.CreateInstance(elementType, source.Length);
+                var fits = true;
                 for (var i = 0; i < source.Length; i++)
                 {
-                    var element = source[i].Value;
-                    if (element is not null && elementType.IsAssignableFrom(element.GetType()))
+                    var element = source[i].Kind == TypedConstantKind.Array ? null : source[i].Value;
+                    if (element is not null && elementType.IsEnum && source[i].Kind == TypedConstantKind.Enum)
+                    {
+                        array.SetValue(Enum.ToObject(elementType, element), i);
+                    }
+                    else if (element is not null && elementType.IsAssignableFrom(element.GetType()))
                     {
                         array.SetValue(element, i);
                     }
+                    else
+                    {
+                        fits &= source[i].IsNull;
+                    }
                 }
 
-                result = (T)(object)array;
-                return true;
+                if (fits)
+                {
+                    result = (T)(object)array;
+                    return true;
+                }
             }
         }
 
@@ -206,7 +218,7 @@ public ref struct AttributeReader
             }
         }
 
-        if (value.Value is T direct)
+        if (value.Kind != TypedConstantKind.Array && value.Value is T direct)
         {
             result = direct;
             return true;

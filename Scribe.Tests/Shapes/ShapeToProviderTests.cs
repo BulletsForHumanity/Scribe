@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Scribe.Testing;
 
 namespace Scribe.Tests.Shapes;
 
@@ -43,6 +44,42 @@ public class ShapeToProviderTests
                     $"// collected: {value.Fqn}, violations: {value.Violations.Count}");
             });
         }
+    }
+
+    // Roslyn turns an exception into a warning, but only where it expects one. Anywhere else, the compiler crashes.
+    [Theory]
+    [InlineData("attribute")]
+    [InlineData("interface")]
+    [InlineData("base class")]
+    [InlineData("relation")]
+    public void An_exception_in_Select_does_not_crash_the_compiler(string kind)
+    {
+        var compilation = new TestProject("""
+            class ThingAttribute : System.Attribute; interface IThing { } class Thing { }
+            [Thing] class A : Thing, IThing { }
+            """).ToCompilation();
+
+        CSharpGeneratorDriver.Create(new ThrowingGenerator(kind)).RunGenerators(compilation, TestContext.Current.CancellationToken)
+            .GetRunResult().Results.Single().Exception.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("Oops");
+    }
+
+    private sealed class ThrowingGenerator(string kind) : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var types = Stencil.Types();
+            var models = kind switch
+            {
+                "attribute" => types.WithAttribute("ThingAttribute").Select(Fail).ToProvider(context),
+                "interface" => types.Implementing("IThing").Select(Fail).ToProvider(context),
+                "base class" => types.DerivedFrom("Thing").Select(Fail).ToProvider(context),
+                _ => types.RelatedTo(types, static via => via.AnyBaseType())
+                    .ToProvider<string>(context, static (_, _) => throw new InvalidOperationException("Oops")),
+            };
+            context.RegisterSourceOutput(models, static (output, model) => output.AddSource(model, ""));
+        }
+
+        private static string Fail(ShapeMatch<INamedTypeSymbol> match) => throw new InvalidOperationException("Oops");
     }
 
     [Fact]

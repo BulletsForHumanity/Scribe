@@ -201,6 +201,31 @@ public class RelationTests
             """);
 
     [Fact]
+    public async Task Loops_that_touch_each_show_their_shortest_way()
+    {
+        var project = new TestProject(Contracts + """
+            [Needs(typeof(B)), Needs(typeof(C))] class A { }
+            [Needs(typeof(C))] class B { }
+            [Needs(typeof(A)), Needs(typeof(D))] class C { }
+            [Needs(typeof(E))] class D { }
+            [Needs(typeof(D))] class E { }
+            """);
+
+        (await project.AnalyzeAsync(s_needs.MustNotLoop().ToAnalyzer()))
+            .OrderBy(static found => found.Location.SourceSpan.Start)
+            .Select(static found => found.GetMessage(CultureInfo.InvariantCulture).Split(": ")[1])
+            .ShouldBe(["A → B → C → A", "A → C → A", "B → C → A → B", "C → A → C", "D → E → D", "E → D → E"]);
+    }
+
+    [Fact]
+    public async Task A_long_chain_is_no_loop()
+    {
+        var chain = string.Join("\n", Enumerable.Range(0, 3000).Select(static i => $"[Needs(typeof(C{i + 1}))] class C{i} {{ }}"));
+
+        (await new TestProject(Contracts + chain + " class C3000 { }").AnalyzeAsync(s_needs.MustNotLoop().ToAnalyzer())).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_loop_shows_the_way()
     {
         var project = new TestProject(

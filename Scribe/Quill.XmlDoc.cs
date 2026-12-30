@@ -32,13 +32,7 @@ public sealed partial class Quill
     /// </summary>
     public Quill Param(string name, string text)
     {
-        _body
-            .Append(' ', _indent * 4)
-            .Append("/// <param name=\"")
-            .Append(name)
-            .Append("\">")
-            .Append(XmlDocText.Escape(text))
-            .Append("</param>").Append(NewLine);
+        _body.Append(BuildXmlDocString("param", text, _indent, " name=\"" + name + "\""));
         return this;
     }
 
@@ -61,13 +55,7 @@ public sealed partial class Quill
     /// </summary>
     public Quill TypeParam(string name, string description)
     {
-        _body
-            .Append(' ', _indent * 4)
-            .Append("/// <typeparam name=\"")
-            .Append(name)
-            .Append("\">")
-            .Append(XmlDocText.Escape(description))
-            .Append("</typeparam>").Append(NewLine);
+        _body.Append(BuildXmlDocString("typeparam", description, _indent, " name=\"" + name + "\""));
         return this;
     }
 
@@ -76,11 +64,7 @@ public sealed partial class Quill
     /// </summary>
     public Quill Returns(string description)
     {
-        _body
-            .Append(' ', _indent * 4)
-            .Append("/// <returns>")
-            .Append(XmlDocText.Escape(description))
-            .Append("</returns>").Append(NewLine);
+        _body.Append(BuildXmlDocString("returns", description, _indent));
         return this;
     }
 
@@ -98,13 +82,7 @@ public sealed partial class Quill
     /// </summary>
     public Quill Exception(string cref, string description)
     {
-        _body
-            .Append(' ', _indent * 4)
-            .Append("/// <exception cref=\"")
-            .Append(XmlDocText.Cref(cref))
-            .Append("\">")
-            .Append(XmlDocText.Escape(description))
-            .Append("</exception>").Append(NewLine);
+        _body.Append(BuildXmlDocString("exception", description, _indent, " cref=\"" + XmlDocText.Cref(cref) + "\""));
         return this;
     }
 

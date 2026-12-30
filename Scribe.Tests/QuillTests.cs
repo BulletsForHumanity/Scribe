@@ -291,6 +291,26 @@ public sealed class QuillTests
     }
 
     [Fact]
+    public void Text_with_line_breaks_stays_a_comment()
+    {
+        const string text = "One.\r\nTwo.\nThree.\u2028Four.";
+        var q = new Quill();
+        q.Comment(text);
+        q.Param("a", text).TypeParam("T", text).Returns(text).Exception("E", text).Summary(text);
+        using (q.Block("class A").Param("b", text).TypeParam("U", text).Returns(text))
+        {
+        }
+
+        var lines = q.Inscribe().Split('\n', '\u2028').Select(static line => line.Trim()).ToArray();
+
+        lines.Where(static line => line.Contains("Two.") || line.Contains("Four.")).ShouldAllBe(static line => line.StartsWith("//", StringComparison.Ordinal));
+        lines.Count(static line => line == "///     Two.").ShouldBe(8);
+        lines.ShouldContain("// Two.");
+        lines.ShouldContain("/// <param name=\"a\">");
+        lines.ShouldContain("/// </returns>");
+    }
+
+    [Fact]
     public void Comment_AddsBlankLineSeparation()
     {
         var q = new Quill();

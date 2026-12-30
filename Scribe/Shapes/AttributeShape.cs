@@ -56,7 +56,7 @@ public sealed partial class AttributeShape : RuleSource
     ///     Add your own rule for a constructor argument. It runs for each element of an array.
     ///     <paramref name="predicate"/> returns <see langword="true"/> when the value is fine.
     /// </summary>
-    /// <typeparam name="T">Type of the argument. An enum arrives as its number.</typeparam>
+    /// <typeparam name="T">Type of the argument. For an enum, name the enum, or <c>int</c> to get its number.</typeparam>
     /// <param name="index">Which argument, from 0.</param>
     /// <param name="predicate">Whether the value satisfies the rule.</param>
     /// <param name="id">Diagnostic ID.</param>
@@ -88,7 +88,13 @@ public sealed partial class AttributeShape : RuleSource
         predicate is null
             ? throw new ArgumentNullException(nameof(predicate))
             : AddForValues(null, severity, new DiagnosticSpec(id, title, message), key,
-                (value, _) => value is not T typed || predicate(typed));
+                (value, type) => value switch
+                {
+                    T typed => predicate(typed),
+                    // The compiler gives the number of an enum's member.
+                    not null when type is { TypeKind: TypeKind.Enum } && typeof(T).IsEnum => predicate((T)Enum.ToObject(typeof(T), value)),
+                    _ => true,
+                });
 
     private AttributeShape TypeArgumentIs(
         DiagnosticSpec? spec, DiagnosticSeverity severity, ArgumentKey key, TypeShape shape) =>

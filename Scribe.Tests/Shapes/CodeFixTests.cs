@@ -486,6 +486,22 @@ public class RelationFixTests
         otherFile["PayHandler.cs"].ShouldStartWith("namespace Shop;\n\npartial class Pay\n{\n");
     }
 
+    [Fact]
+    public async Task Several_types_of_a_file_move_at_once()
+    {
+        var rules = s_handles.SourceMustBeNestedInTarget();
+
+        var changed = await Project("""
+            public class Pay : ICommand { }
+            public class PayHandler : Handler<Pay> { }
+            public class Ship : ICommand { }
+            public class ShipHandler : Handler<Ship> { }
+            public class ShipLater : Handler<Ship> { }
+            """).FixAllAsync(rules.ToCodeFixes(), rules.ToAnalyzer());
+
+        (await changed.AnalyzeAsync(rules.ToAnalyzer())).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("partial ")]

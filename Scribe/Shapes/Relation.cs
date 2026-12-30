@@ -257,49 +257,9 @@ public sealed partial class Relation : RuleSource
         Links.Source is not TypeShape
             ? throw new InvalidOperationException("Only relations between types can form a loop. Use Through for what a type contains.")
             : ForEachLink(spec, severity, new DiagnosticSpec("SCRIBE317", "Must not form a loop", "'{0}' leads back to itself: {1}"),
-                (link, compilation, ct) => PathBack(link, compilation, ct) is { } path
+                (link, compilation, ct) => RelationIndex.For(compilation).LoopOf(Links, link, ct) is { } path
                     ? EquatableArray.Create(link.Source.Name, string.Join(" → ", path.Select(static type => type.Name)))
                     : null);
-
-    // The shortest way from the link's target to its source, with the source at both ends.
-    private List<ISymbol>? PathBack(RelationLink start, Compilation compilation, CancellationToken ct)
-    {
-        var cameFrom = new Dictionary<ISymbol, ISymbol>(SymbolEqualityComparer.Default) { [start.Target] = start.Source };
-        var queue = new Queue<ISymbol>([start.Target]);
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            if (Same(current, start.Source))
-            {
-                var path = new List<ISymbol> { current };
-                do
-                {
-                    current = cameFrom[current];
-                    path.Add(current);
-                }
-                while (!Same(current, start.Source));
-
-                path.Reverse();
-                return path;
-            }
-
-            if (!Links.Source.Definition.AppliesTo(current, compilation))
-            {
-                continue;
-            }
-
-            foreach (var next in Links.From(current, compilation, ct).Select(static link => link.Target))
-            {
-                if (!cameFrom.ContainsKey(next))
-                {
-                    cameFrom.Add(next, current);
-                    queue.Enqueue(next);
-                }
-            }
-        }
-
-        return null;
-    }
 
     private Relation ForEachLink(
         DiagnosticSpec? spec,

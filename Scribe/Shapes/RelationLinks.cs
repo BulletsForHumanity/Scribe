@@ -150,6 +150,7 @@ internal sealed class RelationIndex
     private readonly object _gate = new();
     private readonly Dictionary<RelationLinks, ILookup<ISymbol, RelationLink>> _byTarget = new();
     private readonly Dictionary<ShapeDefinition, List<ISymbol>> _matches = new();
+    private readonly Dictionary<RelationLinks, RelationLoops> _loops = new();
     private readonly Compilation _compilation;
     private List<INamedTypeSymbol>? _types;
 
@@ -172,6 +173,23 @@ internal sealed class RelationIndex
                 .ToLookup(static link => (ISymbol)link.Target, SymbolEqualityComparer.Default);
             _byTarget.Add(relation, links);
             return links;
+        }
+    }
+
+    /// <summary>
+    ///     The shortest way from the link's target back to its source, with the source at both ends, or
+    ///     <see langword="null"/> when there is none.
+    /// </summary>
+    public IReadOnlyList<ISymbol>? LoopOf(RelationLinks relation, RelationLink link, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (!_loops.TryGetValue(relation, out var loops))
+            {
+                _loops.Add(relation, loops = new RelationLoops(relation, _compilation));
+            }
+
+            return loops.PathBack(link, ct);
         }
     }
 

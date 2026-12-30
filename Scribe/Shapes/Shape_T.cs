@@ -147,7 +147,8 @@ public sealed partial class Shape<TModel> where TModel : IEquatable<TModel>
             .Select((input, ct) => BaseListIndex.Follow(
                 input.Left, ancestry.Types.Select(MetadataName.Short).Concat(input.Right), ct))
             .Combine(context.CompilationProvider)
-            .SelectMany((input, ct) => Load(input.Left, input.Right, ct));
+            // As an array: Roslyn reads a lazy list where it doesn't catch exceptions, so one would crash the compiler.
+            .SelectMany((input, ct) => Load(input.Left, input.Right, ct).ToImmutableArray());
     }
 
     // Names of the types in this project that others can inherit from. The compiler's index finds them.

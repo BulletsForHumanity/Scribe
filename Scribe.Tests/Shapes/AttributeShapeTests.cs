@@ -59,6 +59,18 @@ public class AttributeShapeTests
             """[Table<int>({|T1:"long"|}, Schema = {|T2:"x"|})] class A { }""");
 
     [Fact]
+    public Task Your_own_rule_can_name_the_enum() =>
+        new TestProject("""
+            using System;
+            class OnAttribute(params DayOfWeek[] days) : Attribute { public DayOfWeek But { get; set; } public int Hour { get; set; } }
+            [On(DayOfWeek.Monday, {|T1:DayOfWeek.Sunday|}, But = {|T2:DayOfWeek.Sunday|}, Hour = 0)] class A { }
+            """).AssertDiagnosticsAsync(Stencil.Attribute("OnAttribute")
+                .CheckArgument<DayOfWeek>(0, day => day != DayOfWeek.Sunday, "T1", "Day", "Not on {0}")
+                .CheckArgument<DayOfWeek>("But", day => day != DayOfWeek.Sunday, "T2", "Day", "Not on {0}")
+                .CheckArgument<DayOfWeek>("Hour", _ => false, "T3", "Day", "A number isn't a day")
+                .ToAnalyzer());
+
+    [Fact]
     public Task Without_a_shape_it_looks_at_everything() =>
         Check(
             s_table.TypeArgumentMustBe(0, s_key, "T1"),

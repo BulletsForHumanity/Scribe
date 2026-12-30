@@ -154,6 +154,7 @@ public class NamingTests
     [InlineData("line1\r\nline2", "line1\\nline2")]
     [InlineData("line1\nline2", "line1\\nline2")]
     [InlineData("line1\rline2", "line1\\nline2")]
+    [InlineData("a\u0085b\u2028c\u2029d", "a\\u0085b\\u2028c\\u2029d")]
     public void EscapeStringLiteral(string input, string expected)
         => Naming.EscapeStringLiteral(input).ShouldBe(expected);
 
