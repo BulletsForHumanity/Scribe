@@ -28,7 +28,6 @@ internal enum CheckArgument
 /// <param name="Doc">XML doc of the method.</param>
 /// <param name="GenericDoc">XML doc of the type-parameter overload, if the check has one.</param>
 /// <param name="Argument">Kind of argument the check takes.</param>
-/// <param name="Severity">Default <c>DiagnosticSeverity</c> member.</param>
 /// <param name="Visibility">Keyword passed to the <c>SetVisibility</c> fix.</param>
 /// <param name="Keyword">Kind of type for the <c>ChangeKind</c> fix. <c>value</c> keeps a record a record.</param>
 internal sealed record TypeCheck(
@@ -42,7 +41,6 @@ internal sealed record TypeCheck(
     string Doc,
     string? GenericDoc = null,
     CheckArgument Argument = CheckArgument.None,
-    string Severity = "Error",
     string? Visibility = null,
     string? Keyword = null)
 {
@@ -310,7 +308,6 @@ internal static class TypeCheckTable
             "Type '{0}' must be declared 'readonly'",
             Squiggle: "Identifier", Fix: "AddReadOnlyModifier",
             Predicate: "!sym.IsValueType || sym.IsReadOnly",
-            Severity: "Warning",
             Doc: """
             <summary>
                 Require the type to be declared <c>readonly</c>. Vacuously satisfied for
