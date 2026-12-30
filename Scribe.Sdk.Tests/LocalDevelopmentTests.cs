@@ -46,6 +46,62 @@ public sealed class LocalDevelopmentTests(SdkPackage sdk)
     }
 
     [Fact]
+    public async Task The_setup_in_the_docs_works_from_the_first_build()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        workspace.RemoveSourceMapping();
+        foreach (var file in (string[])
+            ["MyFramework/Directory.Build.props", "MyApp/Directory.Packages.props", "MyApp/Directory.Build.props", "MyApp/Directory.Build.targets"])
+        {
+            workspace.Write(file, FromDocs(file));
+        }
+
+        workspace.Project(
+            "MyFramework", "Library", "<PackageId>Acme.MyFramework</PackageId>", code: "public class Greeting { public const int One = 1; }");
+        workspace.Write(
+            "MyApp/MyApp.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>netstandard2.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Acme.MyFramework" />
+              </ItemGroup>
+            </Project>
+            """);
+        workspace.Write("MyApp/Code.cs", "internal class Uses { private const int X = Greeting.One; }");
+        var sentinel = workspace.Write(".myframework.scribe", "");
+
+        (await workspace.RunAsync("build", "MyFramework")).ShouldSucceed();
+        (await workspace.RunAsync("build", "MyApp")).ShouldSucceed();
+
+        // The app sees the next change, too.
+        workspace.Write("MyFramework/Code.cs", "public class Greeting { public const int Two = 2; }");
+        workspace.Write("MyApp/Code.cs", "internal class Uses { private const int X = Greeting.Two; }");
+        (await workspace.RunAsync("build", "MyFramework")).ShouldSucceed();
+        (await workspace.RunAsync("build", "MyApp")).ShouldSucceed();
+
+        // Turned off, the app asks for the published version again, which doesn't exist here.
+        File.Delete(sentinel);
+        (await workspace.RunAsync("build", "MyFramework")).ShouldSucceed();
+        var off = await workspace.RunAsync("build", "MyApp");
+        off.ExitCode.ShouldNotBe(0);
+        off.Output.ShouldContain("NU1101");
+    }
+
+    /// <summary>The file of this name as the docs show it.</summary>
+    private static string FromDocs(string file)
+    {
+        var docs = File.ReadAllText(Path.Combine(SdkPackage.RepositoryRoot, "docs", "project-setup.md")).ReplaceLineEndings("\n");
+        var start = $"```xml\n<!-- {file} -->\n";
+        var from = docs.IndexOf(start, StringComparison.Ordinal);
+        from.ShouldBeGreaterThan(0, $"docs/project-setup.md doesn't show {file}");
+        from += start.Length;
+        return docs[from..docs.IndexOf("```", from, StringComparison.Ordinal)];
+    }
+
+    [Fact]
     public async Task Meta_generator_always_comes_from_local_source()
     {
         using var workspace = sdk.CreateWorkspace();

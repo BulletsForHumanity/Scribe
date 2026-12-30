@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 
 namespace Scribe.Sdk.Tests;
 
@@ -58,6 +59,13 @@ public sealed class Workspace : IDisposable
         File.WriteAllText(path, File.ReadAllText(path)
             .Replace("</packageSources>", $"<add key=\"{name}\" value=\"{directory}\" /></packageSources>", StringComparison.Ordinal)
             .Replace("</packageSourceMapping>", $"<packageSource key=\"{name}\">{mapping}</packageSource></packageSourceMapping>", StringComparison.Ordinal));
+    }
+
+    /// <summary>Lets every package come from every source, as in a project without its own <c>nuget.config</c>.</summary>
+    public void RemoveSourceMapping()
+    {
+        var path = Path.Combine(Repository, "nuget.config");
+        File.WriteAllText(path, Regex.Replace(File.ReadAllText(path), "<packageSourceMapping>.*</packageSourceMapping>", "", RegexOptions.Singleline));
     }
 
     /// <summary>Copies a published package into a local folder, for a project that needs an older version.</summary>

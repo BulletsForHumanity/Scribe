@@ -18,4 +18,6 @@ Then change a rule and build again. To add another shape with a test, run this h
 dotnet new scribe-shape -n Order --rules Template-Rules
 ```
 
+To try the library in another repository without publishing it, see [Local development](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/project-setup.md#local-development-localdev).
+
 What rules can say is in [The Shape DSL](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/dsl.md).

@@ -93,7 +93,7 @@ NuGet automatically imports `build/<PackageId>.props` and `build/<PackageId>.tar
 <Import Project="$(MSBuildThisFileDirectory)Scribe.LocalDev.props" />
 ```
 
-The `Scribe.LocalDev.*` files can also be imported directly from a sibling repo checkout, without requiring the NuGet package. This dual-import design enables the bootstrap chain.
+That import only exists after a restore, so it can't bring local packages into the first one. Consumers therefore import the `Scribe.LocalDev.*` files from the SDK, which MSBuild resolves before NuGet runs. [Project setup](project-setup.md#2-configure-the-consumer) has the lines for it. The files can also be imported from a sibling checkout of this repository.
 
 ---
 
@@ -118,7 +118,7 @@ All subsequent property groups and imports are conditioned on `'$(_ScribeLocalDe
 
 ### Sentinel File Detection
 
-Two tiers of activation — one per-producer, one umbrella:
+A sentinel turns on a producer. Consumers need none:
 
 **Per-producer (`$(IsLocalProducer)`):** each producer declares `$(ScribesName)` in its Directory.Build.props (e.g. `Scribe`, `Hermetic`). `.$(ScribesName).scribe` (lowercased, e.g. `.hermetic.scribe`) at `$(ScribeRoot)` flips `$(IsLocalProducer)` on for that project. Producer mode gates auto-pack, timestamped versions, and override-file emission.
 
@@ -133,30 +133,9 @@ Two tiers of activation — one per-producer, one umbrella:
 </PropertyGroup>
 ```
 
-**Umbrella (`$(IsLocalScribe)`):** ANY `.*.scribe` sentinel at `$(ScribeRoot)` flips `$(IsLocalScribe)` on. The umbrella flag governs consumer-side infrastructure: NuGet source registration and override-file imports.
+**Consumer (`$(IsLocalScribe)`):** `true` in every project that imports the file, unless it is set to `false`. It turns on the NuGet source and the override-file imports. No sentinel is needed: a consumer uses what is in `.artifacts/`, and a producer that is turned off [removes its own files](#cleanup-on-sentinel-removal) there. A `Meta` packed with `ScribeMetaAsPackage` relies on this, because it has no sentinel.
 
-```xml
-<ItemGroup>
-  <_ScribeLocalSentinel Include="$(ScribeRoot)\.*.scribe" />
-</ItemGroup>
-<!-- MSBuild forbids @(ItemList) references in Condition attributes (MSB4099),
-     so project the ItemGroup into a property first, then condition on it. -->
-<PropertyGroup>
-  <_ScribeLocalSentinelList>@(_ScribeLocalSentinel)</_ScribeLocalSentinelList>
-</PropertyGroup>
-<PropertyGroup Condition="'$(_ScribeLocalSentinelList)' != ''">
-  <IsLocalScribe>true</IsLocalScribe>
-</PropertyGroup>
-```
-
-Three activation methods (umbrella):
-
-1. **Sentinel file (recommended):** Create `.<producer>.scribe` in `$(ScribeRoot)` — e.g. `.scribe.scribe` to build Scribe locally, `.hermetic.scribe` to build Hermetic locally. Delete to deactivate. Add to `.gitignore` via `*.scribe`.
-
-    **Why `.scribe`?** The suffix is brand-unique — zero risk of collision with `.user` (VS project user settings) or `.local` (Vite/Next.js/prettier env files) that a future tool might also scan. One `.gitignore` line covers every producer.
-
-2. **Explicit property:** `-p:IsLocalScribe=true` on the command line — consumer infra only. Does not activate any specific producer; pair with a `-p:IsLocalProducer=true` or a sentinel.
-3. **Props file:** `<IsLocalScribe>true</IsLocalScribe>` in Directory.Build.props or Directory.Solution.props.
+A sentinel is `.<producer>.scribe` in `$(ScribeRoot)`, e.g. `.hermetic.scribe` to build Hermetic locally. `-p:IsLocalProducer=true` does the same for one build. The suffix `.scribe` can't collide with `.user` (Visual Studio) or `.local` (Vite, Next.js), and one `*.scribe` line in `.gitignore` covers every producer.
 
 **Typo tolerance:** `$(ScribeName)` (non-possessive) forwards to `$(ScribesName)` if only the former is set.
 
@@ -241,26 +220,13 @@ The design supports arbitrary depth chains:
 Scribe  ->  Hermetic  ->  MyApp
 ```
 
-### How Chaining Works
+Each repository sets `ScribeRoot` to the shared folder and imports the `Scribe.LocalDev.*` files, unless its projects use the Scribe SDK, which imports them.
 
-1. **Scribe** ships LocalDev files in its NuGet package.
-2. **Hermetic** references Scribe via NuGet. NuGet auto-imports Scribe's LocalDev files. Hermetic configures itself as a producer (`$(ScribesName)`). When built in Local Scribe mode, it:
-   - Auto-packs to `/.artifacts/packages/`
-   - Generates `/.artifacts/BulletsForHumanity.Hermetic.Directory.Packages.targets`
-3. **Hermetic** re-exports the LocalDev files inside its own NuGet package, so consumers get them transitively.
-4. **MyApp** references Hermetic via NuGet. NuGet auto-imports Hermetic's targets, which import Scribe's LocalDev files. When built in Local Scribe mode, the wildcard import picks up `BulletsForHumanity.Hermetic.Directory.Packages.targets`.
+1. **Scribe**, with its sentinel, packs to `.artifacts/packages/` and writes an override file for each package.
+2. **Hermetic** is a consumer and a producer. It builds with the local Scribe, packs, and writes its own override files.
+3. **MyApp** imports all override files with one wildcard, and gets the local version of everything it references.
 
-### Re-Exporting
-
-A framework package that depends on Scribe can re-export the LocalDev files by including them in its own `build/` directory:
-
-```xml
-<!-- In the framework's .csproj -->
-<None Include="path/to/Scribe.LocalDev.props" Pack="true" PackagePath="build" />
-<None Include="path/to/Scribe.LocalDev.targets" Pack="true" PackagePath="build" />
-```
-
-The framework's own NuGet auto-import files (`build/Framework.props` and `.targets`) delegate to them, just like Scribe's entry points do.
+Build them in this order. A repository in the middle that isn't built again keeps the version that it was built with.
 
 ---
 
