@@ -733,7 +733,7 @@ internal sealed record UsageRules(
             context.RegisterSyntaxNodeAction(
                 ctx =>
                 {
-                    if (syntax.Read(ctx) is { } usage)
+                    foreach (var usage in syntax.Read(ctx))
                     {
                         Analyze(usage, ctx.ReportDiagnostic);
                     }
@@ -770,7 +770,7 @@ internal sealed record UsageRules(
 internal sealed record UsageCheck(DiagnosticDescriptor Descriptor, Func<Usage, IEnumerable<CheckFinding>> Judge);
 
 /// <summary>Where to look for uses that aren't operations.</summary>
-internal sealed record UsageSyntax(ImmutableArray<SyntaxKind> Kinds, Func<SyntaxNodeAnalysisContext, Usage?> Read);
+internal sealed record UsageSyntax(ImmutableArray<SyntaxKind> Kinds, Func<SyntaxNodeAnalysisContext, IEnumerable<Usage>> Read);
 
 /// <summary>One place in code that uses something.</summary>
 internal class Usage

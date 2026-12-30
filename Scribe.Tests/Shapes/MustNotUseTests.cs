@@ -13,7 +13,7 @@ public sealed class MustNotUseTests
         {
             public class Store
             {
-                public int Count { get; set; } public int Field; public event Action? Changed; public int this[int i] => i;
+                public int Count { get; set; } public int Field; public event Action? Changed; public Action<int> Done = _ => { }; public int this[int i] => i;
                 public void Save() { } public static Store Open() => new();
             }
             public class Orders : List<int>;
@@ -64,6 +64,8 @@ public sealed class MustNotUseTests
     [InlineData("class C { void M() => Locator.Find().{|T1:Dump|}(); }")]
     [InlineData("class C { void M() => Locator.All().{|T1:Add|}(1); }")]
     [InlineData("class C { object A => new Special { {|T1:Count|} = 1, Own = 2 }; void M(Special s) => s.{|T1:Save|}(); }")]
+    // A delegate that belongs to it is called
+    [InlineData("class C { void M() { Locator.Find().{|T1:Done|}(1); Locator.Find()?.{|T1:Done|}.Invoke(1); } }")]
     // Doesn't use it
     [InlineData("class C { object A => Locator.Find(); IStore? _b; int Store; int M() => this.Store; }")]
     [InlineData("/// <see cref=\"Store\"/>\nclass C;")]
