@@ -61,6 +61,9 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
         [SyntaxKind.ObjectKeyword] = nameof(Object),
     };
 
+    // One for all rules, so that they can share what they find out about a name.
+    private static readonly UsageSyntax s_anyName = SyntaxFor(names: null);
+
     internal TypeUseShape(UsageRules rules)
         : base(rules)
     {
@@ -71,7 +74,7 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     private protected override TypeUseShape Create(UsageRules rules) => new(rules);
 
     internal static UsageRules RulesOf(Assembly author) =>
-        UsageRules.For([], static _ => true, author) with { Syntax = SyntaxFor(names: null) };
+        UsageRules.For([], static _ => true, author) with { Syntax = s_anyName };
 
     /// <summary>Look only at types that match <paramref name="type"/>. Only its filters count.</summary>
     /// <remarks>
@@ -81,7 +84,8 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     public TypeUseShape Of(TypeShape type)
     {
         var definition = (type ?? throw new ArgumentNullException(nameof(type))).Definition;
-        return With(usage => definition.AppliesTo(usage.Target!.OriginalDefinition, usage.Compilation), definition.NamedTypes);
+        var matches = new RememberedMatches(definition);
+        return With(usage => matches.Contain(usage.Target!.OriginalDefinition, usage.Compilation), definition.NamedTypes);
     }
 
     /// <summary>Look only at exactly these types. Types derived from them don't count.</summary>

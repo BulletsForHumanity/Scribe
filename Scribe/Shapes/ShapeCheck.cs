@@ -33,6 +33,12 @@ internal sealed record ShapeCheck(
     /// </summary>
     public ShapeDefinition? Forbidden { get; init; }
 
+    /// <summary>
+    ///     When the rule holds, or <see langword="null"/> for always. <see cref="Find"/> looks at it by itself. It is
+    ///     here for <see cref="CodeRules"/>, which doesn't use <see cref="Find"/>.
+    /// </summary>
+    public Func<ISymbol, Compilation, bool>? Condition { get; init; }
+
     /// <summary>The check before <see cref="CalledA"/>, by which two shapes can tell that they have the same rule.</summary>
     public ShapeCheck Unnamed => _unnamed ?? this;
 
@@ -52,6 +58,7 @@ internal sealed record ShapeCheck(
                 {
                     Expects = Expects,
                     Forbidden = Forbidden,
+                    Condition = Condition,
                     _unnamed = Unnamed,
                 };
             }

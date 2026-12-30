@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -40,12 +41,11 @@ public abstract partial class UsageShape<TUse, TSelf> : RuleSource
 
     internal sealed override IEnumerable<UsageRules> Usages => _rules.Checks.IsEmpty ? [] : [_rules];
 
-    private protected TSelf With(Func<Usage, bool> filter, IEnumerable<string>? namedTypes = null, Regex? memberName = null) =>
+    private protected TSelf With(Func<Usage, bool> filter, IEnumerable<string>? namedTypes = null) =>
         Create(_rules with
         {
             Filters = _rules.Filters.Add(filter),
             NamedTypes = _rules.NamedTypes.AddRange(namedTypes ?? []),
-            MemberNames = memberName is null ? _rules.MemberNames : _rules.MemberNames.Add(memberName),
         });
 
     /// <summary>
@@ -55,14 +55,16 @@ public abstract partial class UsageShape<TUse, TSelf> : RuleSource
     public TSelf Inside(params Shape[] places)
     {
         var definitions = DefinitionsOf(places);
-        return With(usage => usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
+        var matches = Remembered(definitions);
+        return With(usage => usage.IsInside(matches), definitions.SelectMany(static place => place.NamedTypes));
     }
 
     /// <summary>Look only at code outside of every match of <paramref name="places"/>.</summary>
     public TSelf NotInside(params Shape[] places)
     {
         var definitions = DefinitionsOf(places);
-        return With(usage => !usage.IsInside(definitions), definitions.SelectMany(static place => place.NamedTypes));
+        var matches = Remembered(definitions);
+        return With(usage => !usage.IsInside(matches), definitions.SelectMany(static place => place.NamedTypes));
     }
 
     /// <summary>Look only at code that passes <paramref name="predicate"/>.</summary>
@@ -155,8 +157,9 @@ public abstract partial class UsageShape<TUse, TSelf> : RuleSource
     private TSelf OnlyInside(DiagnosticSpec? spec, DiagnosticSeverity severity, Shape place)
     {
         var definitions = DefinitionsOf([place]);
+        var matches = Remembered(definitions);
         return Add(spec, severity, new DiagnosticSpec("SCRIBE402", "Code in the wrong place", "'{0}' must only be " + Verb + " in {1}"),
-            usage => usage.IsInside(definitions)
+            usage => usage.IsInside(matches)
                 ? null
                 : Finding(usage.Name, definitions[0].DescribeOne(), usage.Owner));
     }
@@ -273,6 +276,9 @@ public abstract partial class UsageShape<TUse, TSelf> : RuleSource
 
     private protected static CheckFinding Finding(params string[] args) => new(EquatableArray.Create(args));
 
+    private protected static RememberedMatches[] Remembered(ShapeDefinition[] shapes) =>
+        shapes.Select(static shape => new RememberedMatches(shape)).ToArray();
+
     private protected static ShapeDefinition[] DefinitionsOf(Shape[] places) =>
         places is null || places.Length == 0 || places.Contains(null!)
             ? throw new ArgumentException("At least one shape is needed, and none may be null.", nameof(places))
@@ -350,8 +356,9 @@ public abstract class MemberUsageShape<TOperation, TSelf> : OperationShape<TOper
     public TSelf On(TypeShape type, params TypeShape[] otherTypes)
     {
         var definitions = DefinitionsOf([type, .. otherTypes ?? []]);
+        var matches = Remembered(definitions);
         return With(
-            usage => Owners(usage).Any(owner => definitions.Any(definition => definition.AppliesTo(owner, usage.Compilation))),
+            usage => Owners(usage).Any(owner => matches.Any(match => match.Contain(owner, usage.Compilation))),
             definitions.SelectMany(static definition => definition.NamedTypes));
     }
 
@@ -382,7 +389,7 @@ public abstract class MemberUsageShape<TOperation, TSelf> : OperationShape<TOper
     public TSelf Named(string pattern)
     {
         var regex = Shape.ValidPattern(pattern);
-        return With(usage => regex.IsMatch(usage.Member!.Name), memberName: regex);
+        return Create(Rules with { MemberNames = Rules.MemberNames.Add(regex) });
     }
 
     private protected TSelf OfMember(Shape member)
@@ -679,7 +686,7 @@ public sealed class LambdaShape : FunctionShape<IAnonymousFunctionOperation, Lam
     {
         var rules = (call ?? throw new ArgumentNullException(nameof(call))).Rules;
         return With(
-            usage => usage.CallAround is { } around && rules.Filters.All(filter => filter(around)),
+            usage => usage.CallAround is { } around && rules.Matches(around),
             rules.NamedTypes);
     }
 }
@@ -712,7 +719,10 @@ internal sealed record UsageRules(
     /// <summary>Every type that a filter names.</summary>
     public ImmutableArray<string> NamedTypes { get; init; } = ImmutableArray<string>.Empty;
 
-    /// <summary>The patterns for the name of the member, which a generator can check before it asks for symbols.</summary>
+    /// <summary>
+    ///     The patterns for the name of the member. They aren't among the <see cref="Filters"/>, because a generator
+    ///     checks them before it asks for symbols.
+    /// </summary>
     public ImmutableArray<Regex> MemberNames { get; init; } = ImmutableArray<Regex>.Empty;
 
     /// <summary>What replaces <c>SCRIBE</c> in default IDs, or <see langword="null"/>.</summary>
@@ -726,27 +736,60 @@ internal sealed record UsageRules(
     /// <summary>For uses that aren't operations: the syntax to look at, and what it uses, if anything.</summary>
     public UsageSyntax? Syntax { get; init; }
 
-    public void Register(AnalysisContext context)
+    /// <summary>Adds the rules to an analyzer. Rules about the same kind of code look at each place together.</summary>
+    public static void Register(IEnumerable<UsageRules> usages, AnalysisContext context)
     {
-        if (Syntax is { } syntax)
+        foreach (var group in usages.Where(static usage => usage.Syntax is not null).GroupBy(static usage => usage.Syntax!))
         {
+            var rules = group.ToArray();
             context.RegisterSyntaxNodeAction(
                 ctx =>
                 {
-                    foreach (var usage in syntax.Read(ctx))
+                    ExceptionDispatchInfo? failure = null;
+                    foreach (var usage in group.Key.Read(ctx))
                     {
-                        Analyze(usage, ctx.ReportDiagnostic);
+                        failure = Analyze(rules, usage, ctx.ReportDiagnostic) ?? failure;
                     }
+
+                    failure?.Throw();
                 },
-                syntax.Kinds);
-            return;
+                group.Key.Kinds);
         }
 
-        context.RegisterOperationAction(
-            ctx => Analyze(new Usage(ctx.Operation, ctx.Compilation, ctx.ContainingSymbol, ctx.CancellationToken), ctx.ReportDiagnostic), Kinds);
+        foreach (var group in usages.Where(static usage => usage.Syntax is null)
+            .SelectMany(static usage => usage.Kinds.Select(kind => (Kind: kind, Usage: usage)))
+            .GroupBy(static rule => rule.Kind, static rule => rule.Usage))
+        {
+            var rules = group.ToArray();
+            context.RegisterOperationAction(
+                ctx => Analyze(rules, new Usage(ctx.Operation, ctx.Compilation, ctx.ContainingSymbol, ctx.CancellationToken), ctx.ReportDiagnostic)?.Throw(),
+                group.Key);
+        }
     }
 
-    public bool Matches(Usage usage) => Filters.All(filter => filter(usage));
+    // The name comes first, because it is the cheapest to look at and rules out the most.
+    public bool Matches(Usage usage) =>
+        MemberNames.All(pattern => pattern.IsMatch(usage.Member!.Name)) && Filters.All(filter => filter(usage));
+
+    // Returns what went wrong in the author's own code, if anything. The compiler has to hear about it, but only after
+    // the other rules had their turn.
+    private static ExceptionDispatchInfo? Analyze(UsageRules[] rules, Usage usage, Action<Diagnostic> report)
+    {
+        ExceptionDispatchInfo? failure = null;
+        foreach (var rule in rules)
+        {
+            try
+            {
+                rule.Analyze(usage, report);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(e);
+            }
+        }
+
+        return failure;
+    }
 
     private void Analyze(Usage usage, Action<Diagnostic> report)
     {
@@ -1000,6 +1043,6 @@ internal class Usage
                 && (IsRead == other.IsRead || IsWrite == other.IsWrite)
             : Function is null && Target is not null && SymbolEqualityComparer.Default.Equals(Target, other.Target);
 
-    public bool IsInside(ShapeDefinition[] places) =>
-        Enclosing.Any(symbol => places.Any(place => place.AppliesTo(symbol, Compilation)));
+    public bool IsInside(RememberedMatches[] places) =>
+        Enclosing.Any(symbol => places.Any(place => place.Contain(symbol, Compilation)));
 }

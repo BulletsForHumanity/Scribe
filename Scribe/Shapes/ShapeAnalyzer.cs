@@ -119,11 +119,8 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
             context.RegisterCompilationAction(ctx => ctx.ReportDiagnostic(failure));
         }
 
-        foreach (var usage in _usages)
-        {
-            usage.Register(context);
-        }
-
+        UsageRules.Register(_usages, context);
+        CodeRules.Register(_shapes, context);
         foreach (var shape in _shapes)
         {
             if (shape is AssemblyDefinition)
@@ -132,7 +129,12 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            context.RegisterSymbolAction(ctx => Analyze(shape, ctx), shape.RegisteredKinds);
+            var declared = shape.WithoutCodeChecks();
+            if (declared == shape || declared.Checks.Any())
+            {
+                context.RegisterSymbolAction(ctx => Analyze(declared, ctx), shape.RegisteredKinds);
+            }
+
             if (shape.RequiredTypes().Any())
             {
                 context.RegisterCompilationStartAction(ctx => ReportUnresolvedTypes(shape, ctx));

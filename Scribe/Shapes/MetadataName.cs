@@ -64,8 +64,8 @@ internal static class MetadataName
         // Most types fail here, before any string is built. Keywords, tuples and int? aren't written the
         // way their symbols are called.
         if (name.IndexOf(symbol.Name, StringComparison.Ordinal) < 0
-            && symbol.OriginalDefinition.SpecialType == SpecialType.None
-            && !symbol.IsTupleType)
+            && !symbol.IsTupleType
+            && (symbol.OriginalDefinition.SpecialType == SpecialType.None || !CanBeKeyword(name)))
         {
             return false;
         }
@@ -86,6 +86,10 @@ internal static class MetadataName
             && bracket == name.Length
             && string.CompareOrdinal(display, 0, name, 0, bracket) == 0;
     }
+
+    // Such as int or nint. The dot rules out nearly every other name, and int? has a question mark.
+    private static bool CanBeKeyword(string name) =>
+        name.IndexOf('.') < 0 || name.EndsWith("?", StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="symbol"/> carries an attribute that <paramref name="name"/> names.</summary>
     public static bool HasAttribute(ISymbol symbol, string name)

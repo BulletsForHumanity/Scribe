@@ -83,12 +83,15 @@ public static class Conditions
 
     private static ShapeCheck OnlyIf(ShapeCheck check, Shape condition, bool expected)
     {
-        var find = check.Find;
+        var (find, outer) = (check.Find, check.Condition);
         return check with
         {
-            Find = (symbol, compilation, ct) =>
-                condition.Definition.AppliesTo(symbol, compilation) == expected ? find(symbol, compilation, ct) : [],
+            Find = (symbol, compilation, ct) => Holds(symbol, compilation) ? find(symbol, compilation, ct) : [],
+            Condition = (symbol, compilation) => Holds(symbol, compilation) && outer?.Invoke(symbol, compilation) != false,
         };
+
+        bool Holds(ISymbol symbol, Compilation compilation) =>
+            condition.Definition.AppliesTo(symbol, compilation) == expected;
     }
 
     private static TShape With<TShape>(TShape shape, CountingRules.Countable part)

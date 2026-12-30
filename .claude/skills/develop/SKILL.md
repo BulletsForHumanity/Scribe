@@ -14,6 +14,14 @@ Scribe ships two products from this repository, with separate versions and relea
 
 `Scribe/build/Scribe.LocalDev.*` ships in both packages, so a change there affects both.
 
+## Always think about speed
+
+Everything built with Scribe runs in every build, in the editor on each keystroke, and in CI, for every project that uses it. A second here is paid many times a day by people who never chose Scribe. So for each change ask how often the code runs (per edit, file, type or name), and what it asks the compiler.
+
+- Changing how rules, generators or build files run? Measure before and after, and put both numbers in the pull request. How to is in [library.md](library.md), "Performance".
+- Prefer the design that does less work over one that does the same work faster.
+- Correct comes first: a faster rule has to report exactly the same findings.
+
 ## Order of work
 
 1. Start a branch from the latest `master` (see "Branches").
