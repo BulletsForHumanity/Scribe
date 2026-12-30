@@ -50,9 +50,9 @@ public sealed class ReferencePaths
         IsAnyBaseType = true,
     };
 
-    // Null when the type gets it from a base type, which leaves only its own name to point at.
+    // Null when the type gets it from a base type or a generated part, which leaves only its own name to point at.
     private static Location? InBaseList(INamedTypeSymbol type, INamedTypeSymbol ancestor, CancellationToken ct) =>
-        type.DeclaringSyntaxReferences
+        GeneratedCode.WrittenPartsOf(type)
             .Select(reference => reference.GetSyntax(ct))
             .OfType<BaseTypeDeclarationSyntax>()
             .SelectMany(static declaration => declaration.BaseList?.Types ?? default)
@@ -168,7 +168,14 @@ public sealed class AttributePath
         new((symbol, ct) => symbol.GetAttributes()
             .Where(attribute => attribute.AttributeClass is { } type && MetadataName.Matches(type, _name))
             .SelectMany(attribute => types(attribute).Select(type =>
-                new TypeReference(type, attribute.ApplicationSyntaxReference?.GetSyntax(ct).GetLocation()))), write);
+                new TypeReference(type, LocationOf(attribute, symbol, ct)))), write);
+
+    // Null in a generated part, where the finding would be lost. That leaves the symbol itself to point at.
+    private static Location? LocationOf(AttributeData attribute, ISymbol symbol, CancellationToken ct) =>
+        attribute.ApplicationSyntaxReference is { } reference
+        && !GeneratedCode.Contains(reference.SyntaxTree, GeneratedCode.OptionsOf(symbol))
+            ? reference.GetSyntax(ct).GetLocation()
+            : null;
 
     private static IEnumerable<ITypeSymbol> TypesIn(TypedConstant value) =>
         value.Kind switch
@@ -204,11 +211,11 @@ public sealed class GenericPath
                     generic.TypeArguments[index], InBaseList(type, generic, generic.TypeArguments[index], ct))),
         AttributePath.IsOnlyTypeArgument(_name, index) ? target => Addition.Of(_kind, _name, target) : null);
 
-    // Null when the type gets it from a base type, which leaves only its own name to point at.
+    // Null when the type gets it from a base type or a generated part, which leaves only its own name to point at.
     private static Location? InBaseList(
         INamedTypeSymbol type, INamedTypeSymbol generic, ITypeSymbol argument, CancellationToken ct)
     {
-        var entries = type.DeclaringSyntaxReferences
+        var entries = GeneratedCode.WrittenPartsOf(type)
             .Select(reference => reference.GetSyntax(ct))
             .OfType<BaseTypeDeclarationSyntax>()
             .SelectMany(static declaration => declaration.BaseList?.Types ?? default)
