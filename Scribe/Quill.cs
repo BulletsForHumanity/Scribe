@@ -105,10 +105,13 @@ public sealed partial class Quill()
 
     // ── Namespace ────────────────────────────────────────────────────────
 
-    /// <summary>Set the file-scoped namespace (emitted as <c>namespace X;</c>).</summary>
+    /// <summary>
+    ///     Set the file-scoped namespace (emitted as <c>namespace X;</c>). For an empty text, or what Roslyn calls
+    ///     <c>&lt;global namespace&gt;</c>, there is none.
+    /// </summary>
     public Quill FileNamespace(string ns)
     {
-        _namespace = ns;
+        _namespace = ns is "<global namespace>" ? "" : ns;
         return this;
     }
 

@@ -168,7 +168,7 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
 
     /// <summary>
     ///     The types that <paramref name="name"/> stands for: one, or for an alias such as <c>using Orders =
-    ///     List&lt;Order&gt;</c> every type that is named in it.
+    ///     List&lt;Order&gt;</c> every type that is named in it, each once.
     /// </summary>
     internal static IReadOnlyList<INamedTypeSymbol> TypesOf(TypeSyntax name, SemanticModel model, CancellationToken cancellation) =>
         TypesOf(name, model.GetSymbolInfo(name, cancellation).Symbol, model, cancellation);
@@ -179,7 +179,8 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
         name is IdentifierNameSyntax identifier
         && IsAlias(identifier.Identifier.ValueText, model.Compilation, cancellation)
         && model.GetAliasInfo(identifier, cancellation)?.Target is ITypeSymbol aliased
-            ? NamedIn(aliased).Where(static type => type.TypeKind != TypeKind.Error).ToList()
+            ? NamedIn(aliased).Where(static type => type is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Void })
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToList()
             : TypeOf(symbol) is { } type ? [type] : [];
 
     // A tuple, an array and a question mark are written without a name.
@@ -188,9 +189,11 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
         {
             IArrayTypeSymbol array => NamedIn(array.ElementType),
             IPointerTypeSymbol pointer => NamedIn(pointer.PointedAtType),
+            IFunctionPointerTypeSymbol { Signature: var signature } =>
+                signature.Parameters.Select(static parameter => parameter.Type).Append(signature.ReturnType).SelectMany(NamedIn),
             INamedTypeSymbol { IsTupleType: true } tuple => tuple.TupleElements.SelectMany(static element => NamedIn(element.Type)),
             INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable => NamedIn(nullable.TypeArguments[0]),
-            INamedTypeSymbol named => named.TypeArguments.SelectMany(NamedIn).Prepend(named),
+            INamedTypeSymbol named => named.TypeArguments.Append(named.ContainingType).OfType<ITypeSymbol>().SelectMany(NamedIn).Prepend(named),
             _ => [],
         };
 

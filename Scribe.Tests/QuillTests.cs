@@ -117,11 +117,13 @@ public sealed class QuillTests
         result.ShouldContain("namespace MyApp.Generated;");
     }
 
-    [Fact]
-    public void FileNamespace_EmptyString_DoesNotEmitNamespace()
+    [Theory]
+    [InlineData("")]
+    [InlineData("<global namespace>")] // What Roslyn calls it.
+    public void FileNamespace_WithoutName_DoesNotEmitNamespace(string name)
     {
         var q = new Quill();
-        q.FileNamespace("");
+        q.FileNamespace(name);
         var result = q.Inscribe();
 
         result.ShouldNotContain("namespace");

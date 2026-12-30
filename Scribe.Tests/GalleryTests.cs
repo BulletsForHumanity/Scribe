@@ -117,9 +117,27 @@ public class GalleryTests
             .ShouldHaveSingleItem().Id.ShouldBe(error);
 
     [Theory]
+    [InlineData("Step(\"Close\")")]
+    [InlineData("Step(\"Close\", (DoorState)9)")]
+    [InlineData("Step(null, Shut)")]
+    public void An_unfinished_step_does_not_stop_the_generator(string step)
+    {
+        var project = new TestProject(Contracts + "[Machine] enum DoorState { [Start, " + step + "] Open, Shut }").AllowingCompilerErrors();
+
+        project.Generate(Create<IIncrementalGenerator>("MachineGenerator")).Files.ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("MachineGenerator", "[Machine] enum DoorState { [Start] Open }")]
+    [InlineData("UnitGenerator", "[Unit(\"m\")] readonly partial record struct Length(double Value);")]
+    public void Types_without_a_namespace_work(string generator, string code) =>
+        new TestProject(Contracts + code).Generate(Create<IIncrementalGenerator>(generator)).AssertCompiles().Files.ShouldNotBeEmpty();
+
+    [Theory]
     [InlineData("MachineRulesAnalyzer", """
         [Machine] enum {|SHOP060:Door|} { [Start, Step("Close", Shut)] Open, Shut, {|SHOP062:Lost|} }
-        [Machine] enum {|SHOP061:LampState|} { [Step("Off", Off)] On, [Step("On", On)] Off }
+        [Machine] enum LoopState { [Start] Open, [Step("Go", There)] {|SHOP062:Here|}, [Step("Return", Here)] {|SHOP062:There|} }
+        [Machine] enum {|SHOP061:LampState|} { [Step("Off", Off)] {|SHOP062:On|}, [Step("On", On)] {|SHOP062:Off|} }
         """)]
     [InlineData("UnitRulesAnalyzer", """
         [Unit("m/s")] readonly partial record struct {|SHOP073:Speed|}(double Value); [Unit("1/s*m")] readonly partial record struct {|SHOP073:Pace|}(double Value);

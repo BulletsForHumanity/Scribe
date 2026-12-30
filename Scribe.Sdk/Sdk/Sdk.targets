@@ -39,5 +39,5 @@
   <Import Project="$(MSBuildThisFileDirectory)Phases\MetaConsumer.targets" />
 
   <!-- LocalDev producer-side infrastructure (override-file emission, cleanup). -->
-  <Import Project="$(MSBuildThisFileDirectory)..\build\Scribe.LocalDev.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)..\build\Scribe.LocalDev.targets" Condition="'$(_ScribeLocalDevTargetsImported)' != 'true'" />
 </Project>

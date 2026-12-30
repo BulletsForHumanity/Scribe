@@ -18,6 +18,7 @@ public class AliasTests
             class NeedsAttribute(System.Type type) : System.Attribute { public System.Type Type => type; }
             class Order : ICommand { }
             class Pair<TFirst, TSecond> { }
+            class Outer<T> { public class Inner { } }
         }
 
         """;
@@ -35,6 +36,8 @@ public class AliasTests
     [InlineData("(int Count, Shop.Store Store)")]
     [InlineData("Shop.Row?")]
     [InlineData("(int, (Shop.Row? Row, int))")]
+    [InlineData("Shop.Outer<Shop.Store>.Inner")]
+    [InlineData("Shop.Pair<Shop.Store, Shop.Store>")]
     public async Task MustNotUse_and_TypeUses_see_what_an_alias_stands_for(string target)
     {
         foreach (var place in new[] { "class Page { {|T1:Hidden|} _a; }", "class Page { object M({|T1:Hidden|} a) { return a; } }" })
@@ -46,19 +49,18 @@ public class AliasTests
     }
 
     [Fact]
+    public Task A_function_pointer_counts_too() =>
+        new TestProject("using unsafe Hidden = delegate*<Shop.Row, void>;\n" + Contracts + "unsafe class Page { {|T1:Hidden|} _a; }")
+            .AllowingCompilerErrors() // It takes a compiler option.
+            .AssertDiagnosticsAsync(s_page.MustNotUse(s_storage, "T1").ToAnalyzer());
+
+    [Fact]
     public Task A_type_in_a_message_is_the_one_that_is_forbidden() =>
         MessageIs(s_page.MustNotUse(s_storage), "Type 'Page' must not use 'Store'");
 
     [Fact]
     public Task An_alias_for_something_else_is_fine() =>
         Check(s_page.MustNotUse(s_storage, "T1"), "System.Collections.Generic.List<int[]>", "class Page { Hidden _a; int Hidden() => 1; }");
-
-    [Fact]
-    public Task Each_name_in_an_alias_counts_for_TypeUses() =>
-        Check(
-            Stencil.TypeUses().Of("Shop.Store").Inside(s_page).MustNotExist("T1"),
-            "Shop.Pair<Shop.Store, Shop.Store>",
-            "class Page { {|T1:{|T1:Hidden|}|} _a; }");
 
     [Fact]
     public async Task Filters_and_relations_look_through_aliases()

@@ -90,6 +90,21 @@ public sealed class LocalDevelopmentTests(SdkPackage sdk)
         off.Output.ShouldContain("NU1101");
     }
 
+    [Fact]
+    public async Task A_project_with_the_SDK_can_share_its_repository_with_other_projects()
+    {
+        using var workspace = sdk.CreateWorkspace();
+        Directory.CreateDirectory(workspace.Artifacts);
+        workspace.Write("Directory.Build.props", FromDocs("MyApp/Directory.Build.props"));
+        workspace.Write("Directory.Build.targets", FromDocs("MyApp/Directory.Build.targets"));
+        workspace.Project("Lib", "Library");
+
+        var build = await workspace.RunAsync("build", "Lib");
+
+        build.ShouldSucceed();
+        build.Output.ShouldNotContain("MSB4011"); // The same file imported twice.
+    }
+
     /// <summary>The file of this name as the docs show it.</summary>
     private static string FromDocs(string file)
     {

@@ -293,7 +293,7 @@ public static class MachineRules
                 static (type, _, _) => LostIn(type),
                 "SHOP062",
                 "States can be reached",
-                "No step leads to '{0}'",
+                "No way leads from the start to '{0}'",
                 static (_, state) => EquatableArray.Create(state.Name),
                 location: static state => state.Locations[0]);
 
@@ -303,16 +303,31 @@ public static class MachineRules
             state.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "StartAttribute"),
             EquatableArray.From(state.GetAttributes()
                 .Where(static attribute => attribute.AttributeClass?.Name == "StepAttribute")
-                .Select(step => new StepModel(
-                    (string)step.ConstructorArguments[0].Value!,
-                    type.GetMembers().OfType<IFieldSymbol>()
-                        .First(to => Equals(to.ConstantValue, step.ConstructorArguments[1].Value)).Name))))));
+                .SelectMany(step => StepsOf(step, type))))));
+
+    // None while somebody still types the attribute.
+    private static System.Collections.Generic.IEnumerable<StepModel> StepsOf(AttributeData step, INamedTypeSymbol type) =>
+        step.ConstructorArguments is [{ Value: string name }, { Value: { } target }]
+            ? type.GetMembers().OfType<IFieldSymbol>().Where(to => target.Equals(to.ConstantValue)).Take(1).Select(to => new StepModel(name, to.Name))
+            : [];
 
     private static System.Collections.Generic.IEnumerable<IFieldSymbol> LostIn(INamedTypeSymbol type)
     {
-        var states = StatesOf(type);
-        return type.GetMembers().OfType<IFieldSymbol>().Where(field => !states.Any(state =>
-            state.Name == field.Name ? state.IsStart : state.Steps.Any(step => step.To == field.Name)));
+        var states = StatesOf(type).ToDictionary(static state => state.Name);
+        var open = new System.Collections.Generic.Queue<StateModel>(states.Values.Where(static state => state.IsStart));
+        while (open.Count > 0)
+        {
+            var state = open.Dequeue();
+            if (states.Remove(state.Name))
+            {
+                foreach (var step in state.Steps.Where(step => states.ContainsKey(step.To)))
+                {
+                    open.Enqueue(states[step.To]);
+                }
+            }
+        }
+
+        return type.GetMembers().OfType<IFieldSymbol>().Where(field => states.ContainsKey(field.Name));
     }
 }
 
