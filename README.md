@@ -90,7 +90,7 @@ This makes a small rule library by hand: every `IWidget` has to be sealed.
 ```json
 {
   "msbuild-sdks": {
-    "BulletsForHumanity.Scribe.Sdk": "0.6.17"
+    "BulletsForHumanity.Scribe.Sdk": "0.6.21"
   }
 }
 ```
