@@ -31,6 +31,8 @@ public sealed partial class Shape<TModel>
             throw new InvalidOperationException("The shape has no MustBePartial, so there is nothing to report.");
         }
 
+        // This runs after every edit, and only looks at modifiers.
+        var definition = Definition.WithoutCodeChecks();
         var missing = new Shape<MissingPartial>(Definition, (symbol, _, _, compilation, ct) => Find(symbol, compilation, ct));
         // Two nested types can need partial on the same type around them.
         context.RegisterSourceOutput(
@@ -44,7 +46,7 @@ public sealed partial class Shape<TModel>
 
         MissingPartial Find(ISymbol symbol, Compilation compilation, CancellationToken ct)
         {
-            foreach (var violation in Definition.Evaluate(symbol, compilation, ct))
+            foreach (var violation in definition.Evaluate(symbol, compilation, ct))
             {
                 if (violation.Check?.FixKind == FixKind.AddPartialModifier)
                 {

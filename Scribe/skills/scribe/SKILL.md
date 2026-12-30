@@ -67,6 +67,8 @@ To find all subtypes of types with an attribute, use `Stencil.Types().RelatedTo(
 
 `MustBeAccompaniedBy(Key, named: static type => type.Name + "Key", "SHOP012")` asks for another type in the same namespace, and its code fix creates it.
 
+For layers and other architecture rules, `Domain.MustNotUse(Infrastructure, "SHOP013")` finds every place that names a type of the other shape or uses one of its members. The gallery has more rules of this kind.
+
 For code inside methods, `Always()` and `Sometimes()` separate what an `if`, `switch`, early `return` or other branch can leave out from the rest.
 
 If you do need an analyzer of your own, for example for cycles, let it find its types with `Command.FindIn(compilation)`, `Command.IsMatch(symbol, compilation)` and `Handles.TargetsOf(handler, compilation)`.

@@ -27,6 +27,12 @@ internal sealed record ShapeCheck(
     /// <summary>Types that the symbol names, for a code fix that creates missing ones.</summary>
     public ImmutableArray<ExpectedType> Expects { get; init; } = ImmutableArray<ExpectedType>.Empty;
 
+    /// <summary>
+    ///     What the code of a type must not use, or <see langword="null"/> when the check doesn't read code. A check
+    ///     that does also finds the code of nested types.
+    /// </summary>
+    public ShapeDefinition? Forbidden { get; init; }
+
     /// <summary>The check before <see cref="CalledA"/>, by which two shapes can tell that they have the same rule.</summary>
     public ShapeCheck Unnamed => _unnamed ?? this;
 
@@ -45,6 +51,7 @@ internal sealed record ShapeCheck(
                     Severity, SquiggleAt, FixKind, Find, CustomFixTag, RequiredType)
                 {
                     Expects = Expects,
+                    Forbidden = Forbidden,
                     _unnamed = Unnamed,
                 };
             }

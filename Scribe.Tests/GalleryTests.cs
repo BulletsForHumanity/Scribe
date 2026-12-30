@@ -77,38 +77,38 @@ public class GalleryTests
             class Store { public int Count => 1; public void Save() { } }
             static class Texts { public static void Persist(this string text) { } }
             sealed class OrderRepository : IRepository;
-            {|SHOP056:class|} {|SHOP055:Orders|} : IRepository;
+            {|SHOP054:class|} {|SHOP053:Orders|} : IRepository;
         }
         namespace Shop.InfrastructureTools { class Tool; }
         namespace Shop { static class Locator { public static Infrastructure.Store Find() => new(); } }
-        namespace {|SHOP054:Shop.Domain.Orders|}
+        namespace {|SHOP052:Shop.Domain.Orders|}
         {
             using Shop.Infrastructure;
             class Order : {|SHOP050:Store|} { List<{|SHOP050:Store|}> _stores = []; InfrastructureTools.Tool? _tool; }
             class Hidden
             {
-                void Calls() { var store = Locator.Find(); store.{|SHOP051:Save|}(); "".{|SHOP051:Persist|}(); }
-                int Reads() => Locator.Find().{|SHOP052:Count|};
+                void Calls() { var store = Locator.Find(); store.{|SHOP050:Save|}(); "".{|SHOP050:Persist|}(); }
+                int Reads() => Locator.Find().{|SHOP050:Count|};
             }
             sealed class LostRepository : IRepository;
         }
         namespace Shop.Features.Orders { class Cart; class Checkout { Cart? _cart; } }
-        namespace Shop.Features.Invoices.Pdf { class Invoice { Orders.{|SHOP053:Cart|}? _cart; Page? _page; } class Page; }
+        namespace Shop.Features.Invoices.Pdf { class Invoice { Orders.{|SHOP051:Cart|}? _cart; Page? _page; } class Page; }
         namespace Shop.Telemetry.Metrics { class Timer { object Start = DateTime.UtcNow; } }
         namespace Shop.Time
         {
             class Clock : IClock { object Now => DateTime.UtcNow; }
             class Report
             {
-                object Wrong = DateTimeOffset.{|SHOP057:Now|};
+                object Wrong = DateTimeOffset.{|SHOP055:Now|};
                 [UsesRealTime] object Allowed() => DateTime.Now;
             }
         }
         namespace Shop.Services
         {
-            class {|SHOP058:A|}(B b) { object Used = b; }
-            class {|SHOP058:B|}(C c) { object Used = c; }
-            class {|SHOP058:C|}(A a) { object Used = a; }
+            class {|SHOP056:A|}(B b) { object Used = b; }
+            class {|SHOP056:B|}(C c) { object Used = c; }
+            class {|SHOP056:C|}(A a) { object Used = a; }
             class D(A a) { object Used = a; }
         }
         """)]
@@ -123,7 +123,7 @@ public class GalleryTests
         var domain = new TestProject("class Order;").WithReference(infrastructure);
 
         (await domain.WithAssemblyName("Shop.Domain").AnalyzeAsync(Create<DiagnosticAnalyzer>("ArchitectureRulesAnalyzer")))
-            .ShouldHaveSingleItem().Id.ShouldBe("SHOP059");
+            .ShouldHaveSingleItem().Id.ShouldBe("SHOP057");
         (await domain.WithAssemblyName("Shop.App").AnalyzeAsync(Create<DiagnosticAnalyzer>("ArchitectureRulesAnalyzer")))
             .ShouldBeEmpty();
     }

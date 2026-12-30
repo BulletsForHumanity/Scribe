@@ -104,6 +104,7 @@ public class ShapeAnalyzer : DiagnosticAnalyzer
     /// </summary>
     public ImmutableArray<string> FilterTypes =>
         _shapes.SelectMany(static shape => shape.NamedTypes)
+            .Concat(_shapes.SelectMany(static shape => shape.Checks).SelectMany(static check => check.Forbidden?.NamedTypes ?? []))
             .Concat(_usages.SelectMany(static usage => usage.NamedTypes))
             .Distinct()
             .ToImmutableArray();

@@ -128,6 +128,13 @@ internal abstract class ShapeDefinition
         return result;
     }
 
+    /// <summary>The same shape without the checks that read code, for a generator that needs only the others.</summary>
+    public ShapeDefinition WithoutCodeChecks()
+    {
+        var reading = Checks.Where(static check => check.Forbidden is not null).Select(static check => check.Unnamed).ToList();
+        return reading.Count == 0 ? this : Without(reading);
+    }
+
     /// <summary>IDs of <see cref="Checks"/>.</summary>
     public IEnumerable<string> CheckIds => Checks.Select(static check => check.Id);
 
