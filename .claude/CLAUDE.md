@@ -213,7 +213,7 @@ git config core.hooksPath .githooks
 | **Build & Test (SDK)** (`build-test-sdk.yml`) | Push to `master` and PRs that touch the SDK or LocalDev | Build, then test on Linux, Windows and Visual Studio's MSBuild. Packs and uploads the package (not on PRs) |
 | **Release (Core)** (`release-core.yml`), **Release (SDK)** (`release-sdk.yml`) | Manual dispatch from `master` | Download packages from the latest build → Push to NuGet → Tag commit → Create GitHub Release with notes derived from conventional commits |
 
-**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json` for the library, `Scribe.Sdk/version.json` for the SDK). Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
+**Versioning** is managed by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (`version.json` for the library, `Scribe.Sdk/version.json` for the SDK). The commit that changes `version` is `x.y.0`, and every later one counts up, so release `x.y.0` before the next merge. Local builds append `-dev.<timestamp>` to avoid colliding with published versions.
 
 **Release notes** are derived automatically from conventional commit messages since the last tag.
 

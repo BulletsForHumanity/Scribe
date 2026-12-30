@@ -69,6 +69,13 @@ jobs:
         id: version
         run: |
           VERSION=$(dotnet nbgv get-version --variable NuGetPackageVersion)
+
+          # The push below skips versions that NuGet already has, so a used number must stop here.
+          if git rev-parse --quiet --verify "refs/tags/${TAG_PREFIX}$VERSION" > /dev/null; then
+            echo "::error::$VERSION is already released. Merge another change first, or raise the version."
+            exit 1
+          fi
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "### 📦 Scribe core: $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
