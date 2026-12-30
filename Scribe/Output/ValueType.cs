@@ -76,10 +76,17 @@ internal sealed record ValueType(
     EquatableArray<ValueProblem> Problems,
     LocationInfo? Location)
 {
+    /// <summary>Tells apart the shapes that one generator implements.</summary>
+    public string ShapeHash { get; init; } = "";
+
     /// <summary>The end of each file with implementations, by which <see cref="JsonContextRule"/> knows them.</summary>
     public const string HintEnding = ".Values.g.cs";
 
-    public string HintName => FileName + HintEnding;
+    /// <summary>
+    ///     Differs between shapes, because a type can match two of them while someone types. A second file with the same
+    ///     name would take away the code of all types.
+    /// </summary>
+    public string HintName => FileName + "." + ShapeHash + HintEnding;
 
     /// <summary>Every name that <see cref="ValueRenderer"/> marks for Quill to shorten.</summary>
     private static readonly HashSet<string> s_shortened = new(StringComparer.Ordinal)

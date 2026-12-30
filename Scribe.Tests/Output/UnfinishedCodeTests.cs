@@ -70,6 +70,70 @@ public class UnfinishedCodeTests
         }
     }
 
+    // An attribute belongs to whatever comes next while its own method or type isn't written yet.
+    [Fact]
+    public void A_method_with_two_attributes_leaves_the_other_methods_filled()
+    {
+        var run = new TestProject("""
+            class FirstAttribute : System.Attribute;
+            class SecondAttribute : System.Attribute;
+            partial class Setup
+            {
+                [First]
+                [Second] public static partial int Both();
+                [First] public static partial int Other();
+            }
+            """).Generate(new TwoFillers());
+
+        run.Files.Values.ShouldContain(static file => file.Contains("Other()"));
+        run.Compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(static found => found.Severity == DiagnosticSeverity.Error)
+            .ShouldHaveSingleItem().Id.ShouldBe("CS0757");
+    }
+
+    [Theory]
+    [InlineData("[First] public static partial int Lost();")]
+    [InlineData("class Closed { } } [First] public static partial int Lost();")]
+    [InlineData("namespace Shop { [First] public static partial int Lost(); }")]
+    public void A_marked_method_outside_a_type_leaves_the_other_methods_filled(string code) =>
+        new TestProject(code + """
+
+            class FirstAttribute : System.Attribute;
+            partial class Setup { [First] public static partial int Other(); }
+            """).Generate(new TwoFillers()).Files.Values.ShouldHaveSingleItem().ShouldContain("Other()");
+
+    [Fact]
+    public void A_type_with_two_attributes_leaves_the_other_types_generated()
+    {
+        var run = new TestProject("""
+            class FirstAttribute : System.Attribute;
+            class SecondAttribute : System.Attribute;
+            [First]
+            [Second] public partial record Both(int Value);
+            [First] public partial record Other(int Value);
+            """).Generate(new TwoImplementations());
+
+        run.Files.Values.ShouldContain(static file => file.Contains("record Other"));
+    }
+
+    private sealed class TwoFillers : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            context.FillMarkedMethods("FirstAttribute", context.CompilationProvider, static (quill, _, _) => quill.Line("return 1;"));
+            context.FillMarkedMethods("SecondAttribute", context.CompilationProvider, static (quill, _, _) => quill.Line("return 2;"));
+        }
+    }
+
+    private sealed class TwoImplementations : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            context.Implement(Stencil.Types().WithAttribute("FirstAttribute"), ValueFeatures.All);
+            context.Implement(Stencil.Types().WithAttribute("SecondAttribute"), ValueFeatures.All);
+        }
+    }
+
     [Theory]
     [InlineData("[Pattern(5)] string V")]
     [InlineData("[Pattern] string V")]
@@ -102,10 +166,10 @@ public class UnfinishedCodeTests
 
     [Theory]
     [InlineData("[Pattern(5)] string V", "CS1503")]
-    [InlineData("[property: Note(1, typeof(Missing))] string V", "SCRIBE494", "[Note(1, typeof(Missing))] on 'V' has a mistake")]
-    [InlineData("[property: Note(new[] { Missing })] string V", "SCRIBE494", "[Note(new[] { Missing })] on 'V' has a mistake")]
-    [InlineData("[property: Pattern(5)] string V", "SCRIBE494", "[Pattern(5)] on 'V' has a mistake")]
-    [InlineData("[property: Missing] string V", "SCRIBE494", "[Missing] on 'V' has a mistake")]
+    [InlineData("[property: Note(1, typeof(Missing))] string V", "SCRIBE494", "[Note(1, typeof(Missing))] on 'V' can't be read here")]
+    [InlineData("[property: Note(new[] { Missing })] string V", "SCRIBE494", "[Note(new[] { Missing })] on 'V' can't be read here")]
+    [InlineData("[property: Pattern(5)] string V", "SCRIBE494", "[Pattern(5)] on 'V' can't be read here")]
+    [InlineData("[property: Missing] string V", "SCRIBE494", "[Missing] on 'V' can't be read here")]
     [InlineData("string", "CS1001")]
     public void Only_the_users_own_mistake_is_reported(string parameters, string id, string message = "")
     {

@@ -253,7 +253,7 @@ internal sealed class ValueCheckReader(
         {
             // The compiler doesn't: it no longer looks at them when the property is generated.
             problems.Add(new ValueProblem(
-                ValueCheck.What, $"[{attribute.ApplicationSyntaxReference?.GetSyntax()}] on '{property.Name}' has a mistake",
+                ValueCheck.What, $"[{attribute.ApplicationSyntaxReference?.GetSyntax()}] on '{property.Name}' can't be read here",
                 attribute.ApplicationSyntaxReference is { } place ? LocationInfo.From(Location.Create(place.SyntaxTree, place.Span)) : null));
         }
 

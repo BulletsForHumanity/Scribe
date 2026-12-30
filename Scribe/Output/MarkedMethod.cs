@@ -44,11 +44,13 @@ public sealed record MarkedMethod(
     public bool Takes(string typeName) =>
         Parameters.Count > 0 && Parameters[0].Type == "global::" + typeName;
 
-    internal static MarkedMethod? From(IMethodSymbol method, SyntaxNode node)
+    internal static MarkedMethod? From(IMethodSymbol method, SyntaxNode node, string attribute)
     {
         if (node is not MethodDeclarationSyntax { Body: null, ExpressionBody: null } declaration
             || !declaration.Modifiers.Any(SyntaxKind.PartialKeyword)
-            || method.PartialImplementationPart is not null)
+            || method.PartialImplementationPart is not null
+            // After one } too many, or before its class is written.
+            || method.ContainingType is not { IsImplicitClass: false, CanBeReferencedByName: true })
         {
             return null;
         }
@@ -62,7 +64,7 @@ public sealed record MarkedMethod(
             space,
             EquatableArray.From(TypesAround(method.ContainingType)),
             declaration.Modifiers + " " + method.ToDisplayString(s_signature),
-            HintNameOf(method))
+            HintNameOf(method, attribute))
         {
             NamesAround = EquatableArray.From(NamesIn(method)),
         };
@@ -106,10 +108,12 @@ public sealed record MarkedMethod(
     }
 
     // Overloads differ in their parameters, and file names on Windows and macOS ignore case.
-    private static string HintNameOf(IMethodSymbol method)
+    // While someone types, a method can have the attributes of two generators' calls, and a second file with the
+    // same name would take away the code of all methods.
+    private static string HintNameOf(IMethodSymbol method, string attribute)
     {
         var id = method.GetDocumentationCommentId() ?? method.ToDisplayString();
-        return method.ContainingType.Name + "." + method.Name + "." + StableHash.Of(id) + ".g.cs";
+        return method.ContainingType.Name + "." + method.Name + "." + StableHash.Of(id + " " + attribute) + ".g.cs";
     }
 
     private static string Keyword(INamedTypeSymbol type) =>

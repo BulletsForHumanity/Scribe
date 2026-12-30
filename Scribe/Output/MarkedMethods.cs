@@ -119,7 +119,7 @@ public static class MarkedMethods
                 static (node, _) => node is MethodDeclarationSyntax,
                 (found, _) =>
                 {
-                    if (MarkedMethod.From((IMethodSymbol)found.TargetSymbol, found.TargetNode) is not { } method)
+                    if (MarkedMethod.From((IMethodSymbol)found.TargetSymbol, found.TargetNode, attribute) is not { } method)
                     {
                         return ((MarkedMethod Method, TSettings Settings)?)null;
                     }

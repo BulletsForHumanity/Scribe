@@ -241,10 +241,7 @@ public sealed partial class Quill
         /// <summary>Insert an <c>&lt;exception cref="..."&gt;</c> XML doc line before the block header.</summary>
         public BlockScope Exception(string cref, string description)
         {
-            var prefix = new string(' ', _headerIndent * 4) + "/// ";
-            InsertDoc(
-                prefix + "<exception cref=\"" + XmlDocText.Cref(cref) + "\">" + XmlDocText.Escape(description) + "</exception>" + NewLine
-            );
+            InsertXmlTag("exception", description, " cref=\"" + XmlDocText.Cref(cref) + "\"");
             return this;
         }
 

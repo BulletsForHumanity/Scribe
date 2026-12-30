@@ -297,14 +297,14 @@ public sealed class QuillTests
         var q = new Quill();
         q.Comment(text);
         q.Param("a", text).TypeParam("T", text).Returns(text).Exception("E", text).Summary(text);
-        using (q.Block("class A").Param("b", text).TypeParam("U", text).Returns(text))
+        using (q.Block("class A").Param("b", text).TypeParam("U", text).Returns(text).Exception("F", text))
         {
         }
 
         var lines = q.Inscribe().Split('\n', '\u2028').Select(static line => line.Trim()).ToArray();
 
         lines.Where(static line => line.Contains("Two.") || line.Contains("Four.")).ShouldAllBe(static line => line.StartsWith("//", StringComparison.Ordinal));
-        lines.Count(static line => line == "///     Two.").ShouldBe(8);
+        lines.Count(static line => line == "///     Two.").ShouldBe(9);
         lines.ShouldContain("// Two.");
         lines.ShouldContain("/// <param name=\"a\">");
         lines.ShouldContain("/// </returns>");
