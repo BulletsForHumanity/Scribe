@@ -10,6 +10,66 @@ A mini DSL and toolkit for building Roslyn incremental source generators, code f
 
 Scribe has two main parts. **Shapes** describe what code must look like. From one description you get an analyzer, code fixes and the input of a generator. **Quill** writes the generated source and takes care of indentation, usings, namespaces and XML docs. The Scribe SDK sets up the project and the package.
 
+## What You Can Do with It
+
+**Keep the layers of an app apart.** An architecture test tells you when it runs. A Scribe rule tells you while you type, and stops the build:
+
+```csharp
+[ScribeRules]
+public static class ArchitectureRules
+{
+    private static readonly TypeShape s_infrastructure = Stencil.Types().InNamespace(@"^Shop\.Infrastructure(\.|$)");
+
+    public static readonly TypeShape Domain =
+        Stencil.Types().InNamespace(@"^Shop\.Domain(\.|$)").CalledA("domain type").MustNotUse(s_infrastructure, "SHOP001");
+
+    public static readonly AccessShape Clock =
+        Stencil.Reads().On("System.DateTime").Named("^(Utc)?Now$")
+            .NotInside(Stencil.Types().Implementing("Shop.IClock"))
+            .MustNotExist("SHOP002", "Use IClock instead of '{1}.{0}'");
+}
+```
+
+```text
+error SHOP001: Domain type 'Order' must not use 'Database.Save'
+error SHOP002: Use IClock instead of 'DateTime.UtcNow'
+```
+
+It finds the `Save` in `Locator.Find().Save()` too, where the code never names `Database`.
+
+**Say how types belong together.** A request without a handler is an error in the editor, not an exception at runtime:
+
+```csharp
+[ScribeRules]
+public static class RequestRules
+{
+    public static readonly TypeShape Request = Stencil.Types().Implementing("Shop.IRequest").Concrete();
+
+    public static readonly TypeShape Handler =
+        Stencil.Types().Implementing("Shop.IHandler`1").Concrete().MustBeSealed("SHOP010");
+
+    public static readonly TypeShape HandledRequest = Request.MustHaveExactly(
+        1, Handler.RelatedTo(Request, via => via.Interface("Shop.IHandler`1").TypeArgument(0)), "SHOP011");
+}
+```
+
+With [Scribe.Fixes](Scribe.Fixes/README.md), the editor also offers to add the missing `sealed` or to create the missing handler.
+
+**Generate the code nobody wants to write.** `[Id] public readonly partial record struct OrderId(Guid Value);` gets parsing, formatting, comparison and JSON:
+
+```csharp
+[Generator]
+public sealed class IdGenerator : IIncrementalGenerator
+{
+    private static readonly TypeShape s_id = Stencil.Types().WithAttribute("Shop.IdAttribute").MustBePartial("SHOP020");
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.Implement(s_id, ValueFeatures.All);
+}
+```
+
+The [Gallery](docs/gallery.md) has more, from fast enum names to service registration.
+
 ## Getting Started
 
 The quickest way, with the .NET SDK 10:
@@ -273,7 +333,7 @@ See [Project Setup & Infrastructure](docs/project-setup.md#local-development-loc
 | ------- | --------------- |
 | [Writing Generators with Quill](docs/writing-generators.md) | How to structure a generator using the Transform → Register → Render pattern |
 | [Project Setup & Infrastructure](docs/project-setup.md) | .csproj configuration, packaging, LocalDev multi-repo workflow |
-| [Gallery](docs/gallery.md) | Well-known generators and analyzers, rewritten in a few lines |
+| [Gallery](docs/gallery.md) | Architecture rules, and well-known generators and analyzers, in a few lines each |
 | [The Shape DSL](docs/dsl.md) | How to describe types once and use that in analyzers, generators and code fixes |
 | [Glossary](docs/glossary.md) | Definitions of the Shape and Quill terms |
 | [Quill Feature Reference](docs/quill-reference.md) | Complete API reference for every Quill method and scope type |
