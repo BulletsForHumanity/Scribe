@@ -613,5 +613,6 @@ For code that goes into a method the user marked, for output that depends on a p
 
 ## What it doesn't do
 
+- **Look into other projects of the solution.** An analyzer sees the project that is being compiled and the declarations in its references. Counting rules only count what is in the project.
 - **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an [analyzer of your own](#in-an-analyzer-of-your-own).
 - **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.
