@@ -104,7 +104,7 @@ public sealed class ShapeChecksGenerator : IIncrementalGenerator
         Line(sb, 3, $"defaultId: \"{check.Id}\",");
         Line(sb, 3, $"defaultTitle: \"{check.Title}\",");
         Line(sb, 3, $"defaultMessage: \"{check.Message}\",");
-        Line(sb, 3, $"defaultSeverity: DiagnosticSeverity.{check.Severity},");
+        Line(sb, 3, "defaultSeverity: DiagnosticSeverity.Error,");
         Line(sb, 3, $"defaultSquiggle: SquiggleAt.{check.Squiggle},");
         Line(sb, 3, $"defaultFix: FixKind.{check.Fix},");
         Line(sb, 3, $"predicate: {capture}(sym, comp, ct) => {check.Predicate},");

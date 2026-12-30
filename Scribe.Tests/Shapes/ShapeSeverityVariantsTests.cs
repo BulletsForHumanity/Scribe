@@ -22,6 +22,25 @@ public class ShapeSeverityVariantsTests
 {
     private readonly record struct Collected(string Fqn);
 
+    public static TheoryData<string> RulesWithoutArguments =>
+        [.. typeof(TypeShape).GetMethods()
+            .Where(static method => !method.IsGenericMethod && method.GetParameters() is [{ ParameterType: var type }] && type == typeof(DiagnosticSpec?)
+                && (method.Name.StartsWith("Must", StringComparison.Ordinal) || method.Name.StartsWith("Should", StringComparison.Ordinal) || method.Name.StartsWith("Could", StringComparison.Ordinal)))
+            .Select(static method => method.Name)
+            .Distinct()];
+
+    [Theory]
+    [MemberData(nameof(RulesWithoutArguments))]
+    public void The_first_word_of_a_rule_is_its_severity(string rule)
+    {
+        var shape = (TypeShape)typeof(TypeShape).GetMethod(rule, 0, [typeof(DiagnosticSpec?)])!.Invoke(Stencil.Types(), [null])!;
+
+        shape.ToAnalyzer().SupportedDiagnostics.Single().DefaultSeverity.ShouldBe(
+            rule.StartsWith("Must", StringComparison.Ordinal) ? DiagnosticSeverity.Error
+            : rule.StartsWith("Should", StringComparison.Ordinal) ? DiagnosticSeverity.Warning
+            : DiagnosticSeverity.Info);
+    }
+
     [Fact]
     public void ShouldBePartial_reports_SCRIBE001_at_Warning_severity()
     {
