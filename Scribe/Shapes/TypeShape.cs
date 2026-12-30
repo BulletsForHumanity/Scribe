@@ -182,7 +182,7 @@ public sealed partial class TypeShape : Shape
             FixKind: spec?.Fix?.Kind ?? FixKind.None,
             Find: (symbol, compilation, ct) => UsedTypes
                 .In((INamedTypeSymbol)symbol, used => forbidden.AppliesTo(used, compilation), compilation, ct)
-                .Select(used => new CheckFinding(EquatableArray.Create(symbol.Name, used.Name), Location: used.Location)))
+                .Select(used => UsedTypes.FindingFor(symbol, used)))
         {
             Forbidden = forbidden,
         });

@@ -88,6 +88,36 @@ public sealed class MustNotUseTests
             """);
 
     [Fact]
+    public Task Rules_for_different_types_share_a_file() =>
+        Check(
+            new ShapeSet(
+                s_domain.MustNotUse(s_storage.OfKind(TypeKinds.Class), "T1"),
+                s_domain.Named("^[CE]$").MustNotUse(s_storage.OfKind(TypeKinds.Enum), "T2"),
+                Stencil.Types().Named("^D$").MustNotUse(s_storage.OfKind(TypeKinds.Struct), "T3")),
+            """
+            namespace Shop.Domain { class C { {|T1:Store|}? _a; {|T2:Mode|} _b; Row _c; class D { {|T1:Store|}? _a; {|T2:Mode|} _b; {|T3:Row|} _c; } } }
+            namespace Shop.Tools { class C { Store? _a; class D { Store? _a; Mode _b; {|T3:Row|} _c; class E { {|T3:Row|} _a; } } } class E { Row _a; } }
+            """);
+
+    [Fact]
+    public Task Top_level_statements_belong_to_Program() =>
+        new TestProject("Shop.Storage.{|T1:Store|}.Open(); void Local() { Shop.Locator.Find().{|T1:Save|}(); }\nclass Other { Shop.Storage.{|T1:Store|}? _a; }\n")
+            .WithFile("Contracts.cs", Contracts)
+            .AllowingCompilerErrors() // The test compiles a library, which has no top-level statements.
+            .AssertDiagnosticsAsync(Stencil.Types().Named("^(Program|Other)$").MustNotUse(s_storage, "T1").ToAnalyzer());
+
+    [Fact]
+    public async Task Each_type_is_asked_about_once()
+    {
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var storage = s_storage.Matching(type => { asked.Enqueue(type.Name); return true; });
+
+        await Check(s_domain.MustNotUse(storage, "T1"), "namespace Shop.Domain { class C { {|T1:Store|}? _a, _b; {|T1:Store|}? _c; class D { {|T1:Store|}? _d; } } }");
+
+        asked.ShouldBe(["Store"]);
+    }
+
+    [Fact]
     public Task A_type_may_use_itself() =>
         Check(
             s_domain.MustNotUse(s_domain, "T1"),

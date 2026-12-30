@@ -51,6 +51,9 @@ Scribe has to be fast itself, and the obvious way to use it has to be the fast w
 - **Reading symbols is the expensive part.** After every edit there is a new compilation, and the first symbol lookup on a type makes Roslyn work its base types and members out again. Do everything that syntax can answer first, and ask for symbols only for the types that are left.
 - **Finding types by attribute is indexed, by interface or base class it isn't.** `ForAttributeWithMetadataName` asks Roslyn's index. Reading `AllInterfaces` of every type after every edit is what Roslyn's [generator cookbook](https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md) warns against. Skipping types without a base list doesn't help enough. Compare the names in base lists first, and follow them through indirect bases, `using` aliases and referenced projects, so that no type is missed.
 - **Share the source.** Rules, relations and shapes that need the same types use one walk per compilation, not one each. Never put a walk over all types inside a check that runs per type or per rule.
+- **Rules that read code go file by file.** A rule that asks for its own semantic model per type makes the compiler work out every method body again. Use the `SemanticModel` that the action gets (`RegisterSemanticModelAction`, syntax node and operation actions), because all analyzers share it. `CodeRules` does this for `MustNotUse`.
+- **Ask about the whole expression.** `GetSymbolInfo` for a call is cached. For the name of the method in it, the compiler resolves the overloads again.
+- **Look things up once.** Decide by syntax whether a node matters at all, look its symbol up once for all rules, and remember per compilation what a filter said about a type.
 - **Keep positions out of models.** A location changes when a line is added above it, and after `Collect()` that renders every type again. Locations belong in a separate step that only reports diagnostics.
 - **Collect late.** Render per type where you can. `Collect()` ties all types together.
 - **An analyzer runs on the open file while the user types.** Per type, it may do only cheap work. Build anything that needs the whole project once per compilation, and only when a rule first asks for it.
@@ -60,6 +63,8 @@ Measure a change to selection, relations or caching, before and after:
 
 - Use a project of about 5,000 types where few match, and an edit inside a method body, not only a first run.
 - Compare with the same run with an empty rule: the compiler's own work is a large part of the total.
+- For rules that read code, also build a real project of about 1,000 files and 10,000 methods with `dotnet build --no-restore`. Alternate between the versions, and compare with a rule about names and with `-p:RunAnalyzers=false`. A run inside one process hides the time to load and compile the analyzer.
+- Compare the findings too: run the old and the new version over real code, such as Scribe itself, and diff the reports.
 - Take the median of several runs after a warm-up. Timings vary too much for a limit in a test, so test what ran again instead.
 
 ## Emitting partial types

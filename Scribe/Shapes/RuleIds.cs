@@ -43,7 +43,12 @@ internal static class RuleIds
             ? check
             : new ShapeCheck(
                 Apply(first, check.Id), check.Title, check.MessageFormat, check.Severity, check.SquiggleAt,
-                check.FixKind, check.Find, check.CustomFixTag, check.RequiredType) { Expects = check.Expects, Forbidden = check.Forbidden };
+                check.FixKind, check.Find, check.CustomFixTag, check.RequiredType)
+                {
+                    Expects = check.Expects,
+                    Forbidden = check.Forbidden,
+                    Condition = check.Condition,
+                };
 
     // The lazy first group leaves all trailing digits to the number, so its length is the width.
     private static string Format(Match first, int number)

@@ -38,7 +38,7 @@ internal static class UsedTypes
             foreach (var node in declaration.DescendantNodes())
             {
                 ct.ThrowIfCancellationRequested();
-                if (Find(node, model, IsWanted, ct) is { } found)
+                if (CanUse(node) && Find(node, model, IsWanted, ct) is { } found)
                 {
                     yield return found;
                 }
@@ -58,7 +58,17 @@ internal static class UsedTypes
         }
     }
 
-    private static TypeUsed? Find(SyntaxNode node, SemanticModel model, Func<INamedTypeSymbol, bool> isWanted, CancellationToken ct)
+    /// <summary>What a check reports for a use.</summary>
+    public static CheckFinding FindingFor(ISymbol owner, TypeUsed used) =>
+        new(EquatableArray.Create(owner.Name, used.Name), Location: used.Location);
+
+    /// <summary>Whether <see cref="Find"/> has to look at a node at all. Most are something else.</summary>
+    public static bool CanUse(SyntaxNode node) =>
+        node is SimpleNameSyntax or PredefinedTypeSyntax or ImplicitObjectCreationExpressionSyntax or ElementAccessExpressionSyntax
+            or ElementBindingExpressionSyntax;
+
+    /// <summary>The use of a wanted type at <paramref name="node"/>, if it is one.</summary>
+    public static TypeUsed? Find(SyntaxNode node, SemanticModel model, Func<INamedTypeSymbol, bool> isWanted, CancellationToken ct)
     {
         switch (node)
         {
@@ -171,7 +181,7 @@ internal static class UsedTypes
             _ => null,
         };
 
-    private static INamedTypeSymbol Outermost(INamedTypeSymbol type)
+    public static INamedTypeSymbol Outermost(INamedTypeSymbol type)
     {
         while (type.ContainingType is { } outer)
         {
