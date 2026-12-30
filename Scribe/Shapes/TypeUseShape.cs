@@ -34,8 +34,8 @@ public sealed class TypeUse
 
 /// <summary>Describes places that name a type, wherever that is.</summary>
 /// <remarks>
-///     Every name counts for itself: <c>List&lt;Order&gt;</c> uses <c>List</c> and <c>Order</c>. Documentation comments
-///     don't count.
+///     Every name counts for itself: <c>List&lt;Order&gt;</c> uses <c>List</c> and <c>Order</c>. So does an alias for
+///     it, wherever the alias is used. Documentation comments don't count.
 /// </remarks>
 public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
 {
@@ -106,21 +106,20 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
         return new(names?.Overlaps(s_keywords.Values) == false ? kinds : kinds.Add(SyntaxKind.PredefinedType), context => Read(context, names));
     }
 
-    private static Usage? Read(SyntaxNodeAnalysisContext context, ImmutableHashSet<string>? names)
+    private static IEnumerable<Usage> Read(SyntaxNodeAnalysisContext context, ImmutableHashSet<string>? names)
     {
         var name = (TypeSyntax)context.Node;
         if ((names is not null && !IsOneOf(name, names, context.Compilation, context.CancellationToken))
-            || !CanNameType(name)
-            || TypeOf(name, context.SemanticModel, context.CancellationToken) is not { } type)
+            || !CanNameType(name))
         {
-            return null;
+            return [];
         }
 
-        return new NamedType(
+        return TypesOf(name, context.SemanticModel, context.CancellationToken).Select(type => new NamedType(
             new TypeUse(type, name),
             context.Compilation,
             context.ContainingSymbol ?? context.Compilation.GlobalNamespace,
-            context.CancellationToken);
+            context.CancellationToken));
     }
 
     // What the position alone rules out, so that nobody has to look up what the name means.
@@ -150,8 +149,11 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
             || (name.Parent is AttributeSyntax or QualifiedNameSyntax { Parent: AttributeSyntax } && names.Contains(text + "Attribute"))
             || (text == "nint" && names.Contains(nameof(IntPtr)))
             || (text == "nuint" && names.Contains(nameof(UIntPtr)))
-            || s_aliases.GetValue(compilation, found => AliasesIn(found, cancellation)).Contains(text);
+            || IsAlias(text, compilation, cancellation);
     }
+
+    private static bool IsAlias(string text, Compilation compilation, CancellationToken cancellation) =>
+        s_aliases.GetValue(compilation, found => AliasesIn(found, cancellation)).Contains(text);
 
     private static HashSet<string> AliasesIn(Compilation compilation, CancellationToken cancellation) =>
         new(compilation.SyntaxTrees
@@ -164,9 +166,40 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     private static IEnumerable<UsingDirectiveSyntax> UsingsIn(MemberDeclarationSyntax member) =>
         member is BaseNamespaceDeclarationSyntax space ? space.Usings.Concat(space.Members.SelectMany(UsingsIn)) : [];
 
-    internal static INamedTypeSymbol? TypeOf(TypeSyntax name, SemanticModel model, CancellationToken cancellation)
+    /// <summary>
+    ///     The types that <paramref name="name"/> stands for: one, or for an alias such as <c>using Orders =
+    ///     List&lt;Order&gt;</c> every type that is named in it, each once.
+    /// </summary>
+    internal static IReadOnlyList<INamedTypeSymbol> TypesOf(TypeSyntax name, SemanticModel model, CancellationToken cancellation) =>
+        TypesOf(name, model.GetSymbolInfo(name, cancellation).Symbol, model, cancellation);
+
+    // For a caller that has looked up already what the name means.
+    internal static IReadOnlyList<INamedTypeSymbol> TypesOf(
+        TypeSyntax name, ISymbol? symbol, SemanticModel model, CancellationToken cancellation) =>
+        name is IdentifierNameSyntax identifier
+        && IsAlias(identifier.Identifier.ValueText, model.Compilation, cancellation)
+        && model.GetAliasInfo(identifier, cancellation)?.Target is ITypeSymbol aliased
+            ? NamedIn(aliased).Where(static type => type is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Void })
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToList()
+            : TypeOf(symbol) is { } type ? [type] : [];
+
+    // A tuple, an array and a question mark are written without a name.
+    private static IEnumerable<INamedTypeSymbol> NamedIn(ITypeSymbol type) =>
+        type switch
+        {
+            IArrayTypeSymbol array => NamedIn(array.ElementType),
+            IPointerTypeSymbol pointer => NamedIn(pointer.PointedAtType),
+            IFunctionPointerTypeSymbol { Signature: var signature } =>
+                signature.Parameters.Select(static parameter => parameter.Type).Append(signature.ReturnType).SelectMany(NamedIn),
+            INamedTypeSymbol { IsTupleType: true } tuple => tuple.TupleElements.SelectMany(static element => NamedIn(element.Type)),
+            INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable => NamedIn(nullable.TypeArguments[0]),
+            INamedTypeSymbol named => named.TypeArguments.Append(named.ContainingType).OfType<ITypeSymbol>().SelectMany(NamedIn).Prepend(named),
+            _ => [],
+        };
+
+    private static INamedTypeSymbol? TypeOf(ISymbol? symbol)
     {
-        var type = model.GetSymbolInfo(name, cancellation).Symbol switch
+        var type = symbol switch
         {
             INamedTypeSymbol named => named,
             // [Table] names the constructor.

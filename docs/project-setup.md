@@ -281,73 +281,111 @@ This is slow. LocalDev automates the entire cycle: build MyFramework once and My
 
 ### How It Works
 
-LocalDev uses MSBuild props/targets shipped inside the Scribe NuGet package. When activated:
-
-1. The **producer** (MyFramework) auto-packs on build and writes packages to a shared `/.artifacts/packages/` directory.
-2. Each package gets its own version override file (`/.artifacts/<PackageId>.Directory.Packages.targets`) that pins the version just built. When one local package depends on another, it asks for exactly that version.
-3. The **consumer** (MyApp) adds the shared packages directory as a NuGet source and imports the override file, so `dotnet restore` resolves the locally-built package.
+1. The **producer** (MyFramework) packs on every build and writes its packages to the shared folder `.artifacts/packages/`.
+2. Each package gets its own version override file (`.artifacts/<PackageId>.Directory.Packages.targets`) that pins the version just built. When one local package depends on another, it asks for exactly that version.
+3. The **consumer** (MyApp) adds the shared folder as a NuGet source and imports the override files, so `dotnet restore` resolves the locally-built package.
 
 ### Setup
 
-#### 1. Set `ScribeRoot` in the consumer
+Both repositories sit next to each other. Here, `MyFramework` makes the package `Acme.MyFramework`:
 
-In the consumer's `Directory.Build.props`, point `ScribeRoot` to the shared workspace root (the parent directory that contains both repositories):
-
-```xml
-<PropertyGroup>
-  <ScribeRoot>$(MSBuildThisFileDirectory)..\..</ScribeRoot>
-</PropertyGroup>
+```text
+work/
+  MyFramework/          <- the producer
+  MyApp/                <- the consumer
+  .myframework.scribe   <- turns it on, see step 3
+  .artifacts/           <- made by the build
 ```
 
-#### 2. Configure the producer
-
-In the producer's `Directory.Build.props`, set the producer name *before* importing Scribe's LocalDev files:
+#### 1. Configure the producer
 
 ```xml
-<PropertyGroup>
-  <ScribeRoot>$(MSBuildThisFileDirectory)..</ScribeRoot>
-  <ScribesName>MyFramework</ScribesName>
-</PropertyGroup>
+<!-- MyFramework/Directory.Build.props -->
+<Project>
+  <PropertyGroup>
+    <ScribeRoot>$(MSBuildThisFileDirectory)..</ScribeRoot>
+    <ScribesName>MyFramework</ScribesName>
+  </PropertyGroup>
+</Project>
 ```
 
-`$(ScribesName)` names the sentinel file: `.$(ScribesName).scribe`, lowercased, at `$(ScribeRoot)`. While it exists, every packable project in the repository packs itself on build.
+`ScribeRoot` is the folder that contains both repositories. `ScribesName` is the name of the file that turns LocalDev on.
 
-`$(ScribeName)` (non-possessive) is accepted as a typo-tolerant alias.
+That is all for projects that use the [Scribe SDK](#scribe-sdk-recommended), which includes every project from the [template](../Scribe.Templates/README.md). For packages from other projects, add the imports from step 2 as well.
 
-#### 3. Import the LocalDev files
+#### 2. Configure the consumer
 
-If you consume Scribe via NuGet, the import happens automatically (NuGet auto-imports `build/BulletsForHumanity.Scribe.props` and `.targets`).
-
-For direct import from a sibling checkout:
+The app needs [central package management](https://learn.microsoft.com/nuget/consume-packages/central-package-management), because the override files change the versions in `Directory.Packages.props`:
 
 ```xml
-<!-- In Directory.Build.props -->
-<Import Project="$(ScribeRoot)\Scribe\Scribe\build\Scribe.LocalDev.props"
-        Condition="Exists('$(ScribeRoot)\Scribe\Scribe\build\Scribe.LocalDev.props')" />
-
-<!-- In Directory.Build.targets -->
-<Import Project="$(ScribeRoot)\Scribe\Scribe\build\Scribe.LocalDev.targets"
-        Condition="Exists('$(ScribeRoot)\Scribe\Scribe\build\Scribe.LocalDev.targets')" />
+<!-- MyApp/Directory.Packages.props -->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Acme.MyFramework" Version="1.0.0" />
+  </ItemGroup>
+</Project>
 ```
 
-#### 4. Activate
+Import LocalDev from the Scribe SDK. The projects of the app keep the SDK that they have:
 
-Activation is **per-producer**:
+```xml
+<!-- MyApp/Directory.Build.props -->
+<Project>
+  <PropertyGroup>
+    <ScribeRoot>$(MSBuildThisFileDirectory)..</ScribeRoot>
+  </PropertyGroup>
+  <Import Project="../build/Scribe.LocalDev.props" Sdk="BulletsForHumanity.Scribe.Sdk" Condition="Exists('$(ScribeRoot)/.artifacts')" />
+</Project>
+```
 
-1. **Sentinel file (recommended):** Create `.$(ScribesName).scribe` at `$(ScribeRoot)` — for example `.myframework.scribe`. Delete to deactivate. Multiple producers can be activated independently (e.g. `.scribe.scribe` + `.hermetic.scribe`). Already `.gitignore`d via a single `*.scribe` pattern.
+```xml
+<!-- MyApp/Directory.Build.targets -->
+<Project>
+  <Import Project="../build/Scribe.LocalDev.targets" Sdk="BulletsForHumanity.Scribe.Sdk" Condition="Exists('$(ScribeRoot)/.artifacts')" />
+</Project>
+```
 
-    **Why `.scribe`?** The suffix is brand-unique — zero risk of collision with `.user` (VS project user settings) or `.local` (Vite/Next.js/prettier env files) that a future tool might also scan. One `.gitignore` line (`*.scribe`) covers every producer regardless of name.
+The version of the SDK comes from the `global.json` of the app, as in [step 1 above](#1-add-a-globaljson). The condition skips the import where nothing was built locally, such as on a build server.
 
-2. **MSBuild property:** `dotnet build -p:IsLocalScribe=true` — activates consumer infra only; pair with a sentinel or `-p:IsLocalProducer=true` to enable a producer.
-3. **Props file:** Set `<IsLocalScribe>true</IsLocalScribe>` in `Directory.Build.props` or `Directory.Solution.props`.
+Referencing the `BulletsForHumanity.Scribe` package isn't enough. NuGet imports the files of a package only after a restore, and here the restore already needs them.
 
-Building a producer **without** its sentinel cleans up after it: each project deletes its own `-dev.*` packages and override file from `.artifacts/`.
+#### 3. Turn it on
+
+Create an empty file with the producer's name in lowercase, and build the producer before the app:
+
+```bash
+touch .myframework.scribe
+dotnet build MyFramework
+dotnet build MyApp
+```
+
+Several producers can be on at the same time, each with its own file. A single `*.scribe` in `.gitignore` covers all of them.
+
+**Check that the app uses your package.** `dotnet list package` in the app has to show a version with `-dev.` in it, such as `1.0.0-dev.20260405-120000-000`. If it doesn't:
+
+| What you see | Why |
+| --- | --- |
+| A version without `-dev.` | The imports from step 2 are missing, and nuget.org has a package with that name. It may be somebody else's |
+| `NU1101`, with only nuget.org in the list | The imports are missing, or the producer wasn't built yet |
+| `NU1101` with `PackageSourceMapping is enabled` | The `packageSourceMapping` in your `nuget.config` leaves out the local folder. Remove it while you work locally |
+| `NU1102`, with a `-dev.` version as the nearest one | The app doesn't use central package management |
+
+#### 4. Turn it off
+
+Delete `.myframework.scribe` and build the producer once more. That removes its packages and override files, and the app goes back to the published version. Until then, the app keeps using the last local build.
+
+### Without a file
+
+`dotnet build -p:IsLocalProducer=true` turns on a producer for one build.
 
 ### Provided Properties
 
 | Property | Value when active |
 | ---------- | ------------------- |
-| `$(IsLocalScribe)` | `true` when *any* `.*.scribe` sentinel exists (umbrella — consumer infra) |
+| `$(IsLocalScribe)` | `true` in every project that imports LocalDev, unless you set it to `false`. Local packages are used as long as there are any |
 | `$(IsLocalProducer)` | `true` when `.$(ScribesName).scribe` exists (per-producer — pack + overrides) |
 | `$(ScribeArtifactsDir)` | `$(ScribeRoot)\.artifacts\` |
 | `$(ScribePackagesDir)` | `$(ScribeArtifactsDir)packages\` |
@@ -356,7 +394,7 @@ Building a producer **without** its sentinel cleans up after it: each project de
 
 | Property | Set by | Purpose |
 | ---------- | -------- | --------- |
-| `$(ScribeRoot)` | Consumer | Shared workspace root |
+| `$(ScribeRoot)` | Both | Shared workspace root |
 | `$(ScribesName)` | Producer | Producer name — drives sentinel detection. `$(ScribeName)` is accepted as a typo alias. |
 
 ### Chaining
@@ -367,4 +405,4 @@ LocalDev supports multi-level chains. For example:
 Scribe  ->  Hermetic  ->  MyApp
 ```
 
-Each producer generates its own override file. The consumer imports all override files via wildcard from the shared `/.artifacts/` directory. Hermetic can re-export the LocalDev files inside its own NuGet package so that MyApp only needs `<ScribeRoot>` — no direct Scribe dependency required.
+Each producer writes its own override files, and the consumer imports all of them. Hermetic is both, so its projects need the imports from step 2, unless they use the Scribe SDK.

@@ -22,7 +22,32 @@ public class GalleryTests
             public interface IRequest; public interface IHandler<T>;
             public class IServiceCollection { public void AddScoped<T>() { } }
             public interface IRepository; public interface IClock; public class UsesRealTimeAttribute : Attribute;
+            public class MachineAttribute : Attribute; [AttributeUsage(AttributeTargets.All, AllowMultiple = true)] public class StepAttribute(string name, object to) : Attribute;
+            public class StartAttribute : Attribute; public class UnitAttribute(string symbol) : Attribute;
             public class FromTextAttribute : Attribute; public record OrderId { public static OrderId Parse(string text, IFormatProvider? provider) => new(); }
+        }
+
+        """;
+
+    private const string Machine = """
+        namespace App
+        {
+            [Machine] enum ArticleState
+            {
+                [Start, Step("Submit", InReview)] Draft,
+                [Step("Reject", Draft), Step("Publish", Online)] InReview,
+                Online,
+            }
+        }
+
+        """;
+
+    private const string Units = """
+        namespace App
+        {
+            [Unit("m")] readonly partial record struct Length(double Value); [Unit("s")] readonly partial record struct Duration(double Value);
+            [Unit("m/s")] readonly partial record struct Speed(double Value); [Unit("m/s/s")] readonly partial record struct Acceleration(double Value);
+            [Unit("kg")] readonly partial record struct Mass(double Value); [Unit("kg*m/s/s")] readonly partial record struct Force(double Value);
         }
 
         """;
@@ -42,6 +67,25 @@ public class GalleryTests
         }
         """)]
     [InlineData("ServiceGenerator", "static partial class Setup { [AddServices] public static partial void AddShop(IServiceCollection services); } [Service] class Basket;")]
+    [InlineData("MachineGenerator", Machine + """
+        namespace App
+        {
+            class Desk { ArticleState Good() => Article.Start().Submit().Reject().Submit().Publish().State; }
+            partial record Article { partial record Online { public int Readers { get; init; } } }
+        }
+        """)]
+    [InlineData("UnitGenerator", Units + """
+        namespace App
+        {
+            class Trip
+            {
+                Speed Fast(Length way, Duration time) => (way + way) / time;
+                Length Far(Speed speed, Duration time) => speed * time * 2;
+                Force Push(Mass mass, Speed speed, Duration time) => mass * (speed / time);
+                bool Is(Length way) => way > way - way && way / way == 1;
+            }
+        }
+        """)]
     [InlineData("FromTextGenerator", """
         namespace App
         {
@@ -62,6 +106,43 @@ public class GalleryTests
     }
 
     [Theory]
+    [InlineData("MachineGenerator", Machine, "object Wrong = App.Article.Start().Publish();", "CS1061")]
+    [InlineData("UnitGenerator", Units, "object Wrong = new App.Length(1) + new App.Duration(1);", "CS0019")]
+    [InlineData("UnitGenerator", Units, "object Wrong = new App.Mass(1) * new App.Mass(1);", "CS0019")]
+    public void What_makes_no_sense_does_not_compile(string generator, string types, string code, string error) =>
+        new TestProject(Contracts + types + "class C { " + code + " }")
+            .AllowingCompilerErrors().Generate(Create<IIncrementalGenerator>(generator)).Compilation
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ShouldHaveSingleItem().Id.ShouldBe(error);
+
+    [Theory]
+    [InlineData("Step(\"Close\")")]
+    [InlineData("Step(\"Close\", (DoorState)9)")]
+    [InlineData("Step(null, Shut)")]
+    public void An_unfinished_step_does_not_stop_the_generator(string step)
+    {
+        var project = new TestProject(Contracts + "[Machine] enum DoorState { [Start, " + step + "] Open, Shut }").AllowingCompilerErrors();
+
+        project.Generate(Create<IIncrementalGenerator>("MachineGenerator")).Files.ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("MachineGenerator", "[Machine] enum DoorState { [Start] Open }")]
+    [InlineData("UnitGenerator", "[Unit(\"m\")] readonly partial record struct Length(double Value);")]
+    public void Types_without_a_namespace_work(string generator, string code) =>
+        new TestProject(Contracts + code).Generate(Create<IIncrementalGenerator>(generator)).AssertCompiles().Files.ShouldNotBeEmpty();
+
+    [Theory]
+    [InlineData("MachineRulesAnalyzer", """
+        [Machine] enum {|SHOP060:Door|} { [Start, Step("Close", Shut)] Open, Shut, {|SHOP062:Lost|} }
+        [Machine] enum LoopState { [Start] Open, [Step("Go", There)] {|SHOP062:Here|}, [Step("Return", Here)] {|SHOP062:There|} }
+        [Machine] enum {|SHOP061:LampState|} { [Step("Off", Off)] {|SHOP062:On|}, [Step("On", On)] {|SHOP062:Off|} }
+        """)]
+    [InlineData("UnitRulesAnalyzer", """
+        [Unit("m/s")] readonly partial record struct {|SHOP073:Speed|}(double Value); [Unit("1/s*m")] readonly partial record struct {|SHOP073:Pace|}(double Value);
+        [Unit("m^2")] partial record struct {|SHOP071:{|SHOP072:Area|}|}(double Value); [Unit("1/s")] readonly {|SHOP070:record|} struct Rate(double Value);
+        """)]
     [InlineData("IdRulesAnalyzer", "[Id] partial record struct {|SHOP002:OrderId|}(int Value); [Id] readonly {|SHOP001:record|} struct Other(int Value);")]
     [InlineData("RequestRulesAnalyzer", "class {|SHOP011:Lost|} : IRequest; class Pay : IRequest; {|SHOP010:class|} PayHandler : IHandler<Pay>;")]
     [InlineData("BannedRulesAnalyzer", """

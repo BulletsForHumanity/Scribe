@@ -73,11 +73,15 @@ internal static class UsedTypes
             case ElementBindingExpressionSyntax binding:
                 return Member(binding, ReceiverOf(binding), binding.ArgumentList);
 
-            case TypeSyntax name and (SimpleNameSyntax or PredefinedTypeSyntax) when TypeUseShape.CanNameType(name) && TypeUseShape.TypeOf(name, model, ct) is { } named:
-                return Wanted(named) is { } used ? new TypeUsed(used, used.Name, name.GetLocation()) : null;
+            case PredefinedTypeSyntax keyword when TypeUseShape.CanNameType(keyword):
+                return Named(keyword, TypeUseShape.TypesOf(keyword, model, ct));
 
-            case SimpleNameSyntax name when !IsPartOfWantedType(name):
-                return Member(name, ReceiverOf(name), name);
+            // Looking up what a name means takes most of the time, so this does it once for each name.
+            case SimpleNameSyntax { IsVar: false } name:
+                var symbol = MemberOf(name);
+                return TypeUseShape.CanNameType(name) && TypeUseShape.TypesOf(name, symbol, model, ct) is [_, ..] named ? Named(name, named)
+                    : MemberIn(symbol, ReceiverOf(name), name) is { } used && !IsPartOfWantedType(name) ? used
+                    : null;
 
             default:
                 return null;
@@ -86,9 +90,17 @@ internal static class UsedTypes
         INamedTypeSymbol? Wanted(ITypeSymbol? type) =>
             type is INamedTypeSymbol { TypeKind: not TypeKind.Error } named && isWanted(named) ? named.OriginalDefinition : null;
 
-        TypeUsed? Member(SyntaxNode use, ExpressionSyntax? receiver, SyntaxNode place)
+        TypeUsed? Named(TypeSyntax name, IReadOnlyList<INamedTypeSymbol> types) =>
+            types.Select(Wanted).FirstOrDefault(static used => used is not null) is { } used
+                ? new TypeUsed(used, used.Name, name.GetLocation())
+                : null;
+
+        TypeUsed? Member(SyntaxNode use, ExpressionSyntax? receiver, SyntaxNode place) =>
+            MemberIn(model.GetSymbolInfo(use, ct).Symbol, receiver, place);
+
+        TypeUsed? MemberIn(ISymbol? symbol, ExpressionSyntax? receiver, SyntaxNode place)
         {
-            if (model.GetSymbolInfo(use, ct).Symbol is not { ContainingType: { } declaring } member
+            if (symbol is not { ContainingType: { } declaring } member
                 || member is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol))
             {
                 return null;
@@ -104,6 +116,12 @@ internal static class UsedTypes
                 ? new TypeUsed(used, member is IPropertySymbol { IsIndexer: true } ? used.Name : used.Name + "." + member.Name, place.GetLocation())
                 : null;
         }
+
+        // The compiler has the answer for a whole call, but resolves the call again when asked about the method's name.
+        ISymbol? MemberOf(SyntaxNode use) =>
+            CallOf(use) is { } call && model.GetSymbolInfo(call, ct).Symbol is { } called and not IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+                ? called
+                : model.GetSymbolInfo(use, ct).Symbol;
 
         // In kind?.Name, the member is the one of the enum, not of Nullable.
         ITypeSymbol? TypeOf(ExpressionSyntax receiver) =>
@@ -130,6 +148,16 @@ internal static class UsedTypes
                 _ => false,
             };
     }
+
+    // The call whose method is named here: store.Save(), store?.Save() and Save().
+    private static InvocationExpressionSyntax? CallOf(SyntaxNode name) =>
+        name.Parent switch
+        {
+            MemberAccessExpressionSyntax access when access.Name == name => access.Parent as InvocationExpressionSyntax,
+            MemberBindingExpressionSyntax binding => binding.Parent as InvocationExpressionSyntax,
+            InvocationExpressionSyntax call => call,
+            _ => null,
+        } is { } found && found.Expression.Span.Contains(name.Span) ? found : null;
 
     // What stands in front of a member: store in store.Save and store?.Save.
     private static ExpressionSyntax? ReceiverOf(ExpressionSyntax member) =>

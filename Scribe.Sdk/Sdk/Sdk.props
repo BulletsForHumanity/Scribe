@@ -46,5 +46,6 @@
   <Import Project="$(MSBuildThisFileDirectory)Phases\Defaults.props" />
 
   <!-- LocalDev consumer-side infrastructure (must be visible to restore). -->
-  <Import Project="$(MSBuildThisFileDirectory)..\build\Scribe.LocalDev.props" />
+  <!-- Unless Directory.Build.props already has it, for other projects in the repository. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\build\Scribe.LocalDev.props" Condition="'$(_ScribeLocalDevImported)' != 'true'" />
 </Project>

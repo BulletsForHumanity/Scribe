@@ -247,7 +247,7 @@ public static readonly TypeShape Domain =
 
 It reports each place in the code of a domain type that
 
-- **names a storage type**, in a signature, a base list, an attribute, a type argument or a method body, or
+- **names a storage type**, in a signature, a base list, an attribute, a type argument or a method body, also through an alias such as `using Stores = List<Store>`, or
 - **uses a member of one**, also where the type isn't written: `Save` in `Locator.Find().Save()`, or an extension method.
 
 A value that is only passed on doesn't count, as in `Keep(Locator.Find())`, and neither do operators, `using` directives and documentation comments. The code of a nested type belongs to the type around it, and a type may always use itself and what is nested in it.
@@ -445,7 +445,7 @@ public static readonly TypeUseShape OldList =
     Stencil.TypeUses().Of("System.Collections.ArrayList").MustNotExist("SHOP1021");
 ```
 
-- **Every name counts for itself.** `List<Order>` uses `List` and `Order`.
+- **Every name counts for itself.** `List<Order>` uses `List` and `Order`. So does an alias for it, at each place that uses the alias.
 - **Only what is written counts.** `var`, and a value that merely has the type, don't. Neither do documentation comments, `int?` for `Nullable<int>` or `(int, int)` for `ValueTuple`.
 - **A `using` is outside of every type**, also when it stands in a namespace. So `NotInside` with a type shape doesn't exclude it.
 - **`Of` with names is fast**, because Scribe skips every other name without looking it up. For types with a keyword, such as `string`, it looks up that keyword too. `Of(shape)`, and `Matching` without `Of`, have to look up every name in the project.

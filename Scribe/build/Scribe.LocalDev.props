@@ -4,8 +4,8 @@
 
       Per-project local NuGet development: each producer declares its own name
       via $(ScribesName), and activates "producer mode" when a sentinel file
-      '.$(ScribesName).scribe' exists in $(ScribeRoot). Consumer-side
-      infrastructure activates whenever *any* such sentinel is present.
+      '.$(ScribesName).scribe' exists in $(ScribeRoot). Consumers use
+      whatever local packages there are.
 
       ── Setup ──────────────────────────────────────────────────────────────
 
@@ -17,7 +17,8 @@
          pure consumers.
 
       3. Import this file in your Directory.Build.props:
-           <Import Project="path/to/Scribe.LocalDev.props" Condition="Exists(...)" />
+           <Import Project="../build/Scribe.LocalDev.props" Sdk="BulletsForHumanity.Scribe.Sdk" />
+         Projects that use Scribe.Sdk have it already.
 
       ── Activation ─────────────────────────────────────────────────────────
 
@@ -28,8 +29,8 @@
         and gitignored via a single '*.scribe' rule.
 
       Consumer mode (local package source, import overrides from artifacts):
-        Activates when ANY '.*.scribe' sentinel exists in $(ScribeRoot), or
-        when $(IsLocalScribe) is set true via CLI / Directory.Build.props.
+        Active in every project that imports this file, unless
+        $(IsLocalScribe) is set to false.
 
       ── Producer Set ────────────────────────────────────────────────────
 
@@ -41,8 +42,8 @@
 
       ── Provides ─────────────────────────────────────────────────────────
 
-        $(IsLocalScribe)            'true' when any local sentinel is active
-                                    (umbrella flag — governs consumer-side infra).
+        $(IsLocalScribe)            'true' unless you set it to false
+                                    (governs consumer-side infra).
         $(IsLocalProducer)          'true' when THIS project's '.$(ScribesName).scribe'
                                     sentinel exists (applies to every project in
                                     the set — governs auto-pack and override-file
@@ -89,33 +90,12 @@
     <ScribesName>$(ScribeName)</ScribesName>
   </PropertyGroup>
 
-  <!-- ── Umbrella Sentinel Scan (.*.scribe) ──────────────────────────────── -->
-  <!-- Any '.<producer>.scribe' file at $(ScribeRoot) flips $(IsLocalScribe)
-       on. Governs consumer-side infrastructure: NuGet source registration
-       and version-override imports.
-
-       Examples: '.hermetic.scribe', '.scribe.scribe'.
-
-       The '.scribe' suffix is brand-unique — zero risk of collision with
-       .NET's '.user' (VS project user settings) or the JS ecosystem's
-       '.local' (Vite/Next.js/prettier env files). Gitignore with a single
-       line: '*.scribe'.
-
-       Forward slashes keep MSBuild's glob engine behaving identically on Linux
-       and Windows.
-
-       NOTE: MSBuild forbids @(ItemList) references inside Condition attributes
-       (MSB4099). Project the ItemGroup into a property first, then condition
-       on the property. -->
-  <ItemGroup Condition="'$(_ScribeLocalDevSkip)' != 'true' and '$(ScribeRoot)' != ''">
-    <_ScribeLocalSentinel Include="$(ScribeRoot)/.*.scribe" />
-  </ItemGroup>
-  <PropertyGroup Condition="'$(_ScribeLocalDevSkip)' != 'true'">
-    <_ScribeLocalSentinelList>@(_ScribeLocalSentinel)</_ScribeLocalSentinelList>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(_ScribeLocalDevSkip)' != 'true'
-                            and '$(IsLocalScribe)' != 'true'
-                            and '$(_ScribeLocalSentinelList)' != ''">
+  <!-- ── Consumer Mode ─────────────────────────────────────────────────── -->
+  <!-- On in every project that imports this file. What a project then uses depends
+       on what is in $(ScribeArtifactsDir): a producer that is turned off removes its
+       own packages and override files at its next build. A Meta packed with
+       ScribeMetaAsPackage needs this too, and has no sentinel. -->
+  <PropertyGroup Condition="'$(_ScribeLocalDevSkip)' != 'true' and '$(IsLocalScribe)' == ''">
     <IsLocalScribe>true</IsLocalScribe>
   </PropertyGroup>
 

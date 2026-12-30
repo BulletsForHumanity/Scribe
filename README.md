@@ -286,23 +286,9 @@ To leave out the header and the closing line, set `<ScribeHeader>false</ScribeHe
 
 When developing a framework across multiple repositories, the usual pack-publish-restore cycle is slow. Scribe ships build infrastructure that automates it: build your framework once and consuming projects automatically resolve the locally-built NuGet package.
 
-**Setup:** Point `$(ScribeRoot)` to the shared workspace root in your `Directory.Build.props`:
+Both repositories set `ScribeRoot` to the folder that contains them, and an empty file such as `.myframework.scribe` in that folder turns it on. Each build of the framework then writes a package with its own version to `.artifacts/packages/`, and the app uses it at its next build.
 
-```xml
-<PropertyGroup>
-  <ScribeRoot>$(MSBuildThisFileDirectory)..\..</ScribeRoot>
-</PropertyGroup>
-```
-
-**Activate:** Select `Debug (Local Scribe)` in your IDE, or pass `-p:IsLocalScribe=true`:
-
-```shell
-dotnet build -p:IsLocalScribe=true
-```
-
-When active, the producer project auto-packs to a shared `/.artifacts/packages/` directory and generates a version override file. Consumer projects automatically pick up the locally-built package — no manual version bumping or NuGet source registration needed.
-
-See [Project Setup & Infrastructure](docs/project-setup.md#local-development-localdev) for the full configuration guide.
+See [Project Setup & Infrastructure](docs/project-setup.md#local-development-localdev) for the files that each repository needs.
 
 ## What's Included
 

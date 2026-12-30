@@ -37,6 +37,10 @@ Then add the reference to each project that the rules are for, or to `Directory.
 
 In `Directory.Build.targets`, leave out the rules project itself with `Condition="'$(MSBuildProjectName)' != 'Shop.Rules'"`.
 
+## Try it in another repository
+
+To use the library in an app next to it without publishing it, see [Local development](https://github.com/BulletsForHumanity/Scribe/blob/master/docs/project-setup.md#local-development-localdev). Each build of the library then reaches the app.
+
 ## One more shape
 
 In the folder of the solution:

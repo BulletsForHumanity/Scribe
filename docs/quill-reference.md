@@ -26,7 +26,7 @@ string source = q.Inscribe(); // 4. Finalize (one-shot)
 q.FileNamespace("MyApp.Generated");
 ```
 
-Sets the file-scoped namespace (`namespace MyApp.Generated;`). Call at most once.
+Sets the file-scoped namespace (`namespace MyApp.Generated;`). Call at most once. There is none for an empty text, or for `<global namespace>`, which is what `ToDisplayString()` gives you for types without a namespace.
 
 ---
 

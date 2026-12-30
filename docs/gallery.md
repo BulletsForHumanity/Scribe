@@ -12,6 +12,8 @@ Well-known kinds of generators and analyzers, each written with Scribe in a few 
 | [Banned APIs](#banned-apis) | BannedApiAnalyzers |
 | [Architecture rules](#architecture-rules) | ArchUnitNET, NetArchTest |
 | [Async mistakes](#async-mistakes) | AsyncFixer, VS Threading Analyzers |
+| [State machines](#state-machines) | Stateless, but checked by the compiler |
+| [Units of measure](#units-of-measure) | UnitsNet, F# |
 | [Overloads nobody writes](#overloads-nobody-writes) | Scribe itself, for the code of your own project |
 
 To start a library of your own, run `dotnet new scribe`, see [Scribe.Templates](../Scribe.Templates/README.md).
@@ -256,6 +258,215 @@ public static class AsyncRules
 
     public static readonly AccessShape Blocking =
         Stencil.Reads().On("System.Threading.Tasks.Task`1").Named("^Result$").ShouldNotExist("SHOP031");
+}
+```
+
+## State machines
+
+The states and the steps between them are an enum:
+
+```text
+[Machine]
+public enum ArticleState
+{
+    [Start, Step("Submit", InReview)] Draft,
+    [Step("Reject", Draft), Step("Publish", Online)] InReview,
+    Online,
+}
+```
+
+Each state becomes a type that has only its own steps. `Article.Start().Submit().Publish()` compiles, and `Article.Start().Publish()` doesn't:
+
+```csharp
+public sealed record StepModel(string Name, string To);
+public sealed record StateModel(string Name, bool IsStart, EquatableArray<StepModel> Steps);
+public sealed record MachineModel(string Namespace, string Enum, string Name, string FileName, EquatableArray<StateModel> States);
+
+[ScribeRules]
+public static class MachineRules
+{
+    public static readonly TypeShape Machine =
+        Stencil.Types().OfKind(TypeKinds.Enum).WithAttribute("Shop.MachineAttribute").CalledA("machine")
+            .MustBeNamed("State$", "SHOP060")
+            .MustHaveExactly(1, Stencil.EnumMembers().WithAttribute("Shop.StartAttribute").CalledA("start"), "SHOP061")
+            .CheckEach(
+                static (type, _, _) => LostIn(type),
+                "SHOP062",
+                "States can be reached",
+                "No way leads from the start to '{0}'",
+                static (_, state) => EquatableArray.Create(state.Name),
+                location: static state => state.Locations[0]);
+
+    public static EquatableArray<StateModel> StatesOf(INamedTypeSymbol type) =>
+        EquatableArray.From(type.GetMembers().OfType<IFieldSymbol>().Select(state => new StateModel(
+            state.Name,
+            state.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "StartAttribute"),
+            EquatableArray.From(state.GetAttributes()
+                .Where(static attribute => attribute.AttributeClass?.Name == "StepAttribute")
+                .SelectMany(step => StepsOf(step, type))))));
+
+    // None while somebody still types the attribute.
+    private static System.Collections.Generic.IEnumerable<StepModel> StepsOf(AttributeData step, INamedTypeSymbol type) =>
+        step.ConstructorArguments is [{ Value: string name }, { Value: { } target }]
+            ? type.GetMembers().OfType<IFieldSymbol>().Where(to => target.Equals(to.ConstantValue)).Take(1).Select(to => new StepModel(name, to.Name))
+            : [];
+
+    private static System.Collections.Generic.IEnumerable<IFieldSymbol> LostIn(INamedTypeSymbol type)
+    {
+        var states = StatesOf(type).ToDictionary(static state => state.Name);
+        var open = new System.Collections.Generic.Queue<StateModel>(states.Values.Where(static state => state.IsStart));
+        while (open.Count > 0)
+        {
+            var state = open.Dequeue();
+            if (states.Remove(state.Name))
+            {
+                foreach (var step in state.Steps.Where(step => states.ContainsKey(step.To)))
+                {
+                    open.Enqueue(states[step.To]);
+                }
+            }
+        }
+
+        return type.GetMembers().OfType<IFieldSymbol>().Where(field => states.ContainsKey(field.Name));
+    }
+}
+
+[Generator]
+public sealed class MachineGenerator : IIncrementalGenerator
+{
+    private static readonly Shape<MachineModel> s_machines =
+        MachineRules.Machine.Select<MachineModel>(static found => new MachineModel(
+            found.Symbol.ContainingNamespace.ToDisplayString(),
+            found.Fqn,
+            found.Name.Replace("State", ""),
+            found.FileName,
+            MachineRules.StatesOf(found.Symbol)));
+
+    public void Initialize(IncrementalGeneratorInitializationContext context) =>
+        context.RegisterSourceOutput(s_machines.ToProvider(context), static (output, machine) =>
+        {
+            var quill = new Quill().FileNamespace(machine.Namespace);
+            using (quill.Block($"internal abstract partial record {machine.Name}"))
+            {
+                quill.Line($"public abstract {machine.Enum} State {{ get; }}");
+                quill.LinesFor(machine.States.Where(static state => state.IsStart), state => $"public static {state.Name} Start() => new();");
+                foreach (var state in machine.States)
+                {
+                    using (quill.Block($"public sealed partial record {state.Name} : {machine.Name}"))
+                    {
+                        quill.Line($"internal {state.Name}() {{ }}");
+                        quill.Line($"public override {machine.Enum} State => {machine.Enum}.{state.Name};");
+                        quill.LinesFor(state.Steps, step => $"public {machine.Name}.{step.To} {step.Name}() => new();");
+                    }
+                }
+            }
+
+            output.AddSource(machine.FileName + ".Machine.g.cs", quill.Inscribe());
+        });
+}
+```
+
+The generated types are `partial`, so that you can give a state its own data and methods.
+
+## Units of measure
+
+You write the units, and Scribe finds out which of them go together:
+
+```text
+[Unit("m")] public readonly partial record struct Length(double Value);
+[Unit("s")] public readonly partial record struct Duration(double Value);
+[Unit("m/s")] public readonly partial record struct Speed(double Value);
+```
+
+Now `length / duration` is a `Speed`, `speed * duration` is a `Length`, and `length + duration` doesn't compile:
+
+```csharp
+public sealed record UnitModel(string Namespace, string Name, string Fqn, string FileName, string Symbol);
+
+public static class Units
+{
+    /// <summary>The same text for the same unit: <c>m/s*kg</c> and <c>kg*m/s</c> are both <c>kg*m*/s</c>.</summary>
+    public static string Normalize(string symbol) =>
+        string.Join("*", symbol.Replace("/", "*/").Split('*')
+            .GroupBy(static factor => factor.TrimStart('/'), static factor => factor.StartsWith("/", StringComparison.Ordinal) ? -1 : 1)
+            .Where(static factor => factor.Key is not ("" or "1"))
+            .OrderBy(static factor => factor.Key, StringComparer.Ordinal)
+            .SelectMany(static factor => Enumerable.Repeat((factor.Sum() < 0 ? "/" : "") + factor.Key, Math.Abs(factor.Sum()))));
+
+    public static string Multiply(string left, string right) => Normalize(left + "*" + right);
+
+    public static string Divide(string left, string right) =>
+        Multiply(left, string.Join("*", Normalize(right).Split('*').Select(static factor =>
+            factor.StartsWith("/", StringComparison.Ordinal) ? factor.Substring(1) : "/" + factor)));
+
+    public static string SymbolOf(INamedTypeSymbol type) =>
+        type.GetAttributes().First(static attribute => attribute.AttributeClass?.Name == "UnitAttribute")
+            .ConstructorArguments[0].Value as string ?? "";
+}
+
+[ScribeRules]
+public static class UnitRules
+{
+    private static readonly TypeShape s_unit = Stencil.Types().WithAttribute("Shop.UnitAttribute").CalledA("unit");
+
+    public static readonly TypeShape Unit = s_unit
+        .MustBePartial("SHOP070")
+        .MustBeReadOnly("SHOP071")
+        .Check(
+            static (type, _, _) => System.Text.RegularExpressions.Regex.IsMatch(Units.SymbolOf(type), @"^(1|\p{L}+)([*/]\p{L}+)*$"),
+            "SHOP072",
+            "Units can be read",
+            "The unit of '{0}' has to look like kg*m/s/s")
+        .Check(
+            static (type, compilation, _) => s_unit.FindIn(compilation)
+                .Count(other => Units.Normalize(Units.SymbolOf(other)) == Units.Normalize(Units.SymbolOf(type))) == 1,
+            "SHOP073",
+            "One type for each unit",
+            "Another type has the same unit as '{0}'");
+}
+
+[Generator]
+public sealed class UnitGenerator : IIncrementalGenerator
+{
+    private static readonly Shape<UnitModel> s_units =
+        UnitRules.Unit.Select<UnitModel>(static found => new UnitModel(
+            found.Symbol.ContainingNamespace.ToDisplayString(),
+            found.Name,
+            found.Fqn,
+            found.FileName,
+            Units.SymbolOf(found.Symbol)));
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        context.Implement(UnitRules.Unit, ValueFeatures.Comparison);
+        context.RegisterSourceOutput(s_units.ToProvider(context).Combine(s_units.ToCollectedProvider(context)), static (output, found) =>
+        {
+            var (unit, all) = (found.Left, found.Right);
+            var quill = new Quill().FileNamespace(unit.Namespace);
+            using (quill.Block($"readonly partial record struct {unit.Name}"))
+            {
+                quill.Line($"public static {unit.Name} operator +({unit.Name} left, {unit.Name} right) => new(left.Value + right.Value);");
+                quill.Line($"public static {unit.Name} operator -({unit.Name} left, {unit.Name} right) => new(left.Value - right.Value);");
+                quill.Line($"public static {unit.Name} operator *({unit.Name} left, double right) => new(left.Value * right);");
+                quill.Line($"public static double operator /({unit.Name} left, {unit.Name} right) => left.Value / right.Value;");
+                foreach (var other in all)
+                {
+                    WriteOperator('*', other, Units.Multiply(unit.Symbol, other.Symbol));
+                    if (other != unit)
+                    {
+                        WriteOperator('/', other, Units.Divide(unit.Symbol, other.Symbol));
+                    }
+                }
+            }
+
+            output.AddSource(unit.FileName + ".Unit.g.cs", quill.Inscribe());
+
+            void WriteOperator(char sign, UnitModel other, string symbol) =>
+                quill.LinesFor(
+                    all.Where(result => Units.Normalize(result.Symbol) == symbol).Take(1),
+                    result => $"public static {result.Fqn} operator {sign}({unit.Name} left, {other.Fqn} right) => new(left.Value {sign} right.Value);");
+        });
+    }
 }
 ```
 
