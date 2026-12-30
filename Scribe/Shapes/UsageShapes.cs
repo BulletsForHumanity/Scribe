@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -744,10 +745,13 @@ internal sealed record UsageRules(
             context.RegisterSyntaxNodeAction(
                 ctx =>
                 {
+                    ExceptionDispatchInfo? failure = null;
                     foreach (var usage in group.Key.Read(ctx))
                     {
-                        Analyze(rules, usage, ctx.ReportDiagnostic);
+                        failure = Analyze(rules, usage, ctx.ReportDiagnostic) ?? failure;
                     }
+
+                    failure?.Throw();
                 },
                 group.Key.Kinds);
         }
@@ -758,7 +762,7 @@ internal sealed record UsageRules(
         {
             var rules = group.ToArray();
             context.RegisterOperationAction(
-                ctx => Analyze(rules, new Usage(ctx.Operation, ctx.Compilation, ctx.ContainingSymbol, ctx.CancellationToken), ctx.ReportDiagnostic),
+                ctx => Analyze(rules, new Usage(ctx.Operation, ctx.Compilation, ctx.ContainingSymbol, ctx.CancellationToken), ctx.ReportDiagnostic)?.Throw(),
                 group.Key);
         }
     }
@@ -767,12 +771,24 @@ internal sealed record UsageRules(
     public bool Matches(Usage usage) =>
         MemberNames.All(pattern => pattern.IsMatch(usage.Member!.Name)) && Filters.All(filter => filter(usage));
 
-    private static void Analyze(UsageRules[] rules, Usage usage, Action<Diagnostic> report)
+    // Returns what went wrong in the author's own code, if anything. The compiler has to hear about it, but only after
+    // the other rules had their turn.
+    private static ExceptionDispatchInfo? Analyze(UsageRules[] rules, Usage usage, Action<Diagnostic> report)
     {
+        ExceptionDispatchInfo? failure = null;
         foreach (var rule in rules)
         {
-            rule.Analyze(usage, report);
+            try
+            {
+                rule.Analyze(usage, report);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(e);
+            }
         }
+
+        return failure;
     }
 
     private void Analyze(Usage usage, Action<Diagnostic> report)

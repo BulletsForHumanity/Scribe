@@ -10,11 +10,12 @@ namespace Scribe;
 /// </summary>
 internal sealed class RememberedMatches(ShapeDefinition shape)
 {
+    // The author's own filter may tell Box<string?> from Box<string>.
     private readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, bool>> _answers = new();
 
     public bool Contain(ISymbol symbol, Compilation compilation)
     {
-        var answers = _answers.GetValue(compilation, static _ => new(SymbolEqualityComparer.Default));
+        var answers = _answers.GetValue(compilation, static _ => new(SymbolEqualityComparer.IncludeNullability));
         if (!answers.TryGetValue(symbol, out var applies))
         {
             answers[symbol] = applies = shape.AppliesTo(symbol, compilation);
