@@ -168,6 +168,26 @@ public sealed partial class TypeShape : Shape
         }
     }
 
+    private TypeShape Avoids(DiagnosticSpec? spec, DiagnosticSeverity severity, TypeShape type)
+    {
+        var forbidden = (type ?? throw new ArgumentNullException(nameof(type))).Definition;
+        var diagnostic = RuleIds.Resolve(
+            spec, new DiagnosticSpec("SCRIBE411", "Forbidden dependency", "Type '{0}' must not use '{1}'"), severity);
+        return WithCheck(new ShapeCheck(
+            Id: diagnostic.Id!,
+            Title: diagnostic.Title!,
+            MessageFormat: diagnostic.Message!,
+            Severity: diagnostic.Severity!.Value,
+            SquiggleAt: diagnostic.Target ?? SquiggleAt.Identifier,
+            FixKind: spec?.Fix?.Kind ?? FixKind.None,
+            Find: (symbol, compilation, ct) => UsedTypes
+                .In((INamedTypeSymbol)symbol, used => forbidden.AppliesTo(used, compilation), compilation, ct)
+                .Select(used => new CheckFinding(EquatableArray.Create(symbol.Name, used.Name), Location: used.Location)))
+        {
+            Forbidden = forbidden,
+        });
+    }
+
     // ───────────────────────────────────────────────────────────────
     //  Predicate helpers (static, closure-free)
     // ───────────────────────────────────────────────────────────────

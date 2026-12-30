@@ -234,6 +234,26 @@ public static readonly TypeShape Aggregate =
 
 So `Order` needs an `OrderKey`, a record struct that implements `IKey`. The code fix creates it. Where the function returns `null`, nothing is needed.
 
+### What a type must not use
+
+`MustNotUse` keeps two groups of types apart, such as the layers of an app:
+
+```csharp
+private static readonly TypeShape s_storage = Stencil.Types().InNamespace(@"^Shop\.Storage(\.|$)");
+
+public static readonly TypeShape Domain =
+    Stencil.Types().InNamespace(@"^Shop\.Domain(\.|$)").CalledA("domain type").MustNotUse(s_storage, "SHOP1027");
+```
+
+It reports each place in the code of a domain type that
+
+- **names a storage type**, in a signature, a base list, an attribute, a type argument or a method body, or
+- **uses a member of one**, also where the type isn't written: `Save` in `Locator.Find().Save()`, or an extension method.
+
+A value that is only passed on doesn't count, as in `Keep(Locator.Find())`, and neither do operators, `using` directives and documentation comments. The code of a nested type belongs to the type around it, and a type may always use itself and what is nested in it.
+
+In your own message, `{0}` is the type and `{1}` what it uses, such as `Database` or `Database.Save`. To forbid one kind of use, or to allow it in some methods, start from the use instead: `Stencil.TypeUses()`, `Calls()` and the others under [What code does](#what-code-does).
+
 ---
 
 ## Attributes
@@ -454,7 +474,7 @@ public sealed class ShopRulesAnalyzer() : ShapeAnalyzer(
     ShopRules.Aggregate, ShopRules.Table, ShopRules.HandledCommand, ShopRules.HandlerPlacement, ShopRules.AppliedBy,
     ShopRules.Save, ShopRules.Clock, ShopRules.VagueError, ShopRules.LostError, ShopRules.OnlySometimes,
     ShopRules.OldList, ShopRules.NestedTask, ShopRules.Subtype, ShopRules.Converters,
-    ShopRules.Registers, ShopRules.Service);
+    ShopRules.Registers, ShopRules.Service, ShopRules.Domain);
 ```
 
 The code fixes work the same way, with `ShapeCodeFixProvider`. See [Scribe.Fixes](../Scribe.Fixes/README.md) for what they can fix and how to add your own.
@@ -613,5 +633,6 @@ For code that goes into a method the user marked, for output that depends on a p
 
 ## What it doesn't do
 
+- **Look into other projects of the solution.** An analyzer sees the project that is being compiled and the declarations in its references. Counting rules only count what is in the project.
 - **Follow data through a method.** Rules about code look at one place at a time. Anything more needs an [analyzer of your own](#in-an-analyzer-of-your-own).
 - **Hide Roslyn.** `Matching`, `Check` and `Select` give you the symbol, so you can always read what the DSL doesn't cover.

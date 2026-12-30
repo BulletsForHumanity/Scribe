@@ -157,6 +157,18 @@ internal sealed class TypeDefinition : ShapeDefinition
     {
         var violations = new List<ShapeViolation>();
         Run(rules.Checks, type, compilation, violations, ct);
+        if (violations.Any(static violation => violation.Check?.Forbidden is not null))
+        {
+            // A nested type that matches as well reports its own code.
+            var reported = NestedIn(type).Where(nested => rules.Matches(nested, compilation))
+                .SelectMany(static nested => nested.DeclaringSyntaxReferences).ToList();
+            violations.RemoveAll(violation => violation is { Check.Forbidden: not null, Finding.Location: { } place }
+                && reported.Any(part => part.SyntaxTree == place.SourceTree && part.Span.Contains(place.SourceSpan)));
+        }
+
         return violations;
     }
+
+    private static IEnumerable<INamedTypeSymbol> NestedIn(INamedTypeSymbol type) =>
+        type.GetTypeMembers().SelectMany(static nested => NestedIn(nested).Prepend(nested));
 }

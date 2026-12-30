@@ -13,9 +13,18 @@ namespace Scribe.Tests;
 internal static class DocumentLibrary
 {
     /// <summary>Blocks that declare types stand alone. The others are members of <c>ShopRules</c>.</summary>
-    public static Assembly Compile(string document)
+    /// <param name="document">Path from the root of the repository.</param>
+    /// <param name="section">Heading of the only section to compile, or <see langword="null"/> for the whole page.</param>
+    public static Assembly Compile(string document, string? section = null)
     {
-        var blocks = Regex.Matches(ReadDocument(document), "```csharp\n(.*?)```", RegexOptions.Singleline)
+        var text = ReadDocument(document);
+        if (section is not null)
+        {
+            text = text[text.IndexOf($"\n## {section}\n", StringComparison.Ordinal)..];
+            text = text[..text.IndexOf("\n## ", 1, StringComparison.Ordinal)];
+        }
+
+        var blocks = Regex.Matches(text, "```csharp\n(.*?)```", RegexOptions.Singleline)
             .Select(static match => match.Groups[1].Value).ToList();
         var types = blocks.Where(static block => Regex.IsMatch(block, @"^(\[|public sealed|public static class)", RegexOptions.None)).ToList();
         var source = $$"""

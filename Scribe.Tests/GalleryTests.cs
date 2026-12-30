@@ -21,6 +21,7 @@ public class GalleryTests
             public class ServiceAttribute : Attribute; public class AddServicesAttribute : Attribute;
             public interface IRequest; public interface IHandler<T>;
             public class IServiceCollection { public void AddScoped<T>() { } }
+            public interface IRepository; public interface IClock; public class UsesRealTimeAttribute : Attribute;
             public class FromTextAttribute : Attribute; public record OrderId { public static OrderId Parse(string text, IFormatProvider? provider) => new(); }
         }
 
@@ -70,9 +71,62 @@ public class GalleryTests
             void Wait() => System.Threading.Thread.{|SHOP021:Sleep|}(1);
         }
         """)]
+    [InlineData("ArchitectureRulesAnalyzer", """
+        namespace Shop.Infrastructure
+        {
+            class Store { public int Count => 1; public void Save() { } }
+            static class Texts { public static void Persist(this string text) { } }
+            sealed class OrderRepository : IRepository;
+            {|SHOP054:class|} {|SHOP053:Orders|} : IRepository;
+        }
+        namespace Shop.InfrastructureTools { class Tool; }
+        namespace Shop { static class Locator { public static Infrastructure.Store Find() => new(); } }
+        namespace {|SHOP052:Shop.Domain.Orders|}
+        {
+            using Shop.Infrastructure;
+            class Order : {|SHOP050:Store|} { List<{|SHOP050:Store|}> _stores = []; InfrastructureTools.Tool? _tool; }
+            class Hidden
+            {
+                void Calls() { var store = Locator.Find(); store.{|SHOP050:Save|}(); "".{|SHOP050:Persist|}(); }
+                int Reads() => Locator.Find().{|SHOP050:Count|};
+            }
+            sealed class LostRepository : IRepository;
+        }
+        namespace Shop.Features.Orders { class Cart; class Checkout { Cart? _cart; } }
+        namespace Shop.Features.Invoices.Pdf { class Invoice { Orders.{|SHOP051:Cart|}? _cart; Page? _page; } class Page; }
+        namespace Shop.Telemetry.Metrics { class Timer { object Start = DateTime.UtcNow; } }
+        namespace Shop.Time
+        {
+            class Clock : IClock { object Now => DateTime.UtcNow; }
+            class Report
+            {
+                object Wrong = DateTimeOffset.{|SHOP055:Now|};
+                [UsesRealTime] object Allowed() => DateTime.Now;
+            }
+        }
+        namespace Shop.Services
+        {
+            class {|SHOP056:A|}(B b) { object Used = b; }
+            class {|SHOP056:B|}(C c) { object Used = c; }
+            class {|SHOP056:C|}(A a) { object Used = a; }
+            class D(A a) { object Used = a; }
+        }
+        """)]
     [InlineData("AsyncRulesAnalyzer", "class C { Action Lost = {|SHOP030:async () =>|} await Task.Yield(); int Blocks(Task<int> task) => task.{|SHOP031:Result|}; }")]
     public Task A_rule_reports(string analyzer, string code) =>
         new TestProject(Contracts + code).AssertDiagnosticsAsync(Create<DiagnosticAnalyzer>(analyzer));
+
+    [Fact]
+    public async Task An_architecture_rule_reports_a_project_reference()
+    {
+        var infrastructure = new TestProject("public class Store;").WithAssemblyName("Shop.Infrastructure");
+        var domain = new TestProject("class Order;").WithReference(infrastructure);
+
+        (await domain.WithAssemblyName("Shop.Domain").AnalyzeAsync(Create<DiagnosticAnalyzer>("ArchitectureRulesAnalyzer")))
+            .ShouldHaveSingleItem().Id.ShouldBe("SHOP057");
+        (await domain.WithAssemblyName("Shop.App").AnalyzeAsync(Create<DiagnosticAnalyzer>("ArchitectureRulesAnalyzer")))
+            .ShouldBeEmpty();
+    }
 
     private static T Create<T>(string name) => (T)Activator.CreateInstance(s_library.GetType(name)!)!;
 }

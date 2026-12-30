@@ -30,7 +30,9 @@ public class DslDocumentationTests
             public interface IService;
             [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)] public class RegisterAttribute(Type type) : Attribute;
             public class GenerateConvertersAttribute : Attribute { public string Namespace { get; set; } = ""; }
+            public static class Locator { public static Storage.Database Find() => new(); }
         }
+        namespace Shop.Storage { public class Database { public void Save() { } } }
 
         """;
 
@@ -72,6 +74,7 @@ public class DslDocumentationTests
             [{|SHOP1014:AppliedBy<Order>|}] sealed record Lost : IEvent { public int {|SHOP1002:Count|} { get; set; } }
             [{|SHOP1013:AppliedBy<string>|}] sealed record Wrong : IEvent;
             class {|SHOP1019:Order|} : IAggregate;
+            namespace Shop.Domain { class Basket { Storage.{|SHOP1027:Database|}? _a; void M() => Locator.Find().{|SHOP1027:Save|}(); } }
             class Elsewhere { [Applies<Lost>] {|SHOP1007:int|} {|SHOP1006:Apply|}() { new Store().{|SHOP1015:Save|}(); return 1; } }
             sealed record Paid : IEvent;
             [Raises<Paid>] sealed class PayCommand : ICommand

@@ -10,6 +10,7 @@ Well-known kinds of generators and analyzers, each written with Scribe in a few 
 | [Register services](#register-services) | Injectio, Scrutor |
 | [Every request has one handler](#every-request-has-one-handler) | MediatR, Mediator |
 | [Banned APIs](#banned-apis) | BannedApiAnalyzers |
+| [Architecture rules](#architecture-rules) | ArchUnitNET, NetArchTest |
 | [Async mistakes](#async-mistakes) | AsyncFixer, VS Threading Analyzers |
 | [Overloads nobody writes](#overloads-nobody-writes) | Scribe itself, for the code of your own project |
 
@@ -183,6 +184,66 @@ public static class BannedRules
         Stencil.Creations().Of("System.Net.Http.HttpClient").ShouldNotExist("SHOP022");
 }
 ```
+
+## Architecture rules
+
+Tests with ArchUnitNET or NetArchTest report a forbidden dependency when they run. As rules, the same checks show up while you type and stop the build. They usually belong to one solution, so start with `dotnet new scribe --local`.
+
+```csharp
+[ScribeRules]
+public static class ArchitectureRules
+{
+    private static readonly TypeShape s_domain = Stencil.Types().InNamespace(@"^Shop\.Domain(\.|$)").CalledA("domain type");
+    private static readonly TypeShape s_infrastructure = Stencil.Types().InNamespace(@"^Shop\.Infrastructure(\.|$)");
+    private static readonly TypeShape s_feature = Stencil.Types().InNamespace(@"^Shop\.Features\.");
+    private static readonly TypeShape s_service = Stencil.Types().OfKind(TypeKinds.Class).InNamespace(@"^Shop(\.|$)");
+
+    // Layers: the domain doesn't know the infrastructure.
+    public static readonly TypeShape Domain = s_domain.MustNotUse(s_infrastructure, "SHOP050");
+
+    // Features: Shop.Features.Orders doesn't use Shop.Features.Invoices.
+    public static readonly TypeUseShape Features =
+        Stencil.TypeUses().Of(s_feature).Inside(s_feature).Check(
+            static (use, member) => FeatureOf(use.Type) == FeatureOf(member),
+            "SHOP051", "Features stay separate", "'{0}' belongs to another feature", DiagnosticSeverity.Error);
+
+    // Names and places
+    public static readonly TypeShape Repository =
+        Stencil.Types().Implementing("Shop.IRepository").Concrete()
+            .MustBeInNamespace(@"^Shop\.Infrastructure(\.|$)", "SHOP052")
+            .MustBeNamed("Repository$", "SHOP053")
+            .MustBeSealed("SHOP054");
+
+    // Exceptions: the clock itself, one namespace, and methods with an attribute.
+    public static readonly AccessShape RealTime =
+        Stencil.Reads().On("System.DateTime", "System.DateTimeOffset").Named("^(Utc)?Now$")
+            .NotInside(
+                Stencil.Types().Implementing("Shop.IClock"),
+                Stencil.Types().InNamespace(@"^Shop\.Telemetry(\.|$)"),
+                Stencil.Methods().WithAttribute("Shop.UsesRealTimeAttribute"))
+            .MustNotExist("SHOP055", "Use IClock instead of '{1}.{0}'");
+
+    // No service needs itself, also not through the constructors of others.
+    public static readonly Relation Needs =
+        s_service.Through(Stencil.Constructors()).RelatedTo(s_service, via => via.Parameters()).MustNotLoop("SHOP056");
+
+    // Project references
+    public static readonly AssemblyShape DomainProject =
+        Stencil.Assembly().Matching(static project => project.Name == "Shop.Domain").Check(
+            static (project, _, _) => project.Modules.First().ReferencedAssemblies.All(static used => used.Name != "Shop.Infrastructure"),
+            "SHOP057", "The domain stands alone", "'{0}' must not reference Shop.Infrastructure", DiagnosticSeverity.Error);
+
+    private static string? FeatureOf(ISymbol symbol) =>
+        symbol.ContainingNamespace.ToDisplayString().Split('.').ElementAtOrDefault(2);
+}
+```
+
+- **`MustNotUse` also finds what isn't written.** In `Locator.Find().Save()` no name of the infrastructure appears, but `Save` belongs to it. The same goes for extension methods. The rule for features sees only names that are written.
+- **A `using` alone isn't reported**, only what the code does with it.
+- **A single exception** needs no change to the rule: `#pragma warning disable SHOP055`, `[SuppressMessage]`, or a severity for a folder in `.editorconfig` work as for any other analyzer.
+- **Test each rule with code that breaks it.** After a namespace is renamed, a rule for the old name matches nothing and stays silent.
+- **An analyzer sees one project at a time.** A layer in another project is found, because the code that uses it is in this one. A count such as "every request has one handler" goes wrong when the handler is in another project. Keep a test for that.
+- **Loops between namespaces** need an [analyzer of your own](dsl.md#in-an-analyzer-of-your-own). `MustNotLoop` follows what declarations name, such as parameters and base types, not what code inside methods uses.
 
 ## Async mistakes
 

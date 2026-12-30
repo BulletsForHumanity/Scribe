@@ -124,7 +124,7 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     }
 
     // What the position alone rules out, so that nobody has to look up what the name means.
-    private static bool CanNameType(TypeSyntax name) =>
+    internal static bool CanNameType(TypeSyntax name) =>
         name switch
         {
             PredefinedTypeSyntax keyword => !keyword.Keyword.IsKind(SyntaxKind.VoidKeyword),
@@ -164,7 +164,7 @@ public sealed class TypeUseShape : UsageShape<TypeUse, TypeUseShape>
     private static IEnumerable<UsingDirectiveSyntax> UsingsIn(MemberDeclarationSyntax member) =>
         member is BaseNamespaceDeclarationSyntax space ? space.Usings.Concat(space.Members.SelectMany(UsingsIn)) : [];
 
-    private static INamedTypeSymbol? TypeOf(TypeSyntax name, SemanticModel model, CancellationToken cancellation)
+    internal static INamedTypeSymbol? TypeOf(TypeSyntax name, SemanticModel model, CancellationToken cancellation)
     {
         var type = model.GetSymbolInfo(name, cancellation).Symbol switch
         {

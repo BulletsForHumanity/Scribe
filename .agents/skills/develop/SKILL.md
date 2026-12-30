@@ -66,7 +66,7 @@ The docs are part of the change. Search `docs/`, both READMEs and `.claude/CLAUD
 | SDK properties, items or packaging | `Scribe.Sdk/README.md` and `docs/project-setup.md`; `docs/architecture-infrastructure.md` if the mechanism changed |
 | LocalDev | `docs/project-setup.md`, `docs/architecture-infrastructure.md` |
 | A term | `docs/glossary.md`, and the terminology table in `.claude/CLAUDE.md` |
-| Anything a first-time user sees | `README.md`. `ScribePackagesTests` builds its quick start |
+| Anything a first-time user sees | `README.md`. `ScribePackagesTests` builds its quick start, `ReadmeTests` runs the examples at the top |
 | Commands, layout or a rule in this skill | This skill |
 
 Write docs for someone who has never seen the old behaviour: describe what is, not what changed. Compile every example you add or edit, and copy setup instructions into an empty folder exactly as printed.
